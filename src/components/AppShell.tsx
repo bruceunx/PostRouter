@@ -1,0 +1,282 @@
+import { useState, type ReactNode } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
+import {
+  CalendarDays,
+  CheckSquare,
+  FileText,
+  FolderOpen,
+  Globe2,
+  LayoutDashboard,
+  Menu,
+  Moon,
+  Plus,
+  Puzzle,
+  Rss,
+  Settings,
+  Sun,
+  X,
+} from 'lucide-react';
+import { AVATAR_ASSET } from '@/src/lib/seedData';
+import type { WorkspaceMode } from '@/src/lib/schemas';
+import { useWorkspace } from '@/src/lib/workspaceStore';
+import { cn } from '@/src/lib/utils';
+import { Button, SafeImage } from './ui';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  group: 'Workspace' | 'Distribution' | 'System';
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
+  { to: '/posts', label: 'Posts & Variants', icon: FileText, group: 'Workspace' },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays, group: 'Workspace' },
+  { to: '/tasks', label: 'Work Tasks', icon: CheckSquare, group: 'Workspace' },
+  { to: '/feed', label: 'All Published', icon: Rss, group: 'Distribution' },
+  { to: '/media', label: 'Media Library', icon: FolderOpen, group: 'Distribution' },
+  { to: '/platforms', label: 'Platform Matrix', icon: Globe2, group: 'Distribution' },
+  { to: '/extension', label: 'Extension & Rules', icon: Puzzle, group: 'System' },
+  { to: '/settings', label: 'Settings', icon: Settings, group: 'System' },
+];
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'Overview',
+  '/posts': 'Posts & Variants',
+  '/posts/new': 'New Master Post',
+  '/calendar': 'Publishing Calendar',
+  '/tasks': 'Personal Work & Tasks',
+  '/feed': 'All Published Feed',
+  '/media': 'Media Library',
+  '/platforms': 'Platform Capability Matrix',
+  '/extension': 'Extension & Selector Configs',
+  '/settings': 'Accounts & Settings',
+};
+
+const MODE_OPTIONS: { value: WorkspaceMode; label: string }[] = [
+  { value: 'unified', label: 'All' },
+  { value: 'marketing', label: 'Marketing' },
+  { value: 'personal', label: 'Personal' },
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { data, theme, toggleTheme, toasts, dismissToast, setWorkspaceMode } = useWorkspace();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const breadcrumbLabel = pathname.startsWith('/posts/') && pathname !== '/posts/new'
+    ? 'Post Editor'
+    : ROUTE_TITLES[pathname] ?? 'Workspace';
+
+  const groups: NavItem['group'][] = ['Workspace', 'Distribution', 'System'];
+
+  return (
+    <div className="flex min-h-screen bg-[#F7F8FA] text-[#101828] dark:bg-[#0B0F17] dark:text-[#F1F5F9]">
+      {/* Mobile backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[#0F172A]/40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Sidebar (248px) */}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col border-r border-[#E4E7EC] bg-white transition-transform duration-200 dark:border-[#1E293B] dark:bg-[#0F172A] lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        )}
+      >
+        {/* Brand */}
+        <div className="flex h-16 items-center justify-between border-b border-[#E4E7EC] px-5 dark:border-[#1E293B]">
+          <Link
+            to="/"
+            onClick={() => setSidebarOpen(false)}
+            className="font-display text-lg font-bold tracking-tight text-[#101828] whitespace-nowrap shrink-0 dark:text-[#F8FAFC]"
+          >
+            PostRouter
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation"
+            className="rounded-lg p-1 text-[#667085] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Workspace View Mode Switch (placed in sidebar, keeping top bar clean) */}
+        <div className="px-4 pt-4 pb-2">
+          <div className="mb-1.5 px-1 text-[11px] font-medium text-[#667085] dark:text-[#64748B]">
+            {data.workspaceName}
+          </div>
+          <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
+            {MODE_OPTIONS.map((opt) => {
+              const active = data.mode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setWorkspaceMode(opt.value)}
+                  className={cn(
+                    'rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                    active
+                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                      : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Navigation Groups */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5" aria-label="Main navigation">
+          {groups.map((group) => (
+            <div key={group}>
+              <div className="mb-1.5 px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">
+                {group}
+              </div>
+              <ul className="space-y-0.5">
+                {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    item.to === '/'
+                      ? pathname === '/'
+                      : pathname === item.to || pathname.startsWith(`${item.to}/`);
+                  return (
+                    <li key={item.to}>
+                      <Link
+                        to={item.to}
+                        onClick={() => setSidebarOpen(false)}
+                        className={cn(
+                          'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium whitespace-nowrap transition-colors',
+                          isActive
+                            ? 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]'
+                            : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
+                        )}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* Bottom Profile & Theme Switch */}
+        <div className="border-t border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <SafeImage
+                src={AVATAR_ASSET}
+                alt={data.ownerName}
+                className="h-8 w-8 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  {data.ownerName}
+                </div>
+                <div className="truncate text-xs text-[#667085] dark:text-[#64748B]">
+                  {data.ownerRole}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="rounded-lg p-2 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer shrink-0 dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar (Breadcrumbs left, 1 primary action right) */}
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-[#E4E7EC] bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-[#1E293B] dark:bg-[#0F172A]/95">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation"
+              className="rounded-lg p-2 text-[#475467] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <span className="hidden text-[#667085] sm:inline whitespace-nowrap dark:text-[#64748B]">
+                {data.workspaceName}
+              </span>
+              <span className="hidden text-[#D0D5DD] sm:inline dark:text-[#334155]" aria-hidden="true">
+                /
+              </span>
+              <span className="truncate font-medium text-[#101828] whitespace-nowrap dark:text-[#F8FAFC]">
+                {breadcrumbLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <Link to="/posts/new">
+              <Button variant="primary" size="sm">
+                <Plus className="h-3.5 w-3.5" />
+                New Post
+              </Button>
+            </Link>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {children}
+        </main>
+      </div>
+
+      {/* Toast Notifications */}
+      {toasts.length > 0 && (
+        <div
+          className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2"
+          aria-live="polite"
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={cn(
+                'flex items-center gap-3 rounded-lg border px-4 py-2.5 text-sm shadow-lg transition-all',
+                toast.tone === 'success' &&
+                  'border-[#BBF7D0] bg-white text-[#14532D] dark:border-[#166534] dark:bg-[#0F172A] dark:text-[#86EFAC]',
+                toast.tone === 'warning' &&
+                  'border-[#FDE68A] bg-white text-[#92400E] dark:border-[#854D0E] dark:bg-[#0F172A] dark:text-[#FCD34D]',
+                toast.tone === 'error' &&
+                  'border-[#FECACA] bg-white text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#0F172A] dark:text-[#FCA5A5]',
+                toast.tone === 'neutral' &&
+                  'border-[#E4E7EC] bg-white text-[#101828] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]'
+              )}
+            >
+              <span>{toast.message}</span>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                aria-label="Dismiss notification"
+                className="text-current opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

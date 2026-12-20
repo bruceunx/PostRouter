@@ -1,0 +1,6 @@
+{
+  "name": "Draftport",
+  "description": "Cross-border social content manager and personal work dashboard built with the TanStack ecosystem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

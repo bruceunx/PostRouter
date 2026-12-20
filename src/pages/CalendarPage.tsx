@@ -1,0 +1,307 @@
+import { useMemo, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import {
+  addDays,
+  addMonths,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from 'date-fns';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/schemas';
+import { useWorkspace } from '@/src/lib/workspaceStore';
+import { cn, formatDateTimeInTz } from '@/src/lib/utils';
+import { Button, PageHeader, Select, Surface } from '@/src/components/ui';
+
+type CalItem =
+  | {
+      id: string;
+      kind: 'variant';
+      date: Date;
+      iso: string;
+      title: string;
+      meta: string;
+      toneClass: string;
+      postId: string;
+      platform: Platform;
+    }
+  | {
+      id: string;
+      kind: 'task';
+      date: Date;
+      iso: string;
+      title: string;
+      meta: string;
+      toneClass: string;
+      done: boolean;
+    };
+
+export function CalendarPage() {
+  const { data, updateWorkspaceSettings } = useWorkspace();
+  const [cursorMonth, setCursorMonth] = useState(() => new Date('2026-12-20T00:00:00.000Z'));
+  const [filter, setFilter] = useState<'all' | 'variants' | 'tasks'>('all');
+  const [selectedDay, setSelectedDay] = useState<Date>(() => new Date('2026-12-20T00:00:00.000Z'));
+
+  const items = useMemo<CalItem[]>(() => {
+    const out: CalItem[] = [];
+    if (filter !== 'tasks') {
+      for (const post of data.posts) {
+        for (const v of post.variants) {
+          if (!v.scheduledAt) continue;
+          const d = parseISO(v.scheduledAt);
+          out.push({
+            id: v.id,
+            kind: 'variant',
+            date: d,
+            iso: v.scheduledAt,
+            title: v.title || post.title,
+            meta: PLATFORM_SPECS[v.platform].shortName,
+            toneClass: VARIANT_STATUS_TONE[v.status],
+            postId: post.id,
+            platform: v.platform,
+          });
+        }
+      }
+    }
+    if (filter !== 'variants') {
+      for (const t of data.tasks) {
+        if (!t.dueAt) continue;
+        const d = parseISO(t.dueAt);
+        out.push({
+          id: t.id,
+          kind: 'task',
+          date: d,
+          iso: t.dueAt,
+          title: t.title,
+          meta: t.category,
+          toneClass: t.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
+          done: t.status === 'done',
+        });
+      }
+    }
+    return out.sort((a, b) => a.date.getTime() - b.date.getTime());
+  }, [data.posts, data.tasks, filter]);
+
+  const calendarDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(cursorMonth), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(cursorMonth), { weekStartsOn: 1 });
+    const days: Date[] = [];
+    let d = start;
+    while (d <= end) {
+      days.push(d);
+      d = addDays(d, 1);
+    }
+    return days;
+  }, [cursorMonth]);
+
+  const selectedDayItems = useMemo(
+    () => items.filter((item) => isSameDay(item.date, selectedDay)),
+    [items, selectedDay]
+  );
+
+  const todayAnchor = new Date('2026-12-20T00:00:00.000Z');
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Publishing Calendar"
+        description="Unified schedule of platform variant reminders and personal work deadlines."
+        actions={
+          <Select
+            aria-label="Workspace timezone"
+            value={data.timezone}
+            onChange={(e) => updateWorkspaceSettings({ timezone: e.target.value })}
+            className="py-1.5 text-xs font-mono"
+          >
+            <option value="UTC">UTC</option>
+            <option value="Asia/Shanghai">Asia/Shanghai</option>
+            <option value="America/Los_Angeles">America/Los_Angeles</option>
+            <option value="America/New_York">America/New_York</option>
+            <option value="Europe/London">Europe/London</option>
+          </Select>
+        }
+      />
+
+      {/* Toolbar */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setCursorMonth((m) => subMonths(m, 1))}
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="min-w-[140px] text-center font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            {format(cursorMonth, 'MMMM yyyy')}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setCursorMonth((m) => addMonths(m, 1))}
+            aria-label="Next month"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setCursorMonth(todayAnchor);
+              setSelectedDay(todayAnchor);
+            }}
+          >
+            Today
+          </Button>
+        </div>
+
+        <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          {([
+            { id: 'all', label: 'All' },
+            { id: 'variants', label: 'Social Posts' },
+            { id: 'tasks', label: 'Work Tasks' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                filter === tab.id
+                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Month Grid */}
+        <Surface className="overflow-hidden xl:col-span-8">
+          <div className="grid grid-cols-7 border-b border-[#E4E7EC] bg-[#F9FAFB] text-center text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+              <div key={d} className="py-2.5">{d}</div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 divide-x divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+            {calendarDays.map((day) => {
+              const dayItems = items.filter((it) => isSameDay(it.date, day));
+              const inMonth = isSameMonth(day, cursorMonth);
+              const isSelected = isSameDay(day, selectedDay);
+              const isToday = isSameDay(day, todayAnchor);
+              return (
+                <button
+                  key={day.toISOString()}
+                  type="button"
+                  onClick={() => setSelectedDay(day)}
+                  className={cn(
+                    'flex min-h-[92px] flex-col p-2 text-left transition-colors cursor-pointer hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40',
+                    !inMonth && 'bg-[#F9FAFB]/60 text-[#98A2B3] dark:bg-[#0B0F17]/50 dark:text-[#475569]',
+                    isSelected && 'bg-[#EFF6FF]/60 dark:bg-[#1E3A8A]/20'
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={cn(
+                        'font-mono text-xs tabular-nums',
+                        isToday && 'font-semibold text-[#1D4ED8] dark:text-[#60A5FA]'
+                      )}
+                    >
+                      {format(day, 'd')}
+                    </span>
+                    {dayItems.length > 0 && (
+                      <span className="font-mono text-[10px] tabular-nums text-[#667085] dark:text-[#64748B]">
+                        {dayItems.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 space-y-1 overflow-hidden">
+                    {dayItems.slice(0, 2).map((it) => (
+                      <div
+                        key={it.id}
+                        className={cn(
+                          'truncate rounded px-1.5 py-0.5 text-[11px] font-medium',
+                          it.kind === 'variant'
+                            ? 'bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#1E3A8A]/40 dark:text-[#BFDBFE]'
+                            : 'bg-[#F2F4F7] text-[#344054] dark:bg-[#1E293B] dark:text-[#CBD5E1]'
+                        )}
+                      >
+                        {it.meta}: {it.title}
+                      </div>
+                    ))}
+                    {dayItems.length > 2 && (
+                      <div className="px-1 text-[10px] text-[#667085]">
+                        +{dayItems.length - 2} more
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </Surface>
+
+        {/* Day Agenda Panel */}
+        <Surface className="p-5 xl:col-span-4">
+          <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            {format(selectedDay, 'EEEE, MMM d')}
+          </h2>
+          <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            {selectedDayItems.length} scheduled item{selectedDayItems.length === 1 ? '' : 's'} ({data.timezone})
+          </p>
+
+          {selectedDayItems.length === 0 ? (
+            <div className="mt-6 rounded-lg border border-dashed border-[#D0D5DD] p-6 text-center text-xs text-[#667085] dark:border-[#334155] dark:text-[#94A3B8]">
+              Nothing scheduled on this day.
+            </div>
+          ) : (
+            <ul className="mt-4 divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+              {selectedDayItems.map((it) => (
+                <li key={it.id} className="py-3">
+                  <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
+                      {it.kind === 'variant' ? it.meta : `Task · ${it.meta}`}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">
+                      {formatDateTimeInTz(it.iso, data.timezone)}
+                    </span>
+                  </div>
+                  {it.kind === 'variant' ? (
+                    <Link
+                      to="/posts/$postId"
+                      params={{ postId: it.postId }}
+                      search={{ platform: it.platform }}
+                      className="mt-1 block text-sm font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                    >
+                      {it.title}
+                    </Link>
+                  ) : (
+                    <div
+                      className={cn(
+                        'mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]',
+                        it.done && 'line-through opacity-60'
+                      )}
+                    >
+                      {it.title}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Surface>
+      </div>
+    </div>
+  );
+}

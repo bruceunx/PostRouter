@@ -1,0 +1,552 @@
+# SPEC.md — Cross-Border Social Content Manager ("Open & Fill" SaaS)
+
+**Version:** 1.0  
+**Last Updated:** 2026-12-20  
+**Status:** Ready for MVP Implementation  
+**Target Markets:** Global + Mainland China  
+
+---
+
+## 1. Product Overview
+
+A lean, compliant, multi-platform **Content Manager & Publishing Assistant** that lets creators and small teams:
+
+1. **Author once, adapt per platform** — maintain a master post with per-platform variants (text, links, hashtags, media, covers, and AI-disclosure flags) across 9 platforms.
+2. **Publish safely with "Human-Clicks-Publish"** — prepare and launch posts using a 3-tier assist flow (Direct Intent Links → Chrome Extension draft auto-fill → One-Click Copy/Download Pack). **The user always clicks Publish manually.**
+3. **See all posts in one unified dashboard** — track drafts/scheduled/published items created in the app AND import existing published posts from each platform via a one-click, read-only Chrome Extension page sync (with an extensible schema ready for Official APIs later).
+
+### Supported Platforms (v1 — 9 Platforms)
+
+| Region | Key (`platform` enum) | Display Name | Notes |
+| :--- | :--- | :--- | :--- |
+| Global | `x` | X (Twitter) | Avoids $0.015/$0.20 API fees via intent/extension |
+| Global | `linkedin` | LinkedIn | Personal profiles & Company Pages |
+| Global | `facebook` | Facebook | Personal timelines & Pages |
+| Global | `instagram` | Instagram | Web composer + Mobile Copy Pack |
+| Global | `reddit` | Reddit | Text/link/media; `old.reddit.com` fallback for body |
+| China | `xiaohongshu` | 小红书 (Xiaohongshu / RedNote) | Supports both `creator.xiaohongshu.com` & `rednote.com` |
+| China | `douyin` | 抖音 (Douyin) | Video & image posts |
+| China | `bilibili` | B站 (Bilibili) | Video, title, tags, description, cover |
+| China | `wechat_mp` | 微信公众号 (WeChat Official Accounts) | Title + rich HTML/text paste helper + cover |
+
+---
+
+## 2. Explicit Non-Goals & Compliance Guardrails
+
+To protect customer accounts, minimize ops burden, and avoid legal/ToS liability, **v1 will strictly NOT include**:
+
+- **NO automatic clicking of "Publish" / "Post"** inside the browser extension or backend.
+- **NO "Engage" automation** (no auto-like, auto-follow, auto-save, auto-DM, or AI auto-comment bots).
+- **NO headless cloud browsers** (no server-side Playwright/Patchright running on datacenter IPs).
+- **NO storing customers' plaintext browser cookies** on our servers (`cookies/*.json` is explicitly banned).
+- **NO remote executable JavaScript** inside the Chrome Extension (violates Manifest V3 / Chrome Web Store policy; only declarative CSS selector JSON is fetched remotely).
+- **NO background scraping/auto-pagination loops** (page sync is strictly user-triggered, single-page, read-only).
+- **NO Temporal / Elasticsearch** in v1 (keep scheduling & reminders lean).
+- **NO third-party Relay dependency** (e.g., AiToEarn Relay) for customer-facing OAuth branding/token custody.
+
+### Regulatory Guardrails (China 2026 AI Labeling Rules)
+
+All Chinese platforms enforce mandatory disclosure for AI-generated/synthesized content (`人工智能生成合成内容标识办法`).
+- Every `post` has an `ai_generated` toggle.
+- Every China platform variant displays a mandatory **pre-publish checklist reminder** (e.g., XHS checkbox, WeChat disclosure, Douyin 5-second notice + checkbox, Bilibili description/opening disclosure).
+- WeChat Official Accounts explicitly penalize unreviewed automated batch publishing; the manual review & publish step is enforced by design.
+
+---
+
+## 3. Platform Capability Matrix (Late 2026 Reality)
+
+| Platform | Tier 1: Direct URL Pre-fill | Tier 2: Chrome Ext "Open & Fill" | Tier 3: Copy / Download Pack | "My Posts" List (MVP) | Future Tier: Official Read API |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **X (`x`)** | `x.com/intent/post?text=&url=&hashtags=` *(no media)* | Text + Images/Video | Yes | Local + Ext Sync | Yes (`$0.005/read` — cap usage!) |
+| **Reddit (`reddit`)** | `/r/{sub}/submit?title=&url=` *(`text=` reliable on `old.reddit.com`)* | Title + Body + Media | Yes | Local + Ext Sync | **No** (public API closing Mar 2027) |
+| **LinkedIn (`linkedin`)** | `sharing/share-offsite/?url=` *(URL only)* | Text + Images/Video | Yes | Local + Ext Sync | Pages only (`r_organization_social`); Personal **closed** |
+| **Facebook (`facebook`)** | `sharer/sharer.php?u=` *(URL only; iOS Safari bug w/ app)* | Text + Images/Video | Yes | Local + Ext Sync | Pages only (`pages_read_engagement`) |
+| **Instagram (`instagram`)** | None | IG Web upload + caption *(links non-clickable)* | Yes (+ Mobile pack) | Local + Ext Sync | Business/Creator only (`/{id}/media`) |
+| **小红书 (`xiaohongshu`)** | None (desktop web) | Title (≤20) + Body + Tags + Media | Yes (+ Mobile pack) | Local + Ext Sync | **No** official API |
+| **抖音 (`douyin`)** | None (desktop web) | Video/Image + Title + Desc + Tags | Yes | Local + Ext Sync | Yes (`GET /video/list/`, CN entity + ICP, 4-page cap) |
+| **B站 (`bilibili`)** | None (desktop web) | Video + Title + Desc + Tags + Cover | Yes | Local + Ext Sync | Yes (`ARC_BASE`/`ARC_DATA`, CN entity) |
+| **微信公众号 (`wechat_mp`)** | None | Title + Rich HTML/text paste + Cover | Yes | Local + Ext Sync | Yes (`freepublish/batchget`, verified orgs only) |
+
+---
+
+## 4. Architecture & Tech Stack
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│                           Monorepo (pnpm)                            │
+│                                                                      │
+│  ┌────────────────────┐    HTTPS + REST     ┌─────────────────────┐  │
+│  │  apps/web          │◄───────────────────►│  apps/extension     │  │
+│  │  Next.js (App Rtr) │   Presigned R2 URL  │  WXT (Manifest V3)  │  │
+│  │  Tailwind + shadcn │   + Short Handoff   │  React + TypeScript │  │
+│  └─────────┬──────────┘   Token             └──────────┬──────────┘  │
+│            │                                           │             │
+│            ▼                                           ▼             │
+│  ┌────────────────────┐                    ┌──────────────────────┐  │
+│  │  PostgreSQL        │                    │  User's Own Browser  │  │
+│  │  (Drizzle ORM)     │                    │  • Own logged-in IP  │  │
+│  └────────────────────┘                    │  • Own cookies/sess  │  │
+│  ┌────────────────────┐                    │  • Fill draft ONLY   │  │
+│  │  Cloudflare R2     │                    │  • Manual Publish    │  │
+│  │  (Media + Covers)  │                    │  • Read-only Sync    │  │
+│  └────────────────────┘                    └──────────────────────┘  │
+│  ┌────────────────────┐                                              │
+│  │  Cron / Reminders  │  (Email via Resend / Webhook / Ext Badge)    │
+│  └────────────────────┘                                              │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### Tech Stack Decisions
+
+| Layer | Technology | Rationale |
+| :--- | :--- | :--- |
+| Monorepo | `pnpm` workspaces + Turborepo | Shares Zod schemas, types, platform validators between web & extension |
+| Web App + API | **Next.js (App Router, TypeScript)** + Tailwind CSS + shadcn/ui | Fast solo/small-team velocity; unified API route handlers |
+| Database / ORM | **PostgreSQL** + **Drizzle ORM** | Strong relational + `JSONB` support; portable across Supabase/Neon/RDS |
+| Auth | Session/JWT auth (e.g., Auth.js / Supabase Auth / Better Auth) | Secure web auth + scoped bearer tokens for Chrome Extension |
+| Media Storage | **Cloudflare R2** (`@aws-sdk/client-s3`) | Zero egress fees when extension downloads user videos/images to attach |
+| China Storage (Phase 2) | Adapter interface ready for **Alibaba OSS / Tencent COS** | Faster uploads/downloads for Mainland China users |
+| Chrome Extension | **WXT** (Manifest V3, React, TypeScript) | Clean cross-browser builds, HMR, easy declarative content scripts |
+| Scheduled Reminders | Lightweight cron route / Vercel Cron / Redis+BullMQ (later) | Only fires reminder notifications + R2 orphan cleanup—no heavy Temporal |
+| Email / Billing | **Resend** + **Stripe** or **Polar** (Merchant of Record) | Proven TrustMRR pattern |
+| Validation | **Zod** (`packages/shared`) | Single source of truth for char limits, media rules, selector config schema |
+| Future Growth Surface | REST API + **MCP Server** + CLI (`packages/mcp`) | Proven 2026 retention multiplier (API users retain ~2× vs UI-only) |
+
+### Repository Layout
+
+```text
+/
+├── apps/
+│   ├── web/                    # Next.js dashboard, editor, calendar, API routes
+│   └── extension/              # WXT Manifest V3 Chrome Extension (Open & Fill + Page Sync)
+│       ├── entrypoints/
+│       │   ├── popup/          # Auth status, due reminders, "Sync This Page" button
+│       │   ├── background.ts   # Handoff listener, selector config cache, badge updates
+│       │   └── content/        # Platform filler & reader runners + fallback overlay UI
+│       └── fillers/            # One module per platform (x, linkedin, xhs, douyin, ...)
+├── packages/
+│   ├── shared/                 # Zod schemas, platform specs, intent URL builders, types
+│   ├── db/                     # Drizzle schema, migrations, seed selector configs
+│   └── storage/                # S3/R2 presigned upload/download/delete adapter
+├── SPEC.md
+├── pnpm-workspace.yaml
+└── turbo.json
+```
+
+---
+
+## 5. Database Schema (PostgreSQL)
+
+> **Security Rule (Post Bridge Lesson):** Never store billing entitlements on user-editable profile rows. Keep `workspace_entitlements` server-write-only.  
+> **Cost Rule (Postiz Lesson):** Track `deleted_at` on `media_assets` and run a daily job calling `DeleteObjectCommand` on R2 so orphaned files never inflate storage bills.  
+> **Timezone Rule:** Store all timestamps as `TIMESTAMPTZ` (UTC); convert to workspace timezone in the UI.
+
+```sql
+-- Enums
+CREATE TYPE platform_enum AS ENUM (
+  'x', 'linkedin', 'facebook', 'instagram', 'reddit',
+  'xiaohongshu', 'douyin', 'bilibili', 'wechat_mp'
+);
+
+CREATE TYPE account_type_enum AS ENUM (
+  'personal', 'page', 'business', 'creator', 'official_account'
+);
+
+CREATE TYPE account_auth_mode_enum AS ENUM (
+  'manual',        -- Default MVP (no OAuth, no cookies)
+  'extension',     -- Linked via local Chrome Extension
+  'oauth_api'      -- Future Pro tier (official API only)
+);
+
+CREATE TYPE media_type_enum AS ENUM ('image', 'video', 'document');
+CREATE TYPE storage_provider_enum AS ENUM ('r2', 'oss', 'cos');
+
+CREATE TYPE post_status_enum AS ENUM ('draft', 'active', 'archived');
+
+CREATE TYPE variant_status_enum AS ENUM (
+  'draft',
+  'ready',         -- Validated and queued/scheduled for reminder
+  'reminded',      -- Scheduled reminder sent
+  'opened',        -- User clicked direct link / Open & Fill
+  'filled',        -- Extension successfully filled draft (awaiting human Publish)
+  'published',     -- User confirmed or Extension captured live URL
+  'failed',        -- Fill failed (fallback Copy Pack shown)
+  'skipped'
+);
+
+CREATE TYPE external_post_source_enum AS ENUM (
+  'manual',
+  'extension_publish_capture',
+  'extension_page_sync',
+  'official_api'
+);
+
+-- Workspaces & Billing Entitlements (Server-write-only!)
+CREATE TABLE workspaces (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  timezone TEXT NOT NULL DEFAULT 'UTC',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE workspace_members (
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'editor')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, user_id)
+);
+
+CREATE TABLE workspace_entitlements (
+  workspace_id UUID PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL DEFAULT 'free',
+  max_accounts INT NOT NULL DEFAULT 5,
+  max_storage_mb INT NOT NULL DEFAULT 1024,
+  api_access_enabled BOOLEAN NOT NULL DEFAULT false,
+  stripe_customer_id TEXT,
+  subscription_status TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  -- Enforce via RLS / server service role ONLY. Never expose UPDATE to client!
+);
+
+-- Social Accounts (NO plaintext cookie columns allowed)
+CREATE TABLE social_accounts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  platform platform_enum NOT NULL,
+  account_type account_type_enum NOT NULL DEFAULT 'personal',
+  auth_mode account_auth_mode_enum NOT NULL DEFAULT 'manual',
+  display_name TEXT NOT NULL,
+  handle TEXT,
+  profile_url TEXT,
+  creator_url TEXT,
+  oauth_credentials_ref TEXT,   -- Nullable KMS/encrypted pointer (future Option C only)
+  last_synced_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_social_accounts_workspace ON social_accounts(workspace_id, platform);
+
+-- Media Library
+CREATE TABLE media_assets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  storage_provider storage_provider_enum NOT NULL DEFAULT 'r2',
+  object_key TEXT NOT NULL UNIQUE,
+  original_filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  media_type media_type_enum NOT NULL,
+  byte_size BIGINT NOT NULL,
+  width INT,
+  height INT,
+  duration_sec NUMERIC(8,2),
+  sha256 TEXT,
+  deleted_at TIMESTAMPTZ,       -- Soft delete; async worker removes from R2
+  storage_deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_media_assets_cleanup ON media_assets(deleted_at)
+  WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL;
+
+-- Master Posts (Write Once)
+CREATE TABLE posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  title TEXT,
+  body TEXT NOT NULL DEFAULT '',
+  tags TEXT[] NOT NULL DEFAULT '{}',
+  primary_url TEXT,
+  ai_generated BOOLEAN NOT NULL DEFAULT false,
+  ai_disclosure_note TEXT,
+  status post_status_enum NOT NULL DEFAULT 'draft',
+  scheduled_at TIMESTAMPTZ,
+  created_by UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_posts_workspace_status ON posts(workspace_id, status, created_at DESC);
+
+-- Per-Platform Variants (Adapt & Track Publishing Lifecycle)
+CREATE TABLE post_variants (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  social_account_id UUID REFERENCES social_accounts(id) ON DELETE SET NULL,
+  platform platform_enum NOT NULL,
+  title TEXT,
+  body TEXT NOT NULL DEFAULT '',
+  hashtags TEXT[] NOT NULL DEFAULT '{}',
+  target_url TEXT,
+  subreddit TEXT,               -- Used when platform = 'reddit'
+  platform_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+    -- e.g. Bilibili partition/tid, XHS topic tags, WeChat author/digest, Reddit flair note
+  ai_disclosure_required BOOLEAN NOT NULL DEFAULT false,
+  ai_disclosure_confirmed BOOLEAN NOT NULL DEFAULT false,
+  status variant_status_enum NOT NULL DEFAULT 'draft',
+  scheduled_at TIMESTAMPTZ,
+  opened_at TIMESTAMPTZ,
+  filled_at TIMESTAMPTZ,
+  published_at TIMESTAMPTZ,
+  published_url TEXT,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_variants_post ON post_variants(post_id);
+CREATE INDEX idx_variants_schedule ON post_variants(workspace_id_denorm_removed_see_join, scheduled_at)
+  WHERE status IN ('ready', 'reminded'); -- Note: add workspace_id column if desired for fast queries
+```
+
+*(Note: include `workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` on `post_variants` in Drizzle migration so reminder queries & RLS policies don't need extra joins.)*
+
+```sql
+-- Variant <-> Media Ordering
+CREATE TABLE variant_media (
+  variant_id UUID NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  media_asset_id UUID NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+  role TEXT NOT NULL DEFAULT 'primary' CHECK (role IN ('primary', 'cover', 'carousel')),
+  sort_order INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (variant_id, media_asset_id, role)
+);
+
+-- Unified "My Posts List" (Options A + B + Future Option C)
+CREATE TABLE synced_external_posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  social_account_id UUID NOT NULL REFERENCES social_accounts(id) ON DELETE CASCADE,
+  platform platform_enum NOT NULL,
+  external_key TEXT NOT NULL,   -- Deterministic dedupe key: 'id:<ext_id>' OR 'url:<canonical_url>'
+  external_id TEXT,
+  external_url TEXT,
+  title TEXT,
+  excerpt TEXT,
+  thumbnail_url TEXT,
+  media_type media_type_enum,
+  platform_status TEXT,         -- e.g. 'published', 'under_review', 'private', 'draft'
+  metrics JSONB NOT NULL DEFAULT '{}'::jsonb, -- { views, likes, comments, shares }
+  source external_post_source_enum NOT NULL,
+  linked_variant_id UUID REFERENCES post_variants(id) ON DELETE SET NULL,
+  published_at TIMESTAMPTZ,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (social_account_id, external_key)
+);
+CREATE INDEX idx_synced_posts_feed ON synced_external_posts(workspace_id, platform, published_at DESC);
+
+-- Extension Handoff Tokens (One-time, short-lived, hashed)
+CREATE TABLE extension_handoffs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  variant_id UUID NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE, -- SHA-256 of opaque token
+  expires_at TIMESTAMPTZ NOT NULL, -- Now + 5 minutes
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Versioned Declarative Selector Configs (Hotfix DOM changes w/o Web Store review)
+CREATE TABLE selector_configs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  platform platform_enum NOT NULL,
+  surface TEXT NOT NULL CHECK (surface IN ('composer', 'list')),
+  version INT NOT NULL,
+  min_extension_version TEXT NOT NULL DEFAULT '1.0.0',
+  config_json JSONB NOT NULL,   -- STRICTLY declarative CSS selectors & attribute hints (NO JS!)
+  status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'deprecated')) DEFAULT 'active',
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (platform, surface, version)
+);
+
+-- Audit Log / Telemetry for Fill Reliability
+CREATE TABLE publish_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  variant_id UUID NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
+  event_type TEXT NOT NULL,     -- 'intent_opened', 'fill_started', 'fill_succeeded', 'fill_fallback', 'marked_published', 'url_captured'
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Scheduled Reminders (Idempotent)
+CREATE TABLE reminder_jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  variant_id UUID NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL CHECK (channel IN ('email', 'extension_badge', 'webhook')),
+  due_at TIMESTAMPTZ NOT NULL,
+  sent_at TIMESTAMPTZ,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Scoped API Keys (Extension pairing + future MCP / CLI / REST)
+CREATE TABLE api_keys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE, -- SHA-256
+  prefix TEXT NOT NULL,          -- Display prefix e.g. 'cm_ext_...'
+  scopes TEXT[] NOT NULL DEFAULT '{extension:read,extension:write}',
+  last_used_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+---
+
+## 6. Chrome Extension Contract (`apps/extension`)
+
+### Pairing & Auth (Zero Server Cookies)
+1. User pairs the Chrome Extension in **Settings → Browser Extension** by clicking **Connect Extension** (issues a scoped hashed token in `api_keys` stored in `chrome.storage.local`).
+2. When user clicks **"Open & Fill"** on a variant in the web app:
+   - Web app creates a 5-minute single-use `extension_handoffs` token.
+   - Extension fetches `POST /api/extension/handoff/consume` → receives the formatted variant payload + **short-lived presigned R2 GET URLs (15 min TTL)** + latest declarative `selector_config`.
+   - Extension opens the platform's creator tab, waits for editor DOM ready, fills title/body/tags and attaches files, **and STOPS**.
+   - **Invariant:** No filler method may query or click a Publish/Submit button.
+
+### Platform Filler & Reader Interfaces
+
+```ts
+export interface MediaDownloadItem {
+  id: string;
+  role: 'primary' | 'cover' | 'carousel';
+  filename: string;
+  mimeType: string;
+  downloadUrl: string; // Presigned R2 GET URL (15 min TTL)
+}
+
+export interface FillPayload {
+  variantId: string;
+  platform: Platform;
+  title?: string;
+  body: string;
+  hashtags: string[];
+  targetUrl?: string;
+  subreddit?: string;
+  media: MediaDownloadItem[];
+  aiDisclosureRequired: boolean;
+  selectorConfig: DeclarativeSelectorConfig;
+}
+
+export interface FillResult {
+  status: 'filled' | 'partial' | 'fallback';
+  filledFields: string[];
+  missingFields: string[];
+  reason?: string;
+}
+
+export interface PlatformFiller {
+  platform: Platform;
+  getComposerUrl(payload: FillPayload): string;
+  waitForEditor(doc: Document, config: DeclarativeSelectorConfig, timeoutMs: number): Promise<boolean>;
+  fill(doc: Document, payload: FillPayload): Promise<FillResult>;
+  capturePublishedUrl?(location: Location, doc: Document): string | null;
+}
+
+export interface SyncedPostCandidate {
+  externalKey: string;         // 'id:...' or 'url:...'
+  externalId?: string;
+  externalUrl?: string;
+  title?: string;
+  excerpt?: string;
+  thumbnailUrl?: string;
+  mediaType?: 'image' | 'video' | 'document';
+  platformStatus?: string;
+  publishedAt?: string;        // ISO-8601
+  metrics?: Record<string, number>;
+}
+
+export interface PlatformReader {
+  platform: Platform;
+  matchesListUrl(url: string): boolean;
+  readVisiblePosts(doc: Document, config: DeclarativeSelectorConfig): SyncedPostCandidate[];
+}
+```
+
+### Editor State Compatibility Rule (Critical!)
+Modern social composers (`X`, `LinkedIn`, `Meta`, `Xiaohongshu`, `Douyin`, `WeChat`) use React / Lexical / Draft.js / ProseMirror / TipTap. Naive `el.value = ...` or `el.innerText = ...` drops state or disables the Publish button. Fillers MUST use:
+- **`DataTransfer` + `ClipboardEvent('paste')`** (or native `execCommand('insertText')` fallback) for rich text editors.
+- **`DataTransfer.items.add(new File(...))` + dispatching `change` event** on `<input type="file">` for images/videos/covers.
+- **Graceful Fallback Overlay:** If any selector misses or injection fails, automatically copy formatted text to clipboard and show a small floating helper card (*"Click editor and press Ctrl/⌘+V — drag media files below"*) + emit `fill_fallback` event to `publish_events` so the team sees immediately which selector broke.
+
+### Declarative Remote Selector Config (`selector_configs.config_json`)
+
+```json
+{
+  "platform": "xiaohongshu",
+  "surface": "composer",
+  "version": 1,
+  "matchHosts": ["creator.xiaohongshu.com", "creator.rednote.com"],
+  "fields": {
+    "titleInput": { "selectors": ["input[placeholder*='填写标题']", "input[placeholder*='title' i]"], "mode": "react_input" },
+    "bodyEditor": { "selectors": ["[contenteditable='true']"], "mode": "paste_event" },
+    "fileInput":  { "selectors": ["input[type='file']"], "mode": "file_transfer" }
+  },
+  "checklistReminders": [
+    "Check 'AI-synthesized content' if AI created/edited this note",
+    "Review topic tags and cover crop before clicking Publish"
+  ]
+}
+```
+
+*Strict policy:* Validate every `selector_configs.config_json` with Zod on write—only CSS selectors, host allowlists, field modes, and plain-text reminders are allowed.
+
+---
+
+## 7. Core API Endpoints (`apps/web/app/api/**`)
+
+### Web App (Authenticated User Session)
+- `GET /api/posts`, `POST /api/posts` — list / create master post
+- `GET/PATCH/DELETE /api/posts/:id` — manage master post
+- `POST /api/posts/:id/variants` / `PATCH /api/variants/:id` — create/update per-platform variant + pre-flight validation
+- `POST /api/variants/:id/handoff` — create 5-min single-use extension handoff token
+- `POST /api/variants/:id/events` — mark `opened`, `published` (with optional `publishedUrl`), or `skipped`
+- `POST /api/media/presign-upload` — presigned R2 PUT URL + register `media_assets`
+- `DELETE /api/media/:id` — soft-delete (queued for async R2 cleanup)
+- `GET /api/external-posts` — unified "My Posts List" filtered by `platform`, `accountId`, `source`, date
+- `GET /api/calendar` — scheduled/ready/published items by date range
+- `POST /api/api-keys` / `DELETE /api/api-keys/:id` — pair/revoke Chrome Extension
+
+### Chrome Extension (`Authorization: Bearer <api_key>`)
+- `GET /api/extension/me` — verify pairing + fetch due reminder count for badge
+- `GET /api/extension/selectors?platform=x&surface=composer` — cached declarative JSON (ETag / `version`)
+- `POST /api/extension/handoff/consume` — exchange one-time handoff token for `FillPayload` + short-lived R2 GET URLs
+- `POST /api/extension/events` — log `fill_succeeded`, `fill_partial`, `fill_fallback`, `url_captured`
+- `POST /api/extension/external-posts/import` — upsert visible posts read by user-clicked "Sync This Page" (`ON CONFLICT (social_account_id, external_key) DO UPDATE`)
+
+### Internal Cron (Protected by `CRON_SECRET`)
+- `POST /api/cron/reminders` — send due `reminder_jobs` idempotently (Resend email / webhook)
+- `POST /api/cron/media-cleanup` — execute R2 `DeleteObjectCommand` for soft-deleted assets past 24h grace period
+
+---
+
+## 8. 6-Week MVP Roadmap & Exit Gates
+
+| Week | Deliverable | Exit Gate (Definition of Done) |
+| :--- | :--- | :--- |
+| **W1** | Monorepo (`web`, `extension`, `shared`, `db`, `storage`), Auth, Media Library (R2), Master Post Editor + Variant Tabs + AI-disclosure toggle | Create/save/edit a post with images/video & platform-specific copy |
+| **W2** | Direct Intent Links (X, Reddit w/ `old.reddit.com` toggle, LinkedIn, FB w/ iOS warning), One-Click Copy Pack + Media Download, Manual Status Tracking & Calendar, `synced_external_posts` view | Successfully publish manually to all 9 platforms using only the dashboard & copy pack |
+| **W3** | **Technical Spike FIRST:** Prove 3-paragraph + emoji + 2-image injection in real X, LinkedIn, XHS editors. Ship WXT extension pairing, remote selector endpoint, Fillers for **X, LinkedIn, Reddit** | 1-click opens tab, populates text + media, leaves Publish button enabled, does NOT click Publish |
+| **W4** | Fillers for **Instagram Web & Facebook**, Fallback Floating Overlay Card, One-Click **"Sync This Page"** Reader for global platforms | Fallback gracefully handles broken selector; importing visible posts populates dashboard deduplicated |
+| **W5** | Fillers + **"Sync This Page"** Readers for **Bilibili, Douyin, Xiaohongshu (`creator.xiaohongshu.com` + `rednote.com`), WeChat MP** + AI-disclosure UI checklists | All 9 platforms fill drafts & import visible posts end-to-end on real logged-in Chrome |
+| **W6** | Scheduled Reminder cron (Resend email + extension badge), R2 cleanup cron, beta test with 5–10 creators (Mac & Windows Chrome), Chrome Web Store submission | <5% unrecovered fill failures across beta; clean Web Store Manifest V3 review |
+
+### Phase 2 (Post-MVP — Optional Upgrades)
+- Add **China object storage adapter** (Alibaba OSS / Tencent COS) if Mainland latency appears.
+- Ship **REST API + MCP Server + CLI** (`packages/mcp`) so AI agents can draft & queue variants directly into the dashboard (proven TrustMRR retention driver).
+- Optionally add **Official Read/Publish APIs** (`account_auth_mode = 'oauth_api'`) strictly for verified agency/business plans (IG Business, FB Pages, LinkedIn Company Pages, capped X, plus Douyin/Bilibili/WeChat once CN entity + ICP are in place).
+
+---
+
+## 9. Key Risks & Mitigations
+
+| Risk | Mitigation |
+| :--- | :--- |
+| Platform updates break DOM selectors | Remote declarative `selector_configs` JSON hotfix in minutes + graceful Clipboard Fallback Overlay card |
+| React/ProseMirror editors ignore injected text/files | Mandatory Week 3 spike using `ClipboardEvent('paste')` & `DataTransfer` file dispatch; test emojis + multiline newlines |
+| Chrome Web Store rejects extension | Zero remote executable JS, minimal host permissions, clear user-initiated purpose ("draft filler & manual post import — no auto-posting") |
+| Account warnings (especially Xiaohongshu) | Never auto-click Publish; never run auto-engage or rapid tab-opening loops; show AI-disclosure checklist; run strictly on user's own browser & IP |
+| Unauthorized privilege/billing escalation | `workspace_entitlements` locked to server-only writes; never place billing flags on user-editable profile rows |
+| Runaway Cloudflare R2 storage bills | Track `deleted_at` + run daily `cron/media-cleanup` calling `DeleteObjectCommand` |
+| X API cost shock (if Phase 2 API enabled) | Clearly warn on URL posts ($0.20/post) & cap timeline reads ($0.005/post) |

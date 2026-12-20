@@ -1,0 +1,586 @@
+import { z } from 'zod';
+
+// Enums mirroring SPEC.md PostgreSQL schema
+export const PLATFORM_VALUES = [
+  'x',
+  'linkedin',
+  'facebook',
+  'instagram',
+  'reddit',
+  'xiaohongshu',
+  'douyin',
+  'bilibili',
+  'wechat_mp',
+] as const;
+
+export const PlatformSchema = z.enum(PLATFORM_VALUES);
+export type Platform = z.infer<typeof PlatformSchema>;
+
+export const AccountTypeSchema = z.enum(['personal', 'page', 'business', 'creator', 'official_account']);
+export type AccountType = z.infer<typeof AccountTypeSchema>;
+
+export const AccountAuthModeSchema = z.enum(['manual', 'extension', 'oauth_api']);
+export type AccountAuthMode = z.infer<typeof AccountAuthModeSchema>;
+
+export const MediaTypeSchema = z.enum(['image', 'video', 'document']);
+export type MediaType = z.infer<typeof MediaTypeSchema>;
+
+export const StorageProviderSchema = z.enum(['r2', 'oss', 'cos']);
+export type StorageProvider = z.infer<typeof StorageProviderSchema>;
+
+export const PostStatusSchema = z.enum(['draft', 'active', 'archived']);
+export type PostStatus = z.infer<typeof PostStatusSchema>;
+
+export const VariantStatusSchema = z.enum([
+  'draft',
+  'ready',
+  'reminded',
+  'opened',
+  'filled',
+  'published',
+  'failed',
+  'skipped',
+]);
+export type VariantStatus = z.infer<typeof VariantStatusSchema>;
+
+export const ExternalPostSourceSchema = z.enum([
+  'manual',
+  'extension_publish_capture',
+  'extension_page_sync',
+  'official_api',
+]);
+export type ExternalPostSource = z.infer<typeof ExternalPostSourceSchema>;
+
+export const PublishEventTypeSchema = z.enum([
+  'intent_opened',
+  'fill_started',
+  'fill_succeeded',
+  'fill_fallback',
+  'marked_published',
+  'url_captured',
+  'copy_pack_used',
+]);
+export type PublishEventType = z.infer<typeof PublishEventTypeSchema>;
+
+// Strict Zod schema for declarative remote selector configs (NO executable JS allowed!)
+const SAFE_SELECTOR_FIELD_MODE = z.enum(['react_input', 'paste_event', 'file_transfer', 'text_area', 'rich_html']);
+const noScriptPattern = /(<script|javascript:|onerror=|onload=|eval\(|new\s+Function|=>)/i;
+
+export const SelectorFieldSchema = z.object({
+  selectors: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(240)
+        .refine((s) => !noScriptPattern.test(s), 'Selector contains disallowed script pattern')
+    )
+    .min(1),
+  mode: SAFE_SELECTOR_FIELD_MODE,
+});
+
+export const DeclarativeSelectorConfigSchema = z.object({
+  platform: PlatformSchema,
+  surface: z.enum(['composer', 'list']),
+  version: z.number().int().positive(),
+  matchHosts: z
+    .array(
+      z
+        .string()
+        .min(3)
+        .regex(/^[a-z0-9.-]+$/i, 'Hosts must be plain hostnames without protocol or scripts')
+    )
+    .min(1),
+  fields: z.record(z.string(), SelectorFieldSchema),
+  checklistReminders: z.array(z.string().min(1).max(280)).default([]),
+});
+export type DeclarativeSelectorConfig = z.infer<typeof DeclarativeSelectorConfigSchema>;
+
+// Personal Work & Marketing Task schemas
+export const TaskCategorySchema = z.enum(['Campaign', 'Content Review', 'Compliance', 'Personal Focus', 'Admin']);
+export type TaskCategory = z.infer<typeof TaskCategorySchema>;
+
+export const TaskStatusSchema = z.enum(['todo', 'in_progress', 'done']);
+export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+export const TaskPrioritySchema = z.enum(['low', 'medium', 'high']);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+export const WorkTaskSchema = z.object({
+  id: z.string(),
+  title: z.string().min(1).max(160),
+  notes: z.string().max(1000).default(''),
+  category: TaskCategorySchema,
+  status: TaskStatusSchema,
+  priority: TaskPrioritySchema,
+  dueAt: z.string().nullable().default(null),
+  linkedPostId: z.string().nullable().default(null),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type WorkTask = z.infer<typeof WorkTaskSchema>;
+
+export interface SocialAccount {
+  id: string;
+  platform: Platform;
+  accountType: AccountType;
+  authMode: AccountAuthMode;
+  displayName: string;
+  handle: string;
+  profileUrl: string;
+  creatorUrl: string;
+  lastSyncedAt: string | null;
+}
+
+export interface MediaAsset {
+  id: string;
+  storageProvider: StorageProvider;
+  objectKey: string;
+  originalFilename: string;
+  mimeType: string;
+  mediaType: MediaType;
+  byteSize: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  sha256: string;
+  previewUrl: string | null;
+  deletedAt: string | null;
+  storageDeletedAt: string | null;
+  createdAt: string;
+}
+
+export interface PostVariant {
+  id: string;
+  postId: string;
+  socialAccountId: string | null;
+  platform: Platform;
+  title: string;
+  body: string;
+  hashtags: string[];
+  targetUrl: string;
+  subreddit: string;
+  useOldReddit?: boolean;
+  platformMeta: Record<string, string>;
+  mediaAssetIds: string[];
+  coverAssetId: string | null;
+  aiDisclosureRequired: boolean;
+  aiDisclosureConfirmed: boolean;
+  status: VariantStatus;
+  scheduledAt: string | null;
+  openedAt: string | null;
+  filledAt: string | null;
+  publishedAt: string | null;
+  publishedUrl: string | null;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface MasterPost {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  primaryUrl: string;
+  campaign: string;
+  aiGenerated: boolean;
+  aiDisclosureNote: string;
+  status: PostStatus;
+  scheduledAt: string | null;
+  variants: PostVariant[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SyncedExternalPost {
+  id: string;
+  socialAccountId: string;
+  platform: Platform;
+  externalKey: string;
+  externalId?: string;
+  externalUrl?: string;
+  title: string;
+  excerpt: string;
+  thumbnailUrl?: string;
+  mediaType: MediaType;
+  platformStatus: 'published' | 'under_review' | 'private' | 'draft';
+  metrics: {
+    views: number;
+    likes: number;
+    comments: number;
+    shares: number;
+  };
+  source: ExternalPostSource;
+  linkedVariantId: string | null;
+  publishedAt: string;
+  syncedAt: string;
+}
+
+export interface PublishEvent {
+  id: string;
+  variantId: string;
+  postId: string;
+  platform: Platform;
+  actorType: 'user' | 'extension' | 'system' | 'api';
+  eventType: PublishEventType;
+  note: string;
+  createdAt: string;
+}
+
+export interface SelectorConfigRecord {
+  id: string;
+  platform: Platform;
+  surface: 'composer' | 'list';
+  version: number;
+  minExtensionVersion: string;
+  status: 'draft' | 'active' | 'deprecated';
+  notes: string;
+  config: DeclarativeSelectorConfig;
+  updatedAt: string;
+}
+
+export interface ApiKeyRecord {
+  id: string;
+  name: string;
+  prefix: string;
+  keyHash: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface HandoffTokenRecord {
+  id: string;
+  variantId: string;
+  tokenPreview: string;
+  tokenHash: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
+export type WorkspaceMode = 'unified' | 'marketing' | 'personal';
+
+export interface WorkspaceState {
+  workspaceName: string;
+  ownerName: string;
+  ownerRole: string;
+  timezone: string;
+  mode: WorkspaceMode;
+  accounts: SocialAccount[];
+  media: MediaAsset[];
+  posts: MasterPost[];
+  syncedPosts: SyncedExternalPost[];
+  tasks: WorkTask[];
+  events: PublishEvent[];
+  selectorConfigs: SelectorConfigRecord[];
+  apiKeys: ApiKeyRecord[];
+  handoffs: HandoffTokenRecord[];
+}
+
+export interface PlatformSpec {
+  key: Platform;
+  name: string;
+  shortName: string;
+  nativeName: string;
+  region: 'global' | 'china';
+  titleLimit: number | null;
+  bodyLimit: number;
+  supportsDirectUrl: boolean;
+  directUrlNote: string;
+  extensionFillNote: string;
+  copyPackNote: string;
+  officialApiStatus: string;
+  officialApiCostNote?: string;
+  composerUrl: string;
+  listUrl: string;
+  aiChecklist: string[];
+  warningNote?: string;
+}
+
+export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
+  x: {
+    key: 'x',
+    name: 'X (Twitter)',
+    shortName: 'X',
+    nativeName: 'X',
+    region: 'global',
+    titleLimit: null,
+    bodyLimit: 280,
+    supportsDirectUrl: true,
+    directUrlNote: 'x.com/intent/post?text=&url=&hashtags= (no media attachment)',
+    extensionFillNote: 'Text + images/video via ClipboardEvent & DataTransfer',
+    copyPackNote: 'Formatted tweet text + hashtags + media download',
+    officialApiStatus: 'Yes (capped)',
+    officialApiCostNote: '$0.015/post · $0.20/URL post · $0.005/read — prefer intent/ext',
+    composerUrl: 'https://x.com/compose/post',
+    listUrl: 'https://x.com/home',
+    aiChecklist: ['Add clear context note when sharing AI-generated visuals'],
+  },
+  linkedin: {
+    key: 'linkedin',
+    name: 'LinkedIn',
+    shortName: 'LinkedIn',
+    nativeName: 'LinkedIn',
+    region: 'global',
+    titleLimit: null,
+    bodyLimit: 3000,
+    supportsDirectUrl: true,
+    directUrlNote: 'sharing/share-offsite/?url= (URL only, paste copy manually)',
+    extensionFillNote: 'Text + images/video inside Lexical/ProseMirror composer',
+    copyPackNote: 'Full professional post + hashtags + media pack',
+    officialApiStatus: 'Pages only',
+    officialApiCostNote: 'r_organization_social only; personal profiles closed',
+    composerUrl: 'https://www.linkedin.com/feed/',
+    listUrl: 'https://www.linkedin.com/in/me/recent-activity/all/',
+    aiChecklist: ['Disclose AI-assisted media or research summaries where material'],
+  },
+  facebook: {
+    key: 'facebook',
+    name: 'Facebook',
+    shortName: 'Facebook',
+    nativeName: 'Facebook',
+    region: 'global',
+    titleLimit: null,
+    bodyLimit: 63206,
+    supportsDirectUrl: true,
+    directUrlNote: 'sharer/sharer.php?u= (URL only; iOS Safari app handoff caveat)',
+    extensionFillNote: 'Post text + images/video in web composer',
+    copyPackNote: 'Full caption + URL + media download',
+    officialApiStatus: 'Pages only',
+    officialApiCostNote: 'pages_read_engagement for business pages only',
+    composerUrl: 'https://www.facebook.com/',
+    listUrl: 'https://www.facebook.com/me',
+    aiChecklist: ['Label realistic AI-edited imagery in Meta composer settings'],
+    warningNote: 'iOS Safari sharer link can conflict with the native Facebook app.',
+  },
+  instagram: {
+    key: 'instagram',
+    name: 'Instagram',
+    shortName: 'IG',
+    nativeName: 'Instagram',
+    region: 'global',
+    titleLimit: null,
+    bodyLimit: 2200,
+    supportsDirectUrl: false,
+    directUrlNote: 'No web URL pre-fill intent',
+    extensionFillNote: 'IG Web upload + caption (links in captions are non-clickable)',
+    copyPackNote: 'Mobile-friendly caption + tags + ordered carousel files',
+    officialApiStatus: 'Business/Creator',
+    officialApiCostNote: '/{id}/media requires linked Facebook Page',
+    composerUrl: 'https://www.instagram.com/',
+    listUrl: 'https://www.instagram.com/',
+    aiChecklist: ['Toggle Meta "Made with AI" label if synthetic media is attached'],
+    warningNote: 'Links in Instagram captions are not clickable — reference link in bio.',
+  },
+  reddit: {
+    key: 'reddit',
+    name: 'Reddit',
+    shortName: 'Reddit',
+    nativeName: 'Reddit',
+    region: 'global',
+    titleLimit: 300,
+    bodyLimit: 40000,
+    supportsDirectUrl: true,
+    directUrlNote: '/r/{sub}/submit?title=&url= (body reliable on old.reddit.com)',
+    extensionFillNote: 'Title + body + media in composer',
+    copyPackNote: 'Subreddit-ready title + markdown body + media pack',
+    officialApiStatus: 'No',
+    officialApiCostNote: 'Public API closing Mar 2027',
+    composerUrl: 'https://www.reddit.com/submit',
+    listUrl: 'https://www.reddit.com/user/me/submitted/',
+    aiChecklist: ['Check subreddit rules for AI-generated content restrictions'],
+    warningNote: 'Use the old.reddit.com toggle when pre-filling multi-paragraph text bodies.',
+  },
+  xiaohongshu: {
+    key: 'xiaohongshu',
+    name: 'Xiaohongshu',
+    shortName: '小红书',
+    nativeName: '小红书 / RedNote',
+    region: 'china',
+    titleLimit: 20,
+    bodyLimit: 1000,
+    supportsDirectUrl: false,
+    directUrlNote: 'No desktop web intent URL',
+    extensionFillNote: 'Supports creator.xiaohongshu.com & creator.rednote.com',
+    copyPackNote: 'Title (<=20 chars) + body + topic tags + vertical cover',
+    officialApiStatus: 'No official API',
+    composerUrl: 'https://creator.xiaohongshu.com/publish/publish',
+    listUrl: 'https://creator.xiaohongshu.com/new/note-manager',
+    aiChecklist: [
+      'Check the "AI-synthesized content" (人工智能生成合成内容) box if AI created or edited this note',
+      'Verify title stays within 20 characters before clicking Publish',
+      'Confirm vertical 3:4 cover crop and topic tags manually',
+    ],
+  },
+  douyin: {
+    key: 'douyin',
+    name: 'Douyin',
+    shortName: '抖音',
+    nativeName: '抖音',
+    region: 'china',
+    titleLimit: 30,
+    bodyLimit: 1000,
+    supportsDirectUrl: false,
+    directUrlNote: 'No desktop web intent URL',
+    extensionFillNote: 'Video/image + title + description + hashtags',
+    copyPackNote: 'Short hook title + caption + topic tags + video/cover file',
+    officialApiStatus: 'CN entity + ICP',
+    officialApiCostNote: 'GET /video/list/ capped at 4 pages',
+    composerUrl: 'https://creator.douyin.com/creator-micro/content/upload',
+    listUrl: 'https://creator.douyin.com/creator-micro/content/manage',
+    aiChecklist: [
+      'Add mandatory 5-second AI notice & tick Douyin AI-generated declaration box',
+      'Review cover frame and music copyright clearance before publishing',
+    ],
+  },
+  bilibili: {
+    key: 'bilibili',
+    name: 'Bilibili',
+    shortName: 'B站',
+    nativeName: 'B站',
+    region: 'china',
+    titleLimit: 80,
+    bodyLimit: 2000,
+    supportsDirectUrl: false,
+    directUrlNote: 'No desktop web intent URL',
+    extensionFillNote: 'Video + title + description + tags + cover + partition hint',
+    copyPackNote: 'Title + chapters/description + tags + cover download',
+    officialApiStatus: 'CN entity only',
+    officialApiCostNote: 'ARC_BASE / ARC_DATA enterprise verification required',
+    composerUrl: 'https://member.bilibili.com/platform/upload/video/frame',
+    listUrl: 'https://member.bilibili.com/platform/upload-manager/article',
+    aiChecklist: [
+      'Include AI-generated content disclosure in description or opening caption',
+      'Confirm partition/category (分区) and copyright declaration before submit',
+    ],
+  },
+  wechat_mp: {
+    key: 'wechat_mp',
+    name: 'WeChat MP',
+    shortName: '公众号',
+    nativeName: '微信公众号',
+    region: 'china',
+    titleLimit: 64,
+    bodyLimit: 20000,
+    supportsDirectUrl: false,
+    directUrlNote: 'No URL pre-fill intent',
+    extensionFillNote: 'Title + rich HTML/text paste helper + cover image',
+    copyPackNote: 'Formatted rich HTML + plain text fallback + digest + cover',
+    officialApiStatus: 'Verified orgs only',
+    officialApiCostNote: 'freepublish/batchget restricted to verified entities',
+    composerUrl: 'https://mp.weixin.qq.com/',
+    listUrl: 'https://mp.weixin.qq.com/',
+    aiChecklist: [
+      'Enable WeChat AI-generated content disclosure statement (AI生成声明)',
+      'Manually preview mobile formatting — WeChat penalizes unreviewed batch publishing',
+    ],
+    warningNote: 'Manual review & publish step is enforced by design to protect Official Account standing.',
+  },
+};
+
+export const GLOBAL_PLATFORMS: Platform[] = ['x', 'linkedin', 'facebook', 'instagram', 'reddit'];
+export const CHINA_PLATFORMS: Platform[] = ['xiaohongshu', 'douyin', 'bilibili', 'wechat_mp'];
+
+export function buildDirectIntentUrl(variant: PostVariant): string | null {
+  const cleanTags = variant.hashtags.map((t) => t.replace(/^#/, '').trim()).filter(Boolean);
+  switch (variant.platform) {
+    case 'x': {
+      const params = new URLSearchParams();
+      if (variant.body) params.set('text', variant.body);
+      if (variant.targetUrl) params.set('url', variant.targetUrl);
+      if (cleanTags.length) params.set('hashtags', cleanTags.join(','));
+      return `https://x.com/intent/post?${params.toString()}`;
+    }
+    case 'linkedin': {
+      if (!variant.targetUrl) return 'https://www.linkedin.com/feed/';
+      const params = new URLSearchParams({ url: variant.targetUrl });
+      return `https://www.linkedin.com/sharing/share-offsite/?${params.toString()}`;
+    }
+    case 'facebook': {
+      if (!variant.targetUrl) return 'https://www.facebook.com/';
+      const params = new URLSearchParams({ u: variant.targetUrl });
+      return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`;
+    }
+    case 'reddit': {
+      const host = variant.useOldReddit ? 'https://old.reddit.com' : 'https://www.reddit.com';
+      const sub = variant.subreddit.replace(/^r\//, '').trim();
+      const base = sub ? `${host}/r/${encodeURIComponent(sub)}/submit` : `${host}/submit`;
+      const params = new URLSearchParams();
+      if (variant.title) params.set('title', variant.title);
+      if (variant.targetUrl && !variant.useOldReddit) {
+        params.set('url', variant.targetUrl);
+      } else if (variant.body) {
+        params.set('selftext', 'true');
+        params.set('text', variant.body);
+      }
+      return `${base}?${params.toString()}`;
+    }
+    default:
+      return null;
+  }
+}
+
+export function formatCopyPack(variant: PostVariant): string {
+  const parts: string[] = [];
+  if (variant.title.trim()) {
+    parts.push(variant.title.trim());
+    parts.push('');
+  }
+  if (variant.body.trim()) {
+    parts.push(variant.body.trim());
+  }
+  if (variant.targetUrl.trim()) {
+    parts.push('');
+    parts.push(variant.targetUrl.trim());
+  }
+  const tags = variant.hashtags.map((t) => (t.startsWith('#') ? t : `#${t}`)).filter((t) => t.length > 1);
+  if (tags.length > 0) {
+    parts.push('');
+    parts.push(tags.join(' '));
+  }
+  return parts.join('\n');
+}
+
+export function formatWeChatHtml(variant: PostVariant): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const paragraphs = variant.body
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 16px;line-height:1.8;color:#1f2937;">${esc(p).replace(/\n/g, '<br/>')}</p>`)
+    .join('\n');
+  const titleHtml = variant.title
+    ? `<h1 style="font-size:20px;font-weight:700;margin:0 0 20px;color:#111827;">${esc(variant.title)}</h1>\n`
+    : '';
+  const disclaimer = variant.aiDisclosureRequired
+    ? `<p style="margin:24px 0 0;font-size:12px;color:#6b7280;">声明：本文部分内容或素材由人工智能辅助生成，经人工审核编辑发布。</p>`
+    : '';
+  return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:15px;">\n${titleHtml}${paragraphs}\n${disclaimer}\n</section>`;
+}
+
+export function countChars(text: string): number {
+  return Array.from(text).length;
+}
+
+export const VARIANT_STATUS_LABEL: Record<VariantStatus, string> = {
+  draft: 'Draft',
+  ready: 'Ready',
+  reminded: 'Reminded',
+  opened: 'Opened',
+  filled: 'Filled (Review)',
+  published: 'Published',
+  failed: 'Fallback Needed',
+  skipped: 'Skipped',
+};
+
+export const VARIANT_STATUS_TONE: Record<VariantStatus, string> = {
+  draft: 'text-slate-600 dark:text-slate-400',
+  ready: 'text-[#1D4ED8] dark:text-[#60A5FA]',
+  reminded: 'text-[#B45309] dark:text-[#FBBF24]',
+  opened: 'text-[#1D4ED8] dark:text-[#93C5FD]',
+  filled: 'text-[#B45309] dark:text-[#FCD34D]',
+  published: 'text-[#15803D] dark:text-[#4ADE80]',
+  failed: 'text-[#B91C1C] dark:text-[#F87171]',
+  skipped: 'text-slate-400 dark:text-slate-500',
+};

@@ -33,9 +33,9 @@ interface ScheduledController {
 
 export interface Env {
   APP_NAME: string;
-  DB: D1Database;
-  MEDIA_BUCKET: R2Bucket;
-  SELECTORS_KV: KVNamespace;
+  DB?: D1Database;
+  MEDIA_BUCKET?: R2Bucket;
+  SELECTORS_KV?: KVNamespace;
   ASSETS: AssetsBinding;
   CRON_SECRET?: string;
 }
@@ -56,7 +56,11 @@ export default {
       return jsonResponse({
         app: env.APP_NAME || 'PostRouter',
         runtime: 'cloudflare-workers',
-        bindings: { d1: true, r2: true, kv: true },
+        bindings: {
+          d1: Boolean(env.DB),
+          r2: Boolean(env.MEDIA_BUCKET),
+          kv: Boolean(env.SELECTORS_KV),
+        },
         timestamp: new Date().toISOString(),
       });
     }
@@ -67,6 +71,12 @@ export default {
       const surface = url.searchParams.get('surface') ?? 'composer';
       if (!platform) {
         return jsonResponse({ error: 'Missing platform query param' }, 400);
+      }
+      if (!env.SELECTORS_KV || !env.DB) {
+        return jsonResponse(
+          { error: 'KV/D1 bindings are not configured yet in wrangler.jsonc' },
+          503
+        );
       }
 
       const cacheKey = `selectors:${platform}:${surface}`;
@@ -114,8 +124,11 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    if (!env.DB) return;
+
     // Daily 03:00 UTC — Delete soft-deleted media assets past 24h grace period from R2
     if (controller.cron === '0 3 * * *') {
+      if (!env.MEDIA_BUCKET) return;
       const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const stale = await env.DB.prepare(
         `SELECT id, object_key FROM media_assets

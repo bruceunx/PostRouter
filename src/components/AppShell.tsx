@@ -30,7 +30,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
   { to: '/posts', label: 'Posts & Variants', icon: FileText, group: 'Workspace' },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, group: 'Workspace' },
   { to: '/tasks', label: 'Work Tasks', icon: CheckSquare, group: 'Workspace' },
@@ -42,7 +42,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const ROUTE_TITLES: Record<string, string> = {
-  '/': 'Overview',
+  '/dashboard': 'Overview',
   '/posts': 'Posts & Variants',
   '/posts/new': 'New Master Post',
   '/calendar': 'Publishing Calendar',
@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Brand */}
         <div className="flex h-16 items-center justify-between border-b border-[#E4E7EC] px-5 dark:border-[#1E293B]">
           <Link
-            to="/"
+            to="/dashboard"
             onClick={() => setSidebarOpen(false)}
             className="font-display text-lg font-bold tracking-tight text-[#101828] whitespace-nowrap shrink-0 dark:text-[#F8FAFC]"
           >
@@ -146,8 +146,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
                   const Icon = item.icon;
                   const isActive =
-                    item.to === '/'
-                      ? pathname === '/'
+                    item.to === '/dashboard'
+                      ? pathname === '/dashboard' || pathname === '/dashboard/'
                       : pathname === item.to || pathname.startsWith(`${item.to}/`);
                   return (
                     <li key={item.to}>

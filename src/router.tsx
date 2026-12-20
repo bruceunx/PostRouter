@@ -3,9 +3,12 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  redirect,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
+import { isAuthenticated } from './lib/auth';
 import { OverviewPage } from './pages/OverviewPage';
+import { LoginPage } from './pages/LoginPage';
 import { PostsListPage } from './pages/PostsListPage';
 import { PostEditorPage } from './pages/PostEditorPage';
 import { CalendarPage } from './pages/CalendarPage';
@@ -18,6 +21,39 @@ import { SettingsPage } from './pages/SettingsPage';
 import { type Platform, PlatformSchema } from './lib/schemas';
 
 const rootRoute = createRootRoute({
+  component: () => <Outlet />,
+});
+
+// Home route redirects to /dashboard now; swap isAuthenticated() later to gate /dashboard vs /login
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  beforeLoad: () => {
+    throw redirect({
+      to: isAuthenticated() ? '/dashboard' : '/login',
+      replace: true,
+    });
+  },
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: LoginPage,
+});
+
+// Pathless layout route protecting all workspace pages with one auth guard
+const appLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_app',
+  beforeLoad: ({ location }) => {
+    if (!isAuthenticated()) {
+      throw redirect({
+        to: '/login',
+        search: { redirect: location.href },
+      });
+    }
+  },
   component: () => (
     <AppShell>
       <Outlet />
@@ -25,26 +61,26 @@ const rootRoute = createRootRoute({
   ),
 });
 
-const overviewRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
+const dashboardRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/dashboard',
   component: OverviewPage,
 });
 
 const postsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/posts',
   component: PostsListPage,
 });
 
 const newPostRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/posts/new',
   component: () => <PostEditorPage />,
 });
 
 const postDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/posts/$postId',
   validateSearch: (search: Record<string, unknown>): { platform?: Platform } => {
     const parsed = PlatformSchema.safeParse(search.platform);
@@ -58,59 +94,63 @@ const postDetailRoute = createRoute({
 });
 
 const calendarRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/calendar',
   component: CalendarPage,
 });
 
 const tasksRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/tasks',
   component: TasksPage,
 });
 
 const feedRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/feed',
   component: FeedPage,
 });
 
 const mediaRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/media',
   component: MediaLibraryPage,
 });
 
 const platformsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/platforms',
   component: PlatformsPage,
 });
 
 const extensionRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/extension',
   component: ExtensionPage,
 });
 
 const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appLayoutRoute,
   path: '/settings',
   component: SettingsPage,
 });
 
 const routeTree = rootRoute.addChildren([
-  overviewRoute,
-  postsRoute,
-  newPostRoute,
-  postDetailRoute,
-  calendarRoute,
-  tasksRoute,
-  feedRoute,
-  mediaRoute,
-  platformsRoute,
-  extensionRoute,
-  settingsRoute,
+  indexRoute,
+  loginRoute,
+  appLayoutRoute.addChildren([
+    dashboardRoute,
+    postsRoute,
+    newPostRoute,
+    postDetailRoute,
+    calendarRoute,
+    tasksRoute,
+    feedRoute,
+    mediaRoute,
+    platformsRoute,
+    extensionRoute,
+    settingsRoute,
+  ]),
 ]);
 
 export const router = createRouter({

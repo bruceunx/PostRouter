@@ -12,9 +12,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "cf:deploy": "bun run build && bunx wrangler deploy",
-    "db:migrate:local": "bunx wrangler d1 execute postrouter-db --local --file=./db/schema.sql",
-    "db:migrate:remote": "bunx wrangler d1 execute postrouter-db --remote --file=./db/schema.sql"
+    "cf:deploy": "bun run build && bunx wrangler@4 deploy",
+    "db:migrate:local": "bunx wrangler@4 d1 execute postrouter-db --local --file=./db/schema.sql",
+    "db:migrate:remote": "bunx wrangler@4 d1 execute postrouter-db --remote --file=./db/schema.sql"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

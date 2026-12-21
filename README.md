@@ -32,10 +32,13 @@ bun run dev:bun
    bun run db:migrate:local   # local verification
    bun run db:migrate:remote  # production D1
    ```
-4. Set optional secrets:
+4. Set secrets directly in Cloudflare (AI Studio secrets are only for the preview environment and are not synced to Cloudflare):
    ```bash
-   bunx wrangler secret put CRON_SECRET
+   bunx wrangler secret put BETTER_AUTH_SECRET
+   bunx wrangler secret put APP_URL
+   bunx wrangler secret put CRON_SECRET # optional
    ```
+   Or add them in **Cloudflare Dashboard → Workers & Pages → postrouter → Settings → Variables and Secrets** (choose **Secret** for `BETTER_AUTH_SECRET` and `CRON_SECRET`).
 5. Build & deploy:
    ```bash
    bun run cf:deploy

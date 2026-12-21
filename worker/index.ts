@@ -47,12 +47,31 @@ export interface Env {
 
 const DEMO_EMAIL = 'demo@postrouter.app';
 const DEMO_NAME = 'Lin Chen (Demo)';
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_PREFIX = 'pbkdf2-sha256';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
   });
+}
+
+function isDemoEnabled(value?: string): boolean {
+  return value?.trim().toLowerCase() === 'true';
+}
+
+function normalizeOrigin(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 function isSameHostOrigin(request: Request, url: URL): boolean {
@@ -66,6 +85,77 @@ function isSameHostOrigin(request: Request, url: URL): boolean {
   }
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
+  if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
+  const buffer = new ArrayBuffer(hex.length / 2);
+  const out = new Uint8Array(buffer);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  let diff = 0;
+  for (let i = 0; i < a.byteLength; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function derivePbkdf2Bits(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number
+): Promise<Uint8Array<ArrayBuffer>> {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password.normalize('NFKC')),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+// Native Web Crypto PBKDF2-SHA256 keeps password hashing fast and low-memory inside Workers isolates.
+async function hashPasswordWebCrypto(password: string): Promise<string> {
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  crypto.getRandomValues(salt);
+  const derived = await derivePbkdf2Bits(password, salt, PBKDF2_ITERATIONS);
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(derived)}`;
+}
+
+async function verifyPasswordWebCrypto({
+  hash,
+  password,
+}: {
+  hash: string;
+  password: string;
+}): Promise<boolean> {
+  const parts = hash.split('$');
+  if (parts.length !== 4 || parts[0] !== PBKDF2_PREFIX) return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > PBKDF2_ITERATIONS) {
+    return false;
+  }
+  const salt = hexToBytes(parts[2]);
+  const expected = hexToBytes(parts[3]);
+  if (!salt || !expected) return false;
+  const actual = await derivePbkdf2Bits(password, salt, iterations);
+  return constantTimeEqual(actual, expected);
+}
+
 async function deriveDemoPassword(secret: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -76,17 +166,28 @@ async function deriveDemoPassword(secret: string): Promise<string> {
     ['sign']
   );
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`postrouter-demo:${DEMO_EMAIL}`));
-  const bytes = new Uint8Array(sig);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return bytesToHex(new Uint8Array(sig));
 }
 
 function createWorkerAuth(env: Env, url: URL) {
+  const configuredOrigin = normalizeOrigin(env.APP_URL);
+  const trustedOrigins = configuredOrigin && configuredOrigin !== url.origin
+    ? [url.origin, configuredOrigin]
+    : [url.origin];
+
   return betterAuth({
     database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
     secret: env.BETTER_AUTH_SECRET,
-    baseURL: env.APP_URL || url.origin,
-    trustedOrigins: [url.origin, ...(env.APP_URL ? [env.APP_URL] : [])],
-    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    baseURL: configuredOrigin || url.origin,
+    trustedOrigins,
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      password: {
+        hash: hashPasswordWebCrypto,
+        verify: verifyPasswordWebCrypto,
+      },
+    },
     plugins: [bearer()],
     advanced: {
       cookiePrefix: 'postrouter',
@@ -101,13 +202,71 @@ function createWorkerAuth(env: Env, url: URL) {
   });
 }
 
+function buildAuthSessionResponse(result: {
+  headers: Headers;
+  response: { user: unknown; token?: string | null };
+}): Response {
+  const outHeaders = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+  });
+  const maybeGetSetCookie = result.headers as Headers & { getSetCookie?: () => string[] };
+  if (typeof maybeGetSetCookie.getSetCookie === 'function') {
+    for (const c of maybeGetSetCookie.getSetCookie()) {
+      outHeaders.append('set-cookie', c);
+    }
+  } else {
+    const single = result.headers.get('set-cookie');
+    if (single) outHeaders.append('set-cookie', single);
+  }
+  const token = result.headers.get('set-auth-token') || result.response.token || null;
+  if (token) {
+    outHeaders.set('set-auth-token', token);
+  }
+  return new Response(
+    JSON.stringify({ user: result.response.user, token }),
+    { status: 200, headers: outHeaders }
+  );
+}
+
+function classifyAuthError(err: unknown): { status: number; error: string; code: string } {
+  const message = err instanceof Error ? err.message : String(err);
+  const lower = message.toLowerCase();
+  if (lower.includes('no such table')) {
+    return {
+      status: 503,
+      code: 'D1_SCHEMA_MISSING',
+      error: 'Database tables are missing in D1. Run `bun run db:migrate:remote` and retry.',
+    };
+  }
+  if (lower.includes('no such column') || lower.includes('has no column named')) {
+    return {
+      status: 503,
+      code: 'D1_SCHEMA_MISMATCH',
+      error: 'Database schema is out of date in D1. Re-run `bun run db:migrate:remote` and retry.',
+    };
+  }
+  if (lower.includes('secret')) {
+    return {
+      status: 500,
+      code: 'AUTH_SECRET_ERROR',
+      error: 'Auth secret configuration error. Verify BETTER_AUTH_SECRET in Cloudflare.',
+    };
+  }
+  const name = err instanceof Error && /^[A-Za-z0-9_]+$/.test(err.name) ? err.name : 'DEMO_AUTH_ERROR';
+  return {
+    status: 500,
+    code: name,
+    error: 'Unable to start demo session. Check Worker logs for details.',
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     // Better Auth routes backed by Cloudflare D1
     if (url.pathname.startsWith('/api/auth/')) {
-      const demoLoginEnabled = env.DEMO_LOGIN_ENABLED === 'true';
+      const demoLoginEnabled = isDemoEnabled(env.DEMO_LOGIN_ENABLED);
 
       if (url.pathname === '/api/auth/config') {
         return jsonResponse({
@@ -141,13 +300,23 @@ export default {
             .first<{ id: string }>();
 
           if (!existing) {
-            await auth.api.signUpEmail({
-              body: {
-                email: DEMO_EMAIL,
-                password: demoPassword,
-                name: DEMO_NAME,
-              },
-            });
+            try {
+              const created = await auth.api.signUpEmail({
+                body: {
+                  email: DEMO_EMAIL,
+                  password: demoPassword,
+                  name: DEMO_NAME,
+                },
+                returnHeaders: true,
+              });
+              return buildAuthSessionResponse(created);
+            } catch (signupErr) {
+              // If a concurrent request just created the demo user, fall through to sign-in.
+              const retryRow = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
+                .bind(DEMO_EMAIL)
+                .first<{ id: string }>();
+              if (!retryRow) throw signupErr;
+            }
           }
 
           let result;
@@ -157,43 +326,42 @@ export default {
               returnHeaders: true,
             });
           } catch {
-            // Re-sync hash once if BETTER_AUTH_SECRET was rotated since the demo user was created.
+            // Re-sync demo credential (or link missing account row) if secret rotated or prior signup was partial.
             const row = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
               .bind(DEMO_EMAIL)
               .first<{ id: string }>();
             if (!row) throw new Error('Demo user missing');
             const ctx = await auth.$context;
             const hashed = await ctx.password.hash(demoPassword);
-            await ctx.internalAdapter.updatePassword(row.id, hashed);
+            const accountRow = await env.DB.prepare(
+              'SELECT id FROM "account" WHERE userId = ?1 AND providerId = ?2'
+            )
+              .bind(row.id, 'credential')
+              .first<{ id: string }>();
+
+            if (accountRow) {
+              await ctx.internalAdapter.updatePassword(row.id, hashed);
+            } else {
+              await ctx.internalAdapter.linkAccount({
+                userId: row.id,
+                providerId: 'credential',
+                accountId: row.id,
+                password: hashed,
+              });
+            }
+
             result = await auth.api.signInEmail({
               body: { email: DEMO_EMAIL, password: demoPassword },
               returnHeaders: true,
             });
           }
 
-          const outHeaders = new Headers({
-            'content-type': 'application/json; charset=utf-8',
-          });
-          const maybeGetSetCookie = result.headers as Headers & { getSetCookie?: () => string[] };
-          if (typeof maybeGetSetCookie.getSetCookie === 'function') {
-            for (const c of maybeGetSetCookie.getSetCookie()) {
-              outHeaders.append('set-cookie', c);
-            }
-          } else {
-            const single = result.headers.get('set-cookie');
-            if (single) outHeaders.append('set-cookie', single);
-          }
-          const token = result.headers.get('set-auth-token') || result.response.token || null;
-          if (token) {
-            outHeaders.set('set-auth-token', token);
-          }
-
-          return new Response(
-            JSON.stringify({ user: result.response.user, token }),
-            { status: 200, headers: outHeaders }
-          );
-        } catch {
-          return jsonResponse({ error: 'Unable to start demo session.' }, 500);
+          return buildAuthSessionResponse(result);
+        } catch (err) {
+          const safeMessage = err instanceof Error ? err.message : String(err);
+          console.error('Demo sign-in failed:', safeMessage);
+          const classified = classifyAuthError(err);
+          return jsonResponse({ error: classified.error, code: classified.code }, classified.status);
         }
       }
 
@@ -225,7 +393,7 @@ export default {
         app: env.APP_NAME || 'PostRouter',
         runtime: 'cloudflare-workers',
         auth: 'better-auth',
-        demoLoginEnabled: env.DEMO_LOGIN_ENABLED === 'true',
+        demoLoginEnabled: isDemoEnabled(env.DEMO_LOGIN_ENABLED),
         bindings: {
           d1: Boolean(env.DB),
           r2: Boolean(env.MEDIA_BUCKET),

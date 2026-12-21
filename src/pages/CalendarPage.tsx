@@ -15,6 +15,7 @@ import {
 } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, PageHeader, Select, Surface } from '@/src/components/ui';
@@ -43,6 +44,7 @@ type CalItem =
     };
 
 export function CalendarPage() {
+  const { lang, t } = useI18n();
   const { data, updateWorkspaceSettings } = useWorkspace();
   const [cursorMonth, setCursorMonth] = useState(() => new Date('2026-12-20T00:00:00.000Z'));
   const [filter, setFilter] = useState<'all' | 'variants' | 'tasks'>('all');
@@ -61,7 +63,7 @@ export function CalendarPage() {
             date: d,
             iso: v.scheduledAt,
             title: v.title || post.title,
-            meta: PLATFORM_SPECS[v.platform].shortName,
+            meta: lang === 'zh' ? PLATFORM_SPECS[v.platform].nativeName : PLATFORM_SPECS[v.platform].shortName,
             toneClass: VARIANT_STATUS_TONE[v.status],
             postId: post.id,
             platform: v.platform,
@@ -70,23 +72,23 @@ export function CalendarPage() {
       }
     }
     if (filter !== 'variants') {
-      for (const t of data.tasks) {
-        if (!t.dueAt) continue;
-        const d = parseISO(t.dueAt);
+      for (const task of data.tasks) {
+        if (!task.dueAt) continue;
+        const d = parseISO(task.dueAt);
         out.push({
-          id: t.id,
+          id: task.id,
           kind: 'task',
           date: d,
-          iso: t.dueAt,
-          title: t.title,
-          meta: t.category,
-          toneClass: t.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
-          done: t.status === 'done',
+          iso: task.dueAt,
+          title: task.title,
+          meta: t.taskCategory[task.category],
+          toneClass: task.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
+          done: task.status === 'done',
         });
       }
     }
     return out.sort((a, b) => a.date.getTime() - b.date.getTime());
-  }, [data.posts, data.tasks, filter]);
+  }, [data.posts, data.tasks, filter, lang, t.taskCategory]);
 
   const calendarDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(cursorMonth), { weekStartsOn: 1 });
@@ -106,12 +108,19 @@ export function CalendarPage() {
   );
 
   const todayAnchor = new Date('2026-12-20T00:00:00.000Z');
+  const locale = lang === 'zh' ? 'zh-CN' : 'en-US';
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(cursorMonth);
+  const selectedDayLabel = new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  }).format(selectedDay);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Publishing Calendar"
-        description="Unified schedule of platform variant reminders and personal work deadlines."
+        title={t.calendar.title}
+        description={t.calendar.desc}
         actions={
           <Select
             aria-label="Workspace timezone"
@@ -140,7 +149,7 @@ export function CalendarPage() {
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="min-w-[140px] text-center font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-            {format(cursorMonth, 'MMMM yyyy')}
+            {monthLabel}
           </span>
           <Button
             variant="secondary"
@@ -158,15 +167,15 @@ export function CalendarPage() {
               setSelectedDay(todayAnchor);
             }}
           >
-            Today
+            {t.common.today}
           </Button>
         </div>
 
         <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
           {([
-            { id: 'all', label: 'All' },
-            { id: 'variants', label: 'Social Posts' },
-            { id: 'tasks', label: 'Work Tasks' },
+            { id: 'all', label: t.common.all },
+            { id: 'variants', label: t.calendar.socialPosts },
+            { id: 'tasks', label: t.calendar.workTasks },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -189,7 +198,7 @@ export function CalendarPage() {
         {/* Month Grid */}
         <Surface className="overflow-hidden xl:col-span-8">
           <div className="grid grid-cols-7 border-b border-[#E4E7EC] bg-[#F9FAFB] text-center text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+            {t.calendar.weekdays.map((d) => (
               <div key={d} className="py-2.5">{d}</div>
             ))}
           </div>
@@ -254,15 +263,15 @@ export function CalendarPage() {
         {/* Day Agenda Panel */}
         <Surface className="p-5 xl:col-span-4">
           <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-            {format(selectedDay, 'EEEE, MMM d')}
+            {selectedDayLabel}
           </h2>
           <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-            {selectedDayItems.length} scheduled item{selectedDayItems.length === 1 ? '' : 's'} ({data.timezone})
+            {selectedDayItems.length} {t.calendar.scheduledItems} ({data.timezone})
           </p>
 
           {selectedDayItems.length === 0 ? (
             <div className="mt-6 rounded-lg border border-dashed border-[#D0D5DD] p-6 text-center text-xs text-[#667085] dark:border-[#334155] dark:text-[#94A3B8]">
-              Nothing scheduled on this day.
+              {t.calendar.nothingScheduled}
             </div>
           ) : (
             <ul className="mt-4 divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
@@ -270,7 +279,7 @@ export function CalendarPage() {
                 <li key={it.id} className="py-3">
                   <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
                     <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
-                      {it.kind === 'variant' ? it.meta : `Task · ${it.meta}`}
+                      {it.kind === 'variant' ? it.meta : `${t.calendar.workTasks} · ${it.meta}`}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">

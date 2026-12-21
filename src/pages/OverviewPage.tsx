@@ -13,15 +13,16 @@ import {
   formatCopyPack,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
-  VARIANT_STATUS_LABEL,
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 
 export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
+  const { lang, t } = useI18n();
 
   const allVariants = useMemo(
     () =>
@@ -89,15 +90,15 @@ export function OverviewPage() {
 
   const modeHeading =
     data.mode === 'personal'
-      ? 'Personal Work Desk'
+      ? t.overview.headingPersonal
       : data.mode === 'marketing'
-        ? 'Marketing Manager Desk'
-        : 'Overview';
+        ? t.overview.headingMarketing
+        : t.overview.headingUnified;
 
   const modeDesc =
     data.mode === 'personal'
-      ? `Focus tasks and cross-functional follow-ups for ${data.ownerName}.`
-      : `Draft once, review manually, and publish across 9 global and China channels.`;
+      ? `${t.overview.descPersonal} ${data.ownerName}`
+      : t.overview.descMarketing;
 
   return (
     <div className="space-y-6">
@@ -109,12 +110,12 @@ export function OverviewPage() {
             <Link to="/tasks">
               <Button variant="secondary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
-                Add Task
+                {t.overview.addTask}
               </Button>
             </Link>
             <Link to="/posts/new">
               <Button variant="primary" size="sm">
-                Compose Post
+                {t.overview.composePost}
               </Button>
             </Link>
           </>
@@ -125,18 +126,18 @@ export function OverviewPage() {
       <Surface className="grid grid-cols-2 divide-y divide-[#E4E7EC] lg:grid-cols-4 lg:divide-x lg:divide-y-0 dark:divide-[#1E293B]">
         <div className="p-5">
           <div className="text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
-            Ready to Publish
+            {t.overview.kpiReady}
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
             {dueQueue.length}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            Awaiting manual click
+            {t.overview.kpiReadySub}
           </div>
         </div>
         <div className="p-5">
           <div className="text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
-            AI Checks Pending
+            {t.overview.kpiAi}
           </div>
           <div
             className={cn(
@@ -149,29 +150,30 @@ export function OverviewPage() {
             {pendingAiChecks}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            China 2026 labeling rule
+            {t.overview.kpiAiSub}
           </div>
         </div>
         <div className="p-5">
           <div className="text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
-            Tracked Published
+            {t.overview.kpiPublished}
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
             {publishedCount}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            Local + synced posts
+            {t.overview.kpiPublishedSub}
           </div>
         </div>
         <div className="p-5">
           <div className="text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
-            Open Work Tasks
+            {t.overview.kpiTasks}
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
-            {data.tasks.filter((t) => t.status !== 'done').length}
+            {data.tasks.filter((tItem) => tItem.status !== 'done').length}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            {data.tasks.filter((t) => t.status !== 'done' && t.priority === 'high').length} high priority
+            {data.tasks.filter((tItem) => tItem.status !== 'done' && tItem.priority === 'high').length}{' '}
+            {t.overview.kpiHighPriority}
           </div>
         </div>
       </Surface>
@@ -185,23 +187,23 @@ export function OverviewPage() {
               <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                    Publishing Queue
+                    {t.overview.queueTitle}
                   </h2>
                   <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                    Times shown in {data.timezone}
+                    {t.overview.timesIn} {data.timezone}
                   </p>
                 </div>
                 <Link
                   to="/posts"
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap dark:text-[#60A5FA]"
                 >
-                  All posts
+                  {t.overview.allPosts}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
               {dueQueue.length === 0 ? (
                 <div className="px-5 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
-                  No variants currently queued. Open a post to mark variants ready.
+                  {t.overview.emptyQueue}
                 </div>
               ) : (
                 <ul className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
@@ -216,11 +218,11 @@ export function OverviewPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
                             <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
-                              {spec.name}
+                              {lang === 'zh' ? spec.nativeName : spec.name}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className={VARIANT_STATUS_TONE[variant.status]}>
-                              {VARIANT_STATUS_LABEL[variant.status]}
+                              {t.variantStatus[variant.status]}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono tabular-nums">
@@ -230,7 +232,7 @@ export function OverviewPage() {
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-medium text-[#B45309] dark:text-[#FBBF24]">
-                                  AI label needed
+                                  {t.overview.aiLabelNeeded}
                                 </span>
                               </>
                             )}
@@ -257,13 +259,13 @@ export function OverviewPage() {
                                 eventType: 'copy_pack_used',
                                 note: 'Copied formatted pack from overview queue.',
                               });
-                              notify(`Copied ${spec.name} pack`, 'success');
+                              notify(`${t.common.copied} ${spec.shortName}`, 'success');
                             }}
-                            title="Copy pack"
+                            title={t.common.copy}
                             className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E4E7EC] bg-white px-2.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
                           >
                             <Copy className="h-3.5 w-3.5" />
-                            Copy
+                            {t.common.copy}
                           </button>
                           {intentUrl && (
                             <a
@@ -284,7 +286,7 @@ export function OverviewPage() {
                               className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E4E7EC] bg-white px-2.5 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
-                              Intent
+                              {t.overview.intent}
                             </a>
                           )}
                           <Link
@@ -293,7 +295,7 @@ export function OverviewPage() {
                             search={{ platform: variant.platform }}
                             className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-[#475467] hover:bg-[#F2F4F7] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
                           >
-                            Open
+                            {t.common.open}
                           </Link>
                         </div>
                       </li>
@@ -308,13 +310,13 @@ export function OverviewPage() {
             <Surface>
               <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
                 <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                  Focus & Work Tasks
+                  {t.overview.tasksTitle}
                 </h2>
                 <Link
                   to="/tasks"
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap dark:text-[#60A5FA]"
                 >
-                  Open board
+                  {t.overview.openBoard}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -328,9 +330,9 @@ export function OverviewPage() {
                       type="button"
                       onClick={() => {
                         updateTask(task.id, { status: 'done' });
-                        notify('Task marked done', 'success');
+                        notify(lang === 'zh' ? '任务已完成' : 'Task marked done', 'success');
                       }}
-                      aria-label={`Complete ${task.title}`}
+                      aria-label={task.title}
                       className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border border-[#98A2B3] text-transparent hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:hover:border-[#60A5FA]"
                     >
                       <Check className="h-3 w-3" />
@@ -340,7 +342,7 @@ export function OverviewPage() {
                         {task.title}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        <span>{task.category}</span>
+                        <span>{t.taskCategory[task.category]}</span>
                         <span aria-hidden="true">·</span>
                         <span
                           className={cn(
@@ -348,7 +350,7 @@ export function OverviewPage() {
                             task.priority === 'medium' && 'text-[#B45309] dark:text-[#FBBF24]'
                           )}
                         >
-                          {task.priority} priority
+                          {t.taskPriority[task.priority]} {t.overview.priorityLabel}
                         </span>
                         {task.dueAt && (
                           <>
@@ -373,27 +375,27 @@ export function OverviewPage() {
             <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                  Channel Readiness
+                  {t.overview.channelReadiness}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  5 Global · 4 China platforms
+                  {t.overview.channelSub}
                 </p>
               </div>
               <Link
                 to="/platforms"
                 className="text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap dark:text-[#60A5FA]"
               >
-                Capabilities
+                {t.overview.capabilities}
               </Link>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E4E7EC] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:text-[#94A3B8]">
-                    <th className="px-5 py-2.5">Platform</th>
-                    <th className="px-3 py-2.5">Mode</th>
-                    <th className="px-3 py-2.5 text-right">Queued</th>
-                    <th className="px-5 py-2.5 text-right">AI Check</th>
+                    <th className="px-5 py-2.5">{t.overview.colPlatform}</th>
+                    <th className="px-3 py-2.5">{t.overview.colMode}</th>
+                    <th className="px-3 py-2.5 text-right">{t.overview.colQueued}</th>
+                    <th className="px-5 py-2.5 text-right">{t.overview.colAiCheck}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
@@ -404,14 +406,14 @@ export function OverviewPage() {
                     >
                       <td className="px-5 py-2.5">
                         <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
-                          {spec.name}
+                          {lang === 'zh' ? spec.nativeName : spec.name}
                         </div>
                         <div className="text-xs text-[#667085] dark:text-[#64748B]">
-                          {account?.handle ?? 'Not linked'}
+                          {account?.handle ?? t.overview.notLinked}
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-xs text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
-                        {account?.authMode === 'extension' ? 'Extension' : 'Manual'}
+                        {account?.authMode === 'extension' ? t.common.extension : t.common.manual}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-[#101828] dark:text-[#E2E8F0]">
                         {readyOrFilled}
@@ -419,10 +421,10 @@ export function OverviewPage() {
                       <td className="px-5 py-2.5 text-right font-mono text-xs tabular-nums">
                         {needsAi > 0 ? (
                           <span className="font-medium text-[#B45309] dark:text-[#FBBF24]">
-                            {needsAi} due
+                            {needsAi} {t.overview.due}
                           </span>
                         ) : (
-                          <span className="text-[#667085] dark:text-[#64748B]">Clear</span>
+                          <span className="text-[#667085] dark:text-[#64748B]">{t.overview.clear}</span>
                         )}
                       </td>
                     </tr>
@@ -439,13 +441,13 @@ export function OverviewPage() {
         <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              Recent Published & Synced Posts
+              {t.overview.recentSynced}
             </h2>
             <Link
               to="/feed"
               className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap dark:text-[#60A5FA]"
             >
-              View unified feed
+              {t.overview.viewFeed}
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -456,14 +458,14 @@ export function OverviewPage() {
                   <SafeImage
                     src={item.thumbnailUrl}
                     alt={item.title}
-                    fallbackLabel={PLATFORM_SPECS[item.platform].name}
+                    fallbackLabel={lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
                     className="h-full w-full"
                   />
                 </div>
                 <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
                     <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
-                      {PLATFORM_SPECS[item.platform].name}
+                      {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="truncate">{item.source.replace(/_/g, ' ')}</span>
@@ -472,9 +474,9 @@ export function OverviewPage() {
                     {item.title}
                   </h3>
                   <div className="mt-auto pt-3 flex items-center gap-4 border-t border-[#E4E7EC] text-xs font-mono tabular-nums text-[#475467] dark:border-[#1E293B] dark:text-[#94A3B8]">
-                    <span>{formatNumber(item.metrics.views)} views</span>
-                    <span>{formatNumber(item.metrics.likes)} likes</span>
-                    <span>{formatNumber(item.metrics.shares)} shares</span>
+                    <span>{formatNumber(item.metrics.views)} {t.overview.views}</span>
+                    <span>{formatNumber(item.metrics.likes)} {t.overview.likes}</span>
+                    <span>{formatNumber(item.metrics.shares)} {t.overview.shares}</span>
                   </div>
                 </div>
               </Surface>

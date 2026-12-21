@@ -15,6 +15,7 @@ import {
   type PostStatus,
   VARIANT_STATUS_LABEL,
 } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, exportRowsToCsv, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, PageHeader, Surface } from '@/src/components/ui';
@@ -23,6 +24,7 @@ const col = createColumnHelper<MasterPost>();
 
 export function PostsListPage() {
   const { data, notify } = useWorkspace();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
@@ -50,7 +52,7 @@ export function PostsListPage() {
   const columns = useMemo(
     () => [
       col.accessor('title', {
-        header: 'Master Post',
+        header: t.posts.colPost,
         cell: (info) => {
           const post = info.row.original;
           return (
@@ -67,7 +69,7 @@ export function PostsListPage() {
                 {post.aiGenerated && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-[#B45309] dark:text-[#FBBF24]">AI-assisted</span>
+                    <span className="text-[#B45309] dark:text-[#FBBF24]">{t.posts.aiAssisted}</span>
                   </>
                 )}
               </div>
@@ -76,29 +78,29 @@ export function PostsListPage() {
         },
       }),
       col.accessor('status', {
-        header: 'Status',
+        header: t.posts.colStatus,
         cell: (info) => {
           const s = info.getValue();
           return (
             <span
               className={cn(
-                'text-xs font-medium capitalize',
+                'text-xs font-medium',
                 s === 'active' && 'text-[#15803D] dark:text-[#4ADE80]',
                 s === 'draft' && 'text-[#475467] dark:text-[#94A3B8]',
                 s === 'archived' && 'text-[#667085] dark:text-[#64748B]'
               )}
             >
-              {s}
+              {t.common[s]}
             </span>
           );
         },
       }),
       col.display({
         id: 'platforms',
-        header: 'Variants',
+        header: t.posts.colVariants,
         cell: (info) => {
           const variants = info.row.original.variants;
-          if (variants.length === 0) return <span className="text-xs text-[#667085]">None</span>;
+          if (variants.length === 0) return <span className="text-xs text-[#667085]">{t.common.none}</span>;
           return (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#475467] dark:text-[#CBD5E1]">
               {variants.map((v, i) => (
@@ -117,7 +119,7 @@ export function PostsListPage() {
       }),
       col.display({
         id: 'progress',
-        header: 'Progress',
+        header: t.posts.colProgress,
         cell: (info) => {
           const variants = info.row.original.variants;
           const published = variants.filter((v) => v.status === 'published').length;
@@ -126,10 +128,10 @@ export function PostsListPage() {
           ).length;
           return (
             <div className="text-xs font-mono tabular-nums text-[#344054] dark:text-[#CBD5E1] whitespace-nowrap">
-              {published}/{variants.length} live
+              {published}/{variants.length} {t.posts.live}
               {pendingAi > 0 && (
                 <span className="ml-2 font-sans text-[#B45309] dark:text-[#FBBF24]">
-                  {pendingAi} AI check
+                  {pendingAi} {t.posts.aiCheck}
                 </span>
               )}
             </div>
@@ -137,7 +139,7 @@ export function PostsListPage() {
         },
       }),
       col.accessor('scheduledAt', {
-        header: 'Scheduled',
+        header: t.posts.colScheduled,
         cell: (info) => (
           <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
             {formatDateTimeInTz(info.getValue(), data.timezone)}
@@ -145,7 +147,7 @@ export function PostsListPage() {
         ),
       }),
       col.accessor('updatedAt', {
-        header: 'Updated',
+        header: t.posts.colUpdated,
         cell: (info) => (
           <span className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#64748B] whitespace-nowrap">
             {formatDateTimeInTz(info.getValue(), data.timezone)}
@@ -153,7 +155,7 @@ export function PostsListPage() {
         ),
       }),
     ],
-    [data.timezone]
+    [data.timezone, t]
   );
 
   const table = useReactTable({
@@ -185,18 +187,18 @@ export function PostsListPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Posts & Variants"
-        description="Author once and maintain platform-adapted drafts across global and China channels."
+        title={t.posts.title}
+        description={t.posts.desc}
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={handleExportCsv}>
               <Download className="h-3.5 w-3.5" />
-              Export CSV
+              {t.posts.exportCsv}
             </Button>
             <Link to="/posts/new">
               <Button variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
-                New Post
+                {t.posts.newPost}
               </Button>
             </Link>
           </>
@@ -213,13 +215,13 @@ export function PostsListPage() {
                 type="button"
                 onClick={() => setStatusFilter(st)}
                 className={cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium capitalize whitespace-nowrap transition-colors cursor-pointer',
+                  'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   statusFilter === st
                     ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
                     : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
                 )}
               >
-                {st}
+                {t.common[st]}
               </button>
             ))}
           </div>
@@ -231,13 +233,13 @@ export function PostsListPage() {
                 type="button"
                 onClick={() => setRegionFilter(rg)}
                 className={cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium capitalize whitespace-nowrap transition-colors cursor-pointer',
+                  'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   regionFilter === rg
                     ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
                     : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
                 )}
               >
-                {rg === 'all' ? 'All Regions' : rg}
+                {rg === 'all' ? t.common.allRegions : t.common[rg]}
               </button>
             ))}
           </div>
@@ -249,7 +251,7 @@ export function PostsListPage() {
               onChange={(e) => setAiOnly(e.target.checked)}
               className="rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8]"
             />
-            AI-assisted only
+            {t.posts.aiOnly}
           </label>
         </div>
 
@@ -258,20 +260,20 @@ export function PostsListPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search posts or campaigns..."
+            placeholder={t.posts.searchPlaceholder}
             className="pl-9 py-1.5 text-xs"
-            aria-label="Search posts"
+            aria-label={t.posts.searchPlaceholder}
           />
         </div>
       </div>
 
       {filteredPosts.length === 0 ? (
         <EmptyState
-          title="No matching posts"
-          description="Try clearing your search or filters, or create a new master post to start preparing variants."
+          title={t.posts.emptyTitle}
+          description={t.posts.emptyDesc}
           action={
             <Link to="/posts/new">
-              <Button variant="primary" size="sm">Create Master Post</Button>
+              <Button variant="primary" size="sm">{t.posts.createMaster}</Button>
             </Link>
           }
         />

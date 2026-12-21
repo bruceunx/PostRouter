@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatBytes, formatDateShort, pseudoSha256Hex } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 
 export function MediaLibraryPage() {
+  const { t } = useI18n();
   const { data, addMediaAsset, softDeleteMedia, restoreMedia, purgeDeletedMedia } = useWorkspace();
   const [tab, setTab] = useState<'active' | 'trash'>('active');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -41,8 +43,8 @@ export function MediaLibraryPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Media Library"
-        description={`Cloudflare R2 storage adapter ready · ${formatBytes(totalBytes)} active across ${activeAssets.length} files.`}
+        title={t.media.title}
+        description={`${t.media.descPrefix} · ${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}.`}
         actions={
           <>
             <input
@@ -55,12 +57,12 @@ export function MediaLibraryPage() {
             />
             {tab === 'trash' && trashAssets.length > 0 && (
               <Button variant="danger" size="sm" onClick={purgeDeletedMedia}>
-                Run R2 Cleanup Now
+                {t.media.runCleanup}
               </Button>
             )}
             <Button variant="primary" size="sm" onClick={() => fileInputRef.current?.click()}>
               <Upload className="h-3.5 w-3.5" />
-              Add Asset
+              {t.media.addAsset}
             </Button>
           </>
         }
@@ -77,7 +79,7 @@ export function MediaLibraryPage() {
               : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
           )}
         >
-          Active ({activeAssets.length})
+          {t.media.activeTab} ({activeAssets.length})
         </button>
         <button
           type="button"
@@ -89,15 +91,13 @@ export function MediaLibraryPage() {
               : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
           )}
         >
-          Pending Cleanup ({trashAssets.length})
+          {t.media.trashTab} ({trashAssets.length})
         </button>
       </div>
 
       {shown.length === 0 ? (
         <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
-          {tab === 'active'
-            ? 'No active media assets yet. Upload images, video, or PDF decks.'
-            : 'No soft-deleted files awaiting R2 DeleteObjectCommand cleanup.'}
+          {tab === 'active' ? t.media.emptyActive : t.media.emptyTrash}
         </Surface>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -125,8 +125,8 @@ export function MediaLibraryPage() {
                 <div className="mt-auto flex items-center justify-between border-t border-[#E4E7EC] pt-3 mt-3 dark:border-[#1E293B]">
                   <span className="font-mono text-[11px] tabular-nums text-[#667085]">
                     {tab === 'trash'
-                      ? `Deleted ${formatDateShort(asset.deletedAt)}`
-                      : `Added ${formatDateShort(asset.createdAt)}`}
+                      ? `${t.media.deleted} ${formatDateShort(asset.deletedAt)}`
+                      : `${t.media.added} ${formatDateShort(asset.createdAt)}`}
                   </span>
                   {tab === 'active' ? (
                     <button
@@ -135,7 +135,7 @@ export function MediaLibraryPage() {
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
                     >
                       <Trash2 className="h-3 w-3" />
-                      Soft delete
+                      {t.media.softDelete}
                     </button>
                   ) : (
                     <button
@@ -144,7 +144,7 @@ export function MediaLibraryPage() {
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Restore
+                      {t.media.restore}
                     </button>
                   )}
                 </div>

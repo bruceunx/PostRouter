@@ -6,6 +6,7 @@ import {
   FileText,
   FolderOpen,
   Globe2,
+  Languages,
   LayoutDashboard,
   Menu,
   Moon,
@@ -18,62 +19,65 @@ import {
 } from 'lucide-react';
 import { AVATAR_ASSET } from '@/src/lib/seedData';
 import type { WorkspaceMode } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
+import { BrandLogo } from './BrandMark';
 import { Button, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: 'overview' | 'posts' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
-  group: 'Workspace' | 'Distribution' | 'System';
+  group: 'workspace' | 'distribution' | 'system';
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, group: 'Workspace' },
-  { to: '/posts', label: 'Posts & Variants', icon: FileText, group: 'Workspace' },
-  { to: '/calendar', label: 'Calendar', icon: CalendarDays, group: 'Workspace' },
-  { to: '/tasks', label: 'Work Tasks', icon: CheckSquare, group: 'Workspace' },
-  { to: '/feed', label: 'All Published', icon: Rss, group: 'Distribution' },
-  { to: '/media', label: 'Media Library', icon: FolderOpen, group: 'Distribution' },
-  { to: '/platforms', label: 'Platform Matrix', icon: Globe2, group: 'Distribution' },
-  { to: '/extension', label: 'Extension & Rules', icon: Puzzle, group: 'System' },
-  { to: '/settings', label: 'Settings', icon: Settings, group: 'System' },
-];
-
-const ROUTE_TITLES: Record<string, string> = {
-  '/dashboard': 'Overview',
-  '/posts': 'Posts & Variants',
-  '/posts/new': 'New Master Post',
-  '/calendar': 'Publishing Calendar',
-  '/tasks': 'Personal Work & Tasks',
-  '/feed': 'All Published Feed',
-  '/media': 'Media Library',
-  '/platforms': 'Platform Capability Matrix',
-  '/extension': 'Extension & Selector Configs',
-  '/settings': 'Accounts & Settings',
-};
-
-const MODE_OPTIONS: { value: WorkspaceMode; label: string }[] = [
-  { value: 'unified', label: 'All' },
-  { value: 'marketing', label: 'Marketing' },
-  { value: 'personal', label: 'Personal' },
+  { to: '/dashboard', labelKey: 'overview', icon: LayoutDashboard, group: 'workspace' },
+  { to: '/posts', labelKey: 'posts', icon: FileText, group: 'workspace' },
+  { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'workspace' },
+  { to: '/tasks', labelKey: 'tasks', icon: CheckSquare, group: 'workspace' },
+  { to: '/feed', labelKey: 'feed', icon: Rss, group: 'distribution' },
+  { to: '/media', labelKey: 'media', icon: FolderOpen, group: 'distribution' },
+  { to: '/platforms', labelKey: 'platforms', icon: Globe2, group: 'distribution' },
+  { to: '/extension', labelKey: 'extension', icon: Puzzle, group: 'system' },
+  { to: '/settings', labelKey: 'settings', icon: Settings, group: 'system' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { data, theme, toggleTheme, toasts, dismissToast, setWorkspaceMode } = useWorkspace();
+  const { lang, toggleLang, t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  const breadcrumbLabel = pathname.startsWith('/posts/') && pathname !== '/posts/new'
-    ? 'Post Editor'
-    : ROUTE_TITLES[pathname] ?? 'Workspace';
+  const routeTitles: Record<string, string> = {
+    '/dashboard': t.nav.overview,
+    '/posts': t.nav.posts,
+    '/posts/new': t.nav.newMasterPost,
+    '/calendar': t.nav.publishingCalendar,
+    '/tasks': t.nav.workTasksTitle,
+    '/feed': t.nav.allPublishedFeed,
+    '/media': t.nav.media,
+    '/platforms': t.nav.platformMatrixTitle,
+    '/extension': t.nav.extensionRulesTitle,
+    '/settings': t.nav.settingsTitle,
+  };
 
-  const groups: NavItem['group'][] = ['Workspace', 'Distribution', 'System'];
+  const breadcrumbLabel =
+    pathname.startsWith('/posts/') && pathname !== '/posts/new'
+      ? t.nav.postEditor
+      : routeTitles[pathname] ?? t.nav.workspace;
+
+  const modeOptions: { value: WorkspaceMode; label: string }[] = [
+    { value: 'unified', label: t.nav.modeAll },
+    { value: 'marketing', label: t.nav.modeMarketing },
+    { value: 'personal', label: t.nav.modePersonal },
+  ];
+
+  const groups: NavItem['group'][] = ['workspace', 'distribution', 'system'];
 
   return (
     <div className="flex min-h-screen bg-[#F7F8FA] text-[#101828] dark:bg-[#0B0F17] dark:text-[#F1F5F9]">
-      {/* Mobile backdrop */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-[#0F172A]/40 lg:hidden"
@@ -89,32 +93,30 @@ export function AppShell({ children }: { children: ReactNode }) {
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        {/* Brand */}
         <div className="flex h-16 items-center justify-between border-b border-[#E4E7EC] px-5 dark:border-[#1E293B]">
           <Link
             to="/dashboard"
             onClick={() => setSidebarOpen(false)}
-            className="font-display text-lg font-bold tracking-tight text-[#101828] whitespace-nowrap shrink-0 dark:text-[#F8FAFC]"
+            className="whitespace-nowrap shrink-0"
           >
-            PostRouter
+            <BrandLogo />
           </Link>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            aria-label="Close navigation"
+            aria-label={t.nav.closeNav}
             className="rounded-lg p-1 text-[#667085] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Workspace View Mode Switch (placed in sidebar, keeping top bar clean) */}
         <div className="px-4 pt-4 pb-2">
           <div className="mb-1.5 px-1 text-[11px] font-medium text-[#667085] dark:text-[#64748B]">
             {data.workspaceName}
           </div>
           <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
-            {MODE_OPTIONS.map((opt) => {
+            {modeOptions.map((opt) => {
               const active = data.mode === opt.value;
               return (
                 <button
@@ -135,12 +137,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        {/* Navigation Groups */}
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5" aria-label="Main navigation">
           {groups.map((group) => (
             <div key={group}>
               <div className="mb-1.5 px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">
-                {group}
+                {t.nav[group]}
               </div>
               <ul className="space-y-0.5">
                 {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
@@ -162,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">{t.nav[item.labelKey]}</span>
                       </Link>
                     </li>
                   );
@@ -172,9 +173,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        {/* Bottom Profile & Theme Switch */}
+        {/* Bottom Profile, Language & Theme Controls */}
         <div className="border-t border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-          <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
+          <div className="flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <SafeImage
                 src={AVATAR_ASSET}
@@ -190,27 +191,38 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="rounded-lg p-2 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer shrink-0 dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={toggleLang}
+                aria-label="Switch language"
+                title={lang === 'en' ? '切换到中文' : 'Switch to English'}
+                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>{lang === 'en' ? '中' : 'EN'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? t.nav.switchToLight : t.nav.switchToDark}
+                className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar (Breadcrumbs left, 1 primary action right) */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-[#E4E7EC] bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-[#1E293B] dark:bg-[#0F172A]/95">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              aria-label="Open navigation"
+              aria-label={t.nav.openNav}
               className="rounded-lg p-2 text-[#475467] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
             >
               <Menu className="h-5 w-5" />
@@ -232,7 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link to="/posts/new">
               <Button variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
-                New Post
+                {t.nav.newPost}
               </Button>
             </Link>
           </div>
@@ -243,7 +255,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Toast Notifications */}
       {toasts.length > 0 && (
         <div
           className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2"
@@ -268,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                aria-label="Dismiss notification"
+                aria-label={t.common.dismiss}
                 className="text-current opacity-60 hover:opacity-100 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />

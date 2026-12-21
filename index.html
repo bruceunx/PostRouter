@@ -9,15 +9,23 @@
     <meta property="og:description" content="Cross-border social content manager and personal work dashboard built with TanStack, Bun, and Cloudflare." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <meta name="theme-color" content="#1D4ED8" />
+    <link rel="stylesheet" href="/css/jinkai.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('postrouter_theme') || localStorage.getItem('postroute_theme') || localStorage.getItem('draftport_theme');
           if (saved === 'dark') {
             document.documentElement.classList.add('dark');
+          }
+          var lang = localStorage.getItem('postrouter_lang');
+          if (lang === 'zh') {
+            document.documentElement.lang = 'zh-CN';
           }
         } catch (e) {}
       })();

@@ -15,6 +15,7 @@ import {
   PLATFORM_VALUES,
   type SyncedExternalPost,
 } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { SHANGHAI_MEDIA_ASSET, VERTICAL_MEDIA_ASSET } from '@/src/lib/seedData';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { formatDateShort, formatNumber } from '@/src/lib/utils';
@@ -23,6 +24,7 @@ import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/
 const col = createColumnHelper<SyncedExternalPost>();
 
 export function FeedPage() {
+  const { lang, t } = useI18n();
   const { data, importSyncedPosts } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
@@ -43,7 +45,7 @@ export function FeedPage() {
   const columns = useMemo(
     () => [
       col.accessor('title', {
-        header: 'Post',
+        header: t.feed.colPost,
         cell: (info) => {
           const item = info.row.original;
           return (
@@ -71,7 +73,7 @@ export function FeedPage() {
                   )}
                 </div>
                 <div className="truncate text-xs text-[#667085] dark:text-[#94A3B8]">
-                  {PLATFORM_SPECS[item.platform].name} · {item.platformStatus.replace(/_/g, ' ')}
+                  {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name} · {item.platformStatus.replace(/_/g, ' ')}
                 </div>
               </div>
             </div>
@@ -79,7 +81,7 @@ export function FeedPage() {
         },
       }),
       col.accessor('source', {
-        header: 'Source',
+        header: t.feed.colSource,
         cell: (info) => (
           <span className="text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
             {info.getValue().replace(/_/g, ' ')}
@@ -88,7 +90,7 @@ export function FeedPage() {
       }),
       col.accessor((row) => row.metrics.views, {
         id: 'views',
-        header: 'Views',
+        header: t.feed.colViews,
         cell: (info) => (
           <span className="block text-right font-mono text-xs tabular-nums text-[#101828] dark:text-[#E2E8F0]">
             {formatNumber(info.getValue())}
@@ -97,7 +99,7 @@ export function FeedPage() {
       }),
       col.accessor((row) => row.metrics.likes, {
         id: 'likes',
-        header: 'Likes',
+        header: t.feed.colLikes,
         cell: (info) => (
           <span className="block text-right font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8]">
             {formatNumber(info.getValue())}
@@ -106,7 +108,7 @@ export function FeedPage() {
       }),
       col.accessor((row) => row.metrics.shares, {
         id: 'shares',
-        header: 'Shares',
+        header: t.feed.colShares,
         cell: (info) => (
           <span className="block text-right font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8]">
             {formatNumber(info.getValue())}
@@ -114,7 +116,7 @@ export function FeedPage() {
         ),
       }),
       col.accessor('publishedAt', {
-        header: 'Published',
+        header: t.feed.colPublished,
         cell: (info) => (
           <span className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
             {formatDateShort(info.getValue())}
@@ -122,7 +124,7 @@ export function FeedPage() {
         ),
       }),
     ],
-    []
+    [lang, t]
   );
 
   const table = useReactTable({
@@ -179,12 +181,12 @@ export function FeedPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="All Published Feed"
-        description="Unified post log combining locally confirmed variants and user-triggered read-only page sync imports."
+        title={t.feed.title}
+        description={t.feed.desc}
         actions={
           <Button variant="primary" size="sm" onClick={() => setSyncModalOpen(true)}>
             <RefreshCw className="h-3.5 w-3.5" />
-            Sync This Page (Demo)
+            {t.feed.syncDemo}
           </Button>
         }
       />
@@ -198,9 +200,11 @@ export function FeedPage() {
             onChange={(e) => setPlatformFilter(e.target.value as 'all' | Platform)}
             className="py-1.5 text-xs"
           >
-            <option value="all">All 9 Platforms</option>
+            <option value="all">{t.feed.allPlatforms}</option>
             {PLATFORM_VALUES.map((p) => (
-              <option key={p} value={p}>{PLATFORM_SPECS[p].name}</option>
+              <option key={p} value={p}>
+                {lang === 'zh' ? PLATFORM_SPECS[p].nativeName : PLATFORM_SPECS[p].name}
+              </option>
             ))}
           </Select>
 
@@ -210,11 +214,11 @@ export function FeedPage() {
             onChange={(e) => setSourceFilter(e.target.value as 'all' | ExternalPostSource)}
             className="py-1.5 text-xs"
           >
-            <option value="all">All Sources</option>
-            <option value="extension_page_sync">Extension Page Sync</option>
-            <option value="extension_publish_capture">Extension Capture</option>
-            <option value="manual">Manual Confirmation</option>
-            <option value="official_api">Official API (Future)</option>
+            <option value="all">{t.feed.allSources}</option>
+            <option value="extension_page_sync">{lang === 'zh' ? '扩展单页同步' : 'Extension Page Sync'}</option>
+            <option value="extension_publish_capture">{lang === 'zh' ? '扩展发布捕获' : 'Extension Capture'}</option>
+            <option value="manual">{lang === 'zh' ? '人工确认发布' : 'Manual Confirmation'}</option>
+            <option value="official_api">{lang === 'zh' ? '官方 API（二期）' : 'Official API (Future)'}</option>
           </Select>
         </div>
 
@@ -223,7 +227,7 @@ export function FeedPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search title or external key..."
+            placeholder={t.feed.searchPlaceholder}
             className="pl-9 py-1.5 text-xs"
           />
         </div>
@@ -277,24 +281,34 @@ export function FeedPage() {
       <Modal
         open={syncModalOpen}
         onClose={() => setSyncModalOpen(false)}
-        title="One-Click Read-Only Page Sync"
-        description="Demonstrates single-page extension import with deterministic deduplication via external_key."
+        title={t.feed.syncModalTitle}
+        description={t.feed.syncModalDesc}
       >
         <div className="space-y-4 text-sm text-[#475467] dark:text-[#CBD5E1]">
-          <p>
-            No background scraping or auto-pagination runs. Clicking below simulates importing 2 visible posts from your logged-in creator tabs:
-          </p>
+          <p>{t.feed.syncModalBody}</p>
           <ul className="space-y-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
             <li>
-              <strong className="text-[#101828] dark:text-[#F8FAFC]">Xiaohongshu</strong> (<code>id:xhs_675a10f9</code>) — updates existing row metrics via upsert (no duplicate created).
+              <strong className="text-[#101828] dark:text-[#F8FAFC]">
+                {lang === 'zh' ? '小红书' : 'Xiaohongshu'}
+              </strong>{' '}
+              (<code>id:xhs_675a10f9</code>) —{' '}
+              {lang === 'zh'
+                ? '通过 upsert 更新已有条目数据（不产生重复记录）。'
+                : 'updates existing row metrics via upsert (no duplicate created).'}
             </li>
             <li>
-              <strong className="text-[#101828] dark:text-[#F8FAFC]">Bilibili</strong> (<code>id:BV1PostRouterDemo</code>) — inserts 1 newly discovered video post.
+              <strong className="text-[#101828] dark:text-[#F8FAFC]">
+                {lang === 'zh' ? 'B站' : 'Bilibili'}
+              </strong>{' '}
+              (<code>id:BV1PostRouterDemo</code>) —{' '}
+              {lang === 'zh'
+                ? '插入 1 条新发现的视频内容。'
+                : 'inserts 1 newly discovered video post.'}
             </li>
           </ul>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setSyncModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={handleSimulateSync}>Run Upsert Import</Button>
+            <Button variant="secondary" onClick={() => setSyncModalOpen(false)}>{t.common.cancel}</Button>
+            <Button variant="primary" onClick={handleSimulateSync}>{t.feed.runImport}</Button>
           </div>
         </div>
       </Modal>

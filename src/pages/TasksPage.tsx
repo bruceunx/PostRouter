@@ -16,18 +16,15 @@ import {
   type TaskStatus,
   type WorkTask,
 } from '@/src/lib/schemas';
+import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
 
 const col = createColumnHelper<WorkTask>();
-const STATUS_LABELS: Record<TaskStatus, string> = {
-  todo: 'To Do',
-  in_progress: 'In Progress',
-  done: 'Done',
-};
 
 export function TasksPage() {
+  const { lang, t } = useI18n();
   const { data, addTask, updateTask, deleteTask, notify } = useWorkspace();
   const [view, setView] = useState<'table' | 'board'>('table');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TaskCategory>('all');
@@ -96,7 +93,7 @@ export function TasksPage() {
         },
       }),
       col.accessor('title', {
-        header: 'Task',
+        header: t.tasks.colTask,
         cell: (info) => {
           const task = info.row.original;
           const linkedPost = task.linkedPostId
@@ -118,7 +115,7 @@ export function TasksPage() {
                   params={{ postId: linkedPost.id }}
                   className="mt-0.5 inline-block text-xs text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
                 >
-                  Linked: {linkedPost.title}
+                  {t.tasks.linked} {linkedPost.title}
                 </Link>
               )}
             </div>
@@ -126,15 +123,15 @@ export function TasksPage() {
         },
       }),
       col.accessor('category', {
-        header: 'Category',
+        header: t.tasks.colCategory,
         cell: (info) => (
           <span className="text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
-            {info.getValue()}
+            {t.taskCategory[info.getValue()]}
           </span>
         ),
       }),
       col.accessor('priority', {
-        header: 'Priority',
+        header: t.tasks.colPriority,
         cell: (info) => {
           const p = info.getValue();
           return (
@@ -146,13 +143,13 @@ export function TasksPage() {
                 p === 'low' && 'text-[#667085] dark:text-[#94A3B8]'
               )}
             >
-              {p}
+              {t.taskPriority[p]}
             </span>
           );
         },
       }),
       col.accessor('status', {
-        header: 'Status',
+        header: t.tasks.colStatus,
         cell: (info) => {
           const task = info.row.original;
           return (
@@ -162,15 +159,15 @@ export function TasksPage() {
               onChange={(e) => updateTask(task.id, { status: e.target.value as TaskStatus })}
               className="py-1 text-xs"
             >
-              <option value="todo">To Do</option>
-              <option value="in_progress">In Progress</option>
-              <option value="done">Done</option>
+              <option value="todo">{t.taskStatus.todo}</option>
+              <option value="in_progress">{t.taskStatus.in_progress}</option>
+              <option value="done">{t.taskStatus.done}</option>
             </Select>
           );
         },
       }),
       col.accessor('dueAt', {
-        header: 'Due',
+        header: t.tasks.colDue,
         cell: (info) => (
           <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
             {formatDateTimeInTz(info.getValue(), data.timezone)}
@@ -192,7 +189,7 @@ export function TasksPage() {
         ),
       }),
     ],
-    [data.posts, data.timezone, deleteTask, updateTask]
+    [data.posts, data.timezone, deleteTask, t, updateTask]
   );
 
   const table = useReactTable({
@@ -207,12 +204,12 @@ export function TasksPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Personal Work & Tasks"
-        description="Track campaign reviews, China AI compliance checks, and personal manager priorities side by side."
+        title={t.tasks.title}
+        description={t.tasks.desc}
         actions={
           <Button variant="primary" size="sm" onClick={() => setModalOpen(true)}>
             <Plus className="h-3.5 w-3.5" />
-            New Task
+            {t.tasks.newTask}
           </Button>
         }
       />
@@ -232,7 +229,7 @@ export function TasksPage() {
                     : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
                 )}
               >
-                {cat === 'all' ? 'All' : cat}
+                {cat === 'all' ? t.common.all : t.taskCategory[cat]}
               </button>
             )
           )}
@@ -245,13 +242,13 @@ export function TasksPage() {
               type="button"
               onClick={() => setView(v)}
               className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium capitalize cursor-pointer transition-colors',
+                'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
                 view === v
                   ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
                   : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
               )}
             >
-              {v === 'table' ? 'List Table' : 'Status Board'}
+              {v === 'table' ? t.tasks.listTable : t.tasks.statusBoard}
             </button>
           ))}
         </div>
@@ -308,7 +305,7 @@ export function TasksPage() {
               <Surface key={status} className="flex flex-col p-4">
                 <div className="mb-3 flex items-center justify-between border-b border-[#E4E7EC] pb-2.5 dark:border-[#1E293B]">
                   <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                    {STATUS_LABELS[status]}
+                    {t.taskStatus[status]}
                   </h3>
                   <span className="font-mono text-xs tabular-nums text-[#667085]">
                     {columnTasks.length}
@@ -321,7 +318,7 @@ export function TasksPage() {
                       className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        <span>{task.category}</span>
+                        <span>{t.taskCategory[task.category]}</span>
                         <span
                           className={cn(
                             'capitalize font-medium',
@@ -329,7 +326,7 @@ export function TasksPage() {
                             task.priority === 'medium' && 'text-[#B45309] dark:text-[#FBBF24]'
                           )}
                         >
-                          {task.priority}
+                          {t.taskPriority[task.priority]}
                         </span>
                       </div>
                       <div className="mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
@@ -350,16 +347,16 @@ export function TasksPage() {
                           onChange={(e) => updateTask(task.id, { status: e.target.value as TaskStatus })}
                           className="py-0.5 px-1.5 text-[11px]"
                         >
-                          <option value="todo">To Do</option>
-                          <option value="in_progress">In Progress</option>
-                          <option value="done">Done</option>
+                          <option value="todo">{t.taskStatus.todo}</option>
+                          <option value="in_progress">{t.taskStatus.in_progress}</option>
+                          <option value="done">{t.taskStatus.done}</option>
                         </Select>
                       </div>
                     </div>
                   ))}
                   {columnTasks.length === 0 && (
                     <div className="py-6 text-center text-xs text-[#667085] dark:text-[#64748B]">
-                      No tasks in {STATUS_LABELS[status]}
+                      {t.tasks.emptyCol} {t.taskStatus[status]}
                     </div>
                   )}
                 </div>
@@ -373,8 +370,8 @@ export function TasksPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Add Work Task"
-        description="Create a personal focus item or tie a checklist task to a campaign post."
+        title={t.tasks.addTaskTitle}
+        description={t.tasks.addTaskDesc}
       >
         <form
           onSubmit={(e) => {
@@ -388,12 +385,12 @@ export function TasksPage() {
             {(field) => (
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                  Task Title
+                  {t.tasks.taskTitle}
                 </label>
                 <Input
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
-                  placeholder="e.g. Confirm Douyin 5s AI notice clip"
+                  placeholder={lang === 'zh' ? '例如：核对抖音前5秒AI标识片头' : 'e.g. Confirm Douyin 5s AI notice clip'}
                   required
                 />
               </div>
@@ -404,18 +401,18 @@ export function TasksPage() {
               {(field) => (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    Category
+                    {t.tasks.colCategory}
                   </label>
                   <Select
                     className="w-full"
                     value={field.state.value}
                     onChange={(e) => field.handleChange(e.target.value as TaskCategory)}
                   >
-                    <option value="Personal Focus">Personal Focus</option>
-                    <option value="Campaign">Campaign</option>
-                    <option value="Content Review">Content Review</option>
-                    <option value="Compliance">Compliance</option>
-                    <option value="Admin">Admin</option>
+                    <option value="Personal Focus">{t.taskCategory['Personal Focus']}</option>
+                    <option value="Campaign">{t.taskCategory.Campaign}</option>
+                    <option value="Content Review">{t.taskCategory['Content Review']}</option>
+                    <option value="Compliance">{t.taskCategory.Compliance}</option>
+                    <option value="Admin">{t.taskCategory.Admin}</option>
                   </Select>
                 </div>
               )}
@@ -424,16 +421,16 @@ export function TasksPage() {
               {(field) => (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    Priority
+                    {t.tasks.colPriority}
                   </label>
                   <Select
                     className="w-full"
                     value={field.state.value}
                     onChange={(e) => field.handleChange(e.target.value as TaskPriority)}
                   >
-                    <option value="high">High</option>
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
+                    <option value="high">{t.common.high}</option>
+                    <option value="medium">{t.common.medium}</option>
+                    <option value="low">{t.common.low}</option>
                   </Select>
                 </div>
               )}
@@ -444,7 +441,7 @@ export function TasksPage() {
               {(field) => (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    Due Date & Time
+                    {t.tasks.dueDateTime}
                   </label>
                   <Input
                     type="datetime-local"
@@ -458,14 +455,14 @@ export function TasksPage() {
               {(field) => (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    Link to Post (optional)
+                    {t.tasks.linkToPost}
                   </label>
                   <Select
                     className="w-full"
                     value={field.state.value}
                     onChange={(e) => field.handleChange(e.target.value)}
                   >
-                    <option value="">None</option>
+                    <option value="">{t.common.none}</option>
                     {data.posts.map((p) => (
                       <option key={p.id} value={p.id}>{p.title}</option>
                     ))}
@@ -478,20 +475,20 @@ export function TasksPage() {
             {(field) => (
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                  Notes
+                  {t.tasks.notes}
                 </label>
                 <Textarea
                   rows={3}
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
-                  placeholder="Context, links, or checklist details..."
+                  placeholder={lang === 'zh' ? '补充背景、链接或核对清单...' : 'Context, links, or checklist details...'}
                 />
               </div>
             )}
           </form.Field>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary">Add Task</Button>
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>{t.common.cancel}</Button>
+            <Button type="submit" variant="primary">{t.tasks.newTask}</Button>
           </div>
         </form>
       </Modal>

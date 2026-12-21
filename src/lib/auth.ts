@@ -227,9 +227,11 @@ export async function signInWithDemo(): Promise<AuthResult> {
       token?: string;
       user?: AuthUser;
       error?: string;
+      code?: string;
     };
     if (!res.ok) {
-      return { ok: false, error: data.error || 'Demo sign-in is unavailable.' };
+      const base = data.error || 'Demo sign-in is unavailable.';
+      return { ok: false, error: data.code ? `${base} (${data.code})` : base };
     }
     setSessionToken(token || data.token || null);
     cachedUser = (await fetchSessionUser()) ?? (data.user ? normalizeUser(data.user) : null);

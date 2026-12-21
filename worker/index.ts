@@ -68,6 +68,25 @@ function normalizeRole(raw: unknown): UserRole {
   return raw === 'admin' ? 'admin' : 'user';
 }
 
+let roleColumnReady = false;
+
+async function ensureWorkerRoleColumn(db: D1Database): Promise<void> {
+  if (roleColumnReady) return;
+  const cols = await db
+    .prepare("SELECT name FROM pragma_table_info('user')")
+    .all<{ name: string }>();
+  if (cols.results.length === 0) {
+    throw new Error('no such table: user');
+  }
+  const hasRole = cols.results.some((c) => c.name === 'role');
+  if (!hasRole) {
+    await db
+      .prepare('ALTER TABLE "user" ADD COLUMN "role" TEXT NOT NULL DEFAULT \'user\'')
+      .run();
+  }
+  roleColumnReady = true;
+}
+
 function validateAvatarImage(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
   if (raw === null || raw === undefined || raw === '') {
     return { ok: true, value: null };
@@ -310,6 +329,7 @@ async function getWorkerAuthedContext(
 ): Promise<WorkerAuthedContext | null> {
   if (!env.DB || !env.BETTER_AUTH_SECRET) return null;
   try {
+    await ensureWorkerRoleColumn(env.DB);
     const auth = createWorkerAuth(env, url);
     const session = await auth.api.getSession({ headers: request.headers });
     if (!session) return null;
@@ -380,18 +400,23 @@ function buildAuthSessionResponse(result: {
 function classifyAuthError(err: unknown): { status: number; error: string; code: string } {
   const message = err instanceof Error ? err.message : String(err);
   const lower = message.toLowerCase();
-  if (lower.includes('no such table')) {
+  if (lower.includes('no such table') || lower.includes('missing table')) {
     return {
       status: 503,
       code: 'D1_SCHEMA_MISSING',
       error: 'Database tables are missing in D1. Run `bun run db:migrate:remote` and retry.',
     };
   }
-  if (lower.includes('no such column') || lower.includes('has no column named')) {
+  if (
+    lower.includes('schema mismatch') ||
+    lower.includes('no such column') ||
+    lower.includes('has no column named') ||
+    lower.includes('missing column')
+  ) {
     return {
       status: 503,
       code: 'D1_SCHEMA_MISMATCH',
-      error: 'Database schema is out of date in D1. Re-run `bun run db:migrate:remote` and retry.',
+      error: 'Database schema is out of date in D1. Run `bun run db:migrate:remote` and retry.',
     };
   }
   if (lower.includes('secret')) {
@@ -399,6 +424,34 @@ function classifyAuthError(err: unknown): { status: number; error: string; code:
       status: 500,
       code: 'AUTH_SECRET_ERROR',
       error: 'Auth secret configuration error. Verify BETTER_AUTH_SECRET in Cloudflare.',
+    };
+  }
+  if (lower.includes('failed to create user')) {
+    return {
+      status: 500,
+      code: 'FAILED_TO_CREATE_USER',
+      error: 'Unable to create demo user in D1. Verify `db/schema.sql` is applied.',
+    };
+  }
+  if (lower.includes('invalid email or password')) {
+    return {
+      status: 500,
+      code: 'INVALID_DEMO_CREDENTIALS',
+      error: 'Demo credentials could not be verified. Check BETTER_AUTH_SECRET and D1.',
+    };
+  }
+  if (lower.includes('pbkdf2') || lower.includes('subtle') || lower.includes('derivebits')) {
+    return {
+      status: 500,
+      code: 'CRYPTO_ERROR',
+      error: 'Web Crypto password hashing failed in Worker runtime.',
+    };
+  }
+  if (lower.includes('origin')) {
+    return {
+      status: 403,
+      code: 'ORIGIN_ERROR',
+      error: 'Request origin mismatch. Check APP_URL in Cloudflare.',
     };
   }
   const name = err instanceof Error && /^[A-Za-z0-9_]+$/.test(err.name) ? err.name : 'DEMO_AUTH_ERROR';
@@ -443,6 +496,7 @@ export default {
           return jsonResponse({ error: 'Invalid request origin.' }, 403);
         }
         try {
+          await ensureWorkerRoleColumn(env.DB);
           const demoPassword = await deriveDemoPassword(env.BETTER_AUTH_SECRET);
           const existing = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
             .bind(DEMO_EMAIL)
@@ -530,6 +584,14 @@ export default {
           const classified = classifyAuthError(err);
           return jsonResponse({ error: classified.error, code: classified.code }, classified.status);
         }
+      }
+
+      try {
+        await ensureWorkerRoleColumn(env.DB);
+      } catch (err) {
+        console.error('Auth schema check failed:', err instanceof Error ? err.message : String(err));
+        const classified = classifyAuthError(err);
+        return jsonResponse({ error: classified.error, code: classified.code }, classified.status);
       }
 
       return auth.handler(request);

@@ -15,6 +15,14 @@ interface D1Database {
 }
 
 interface R2Bucket {
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array | ReadableStream | string,
+    options?: {
+      httpMetadata?: { contentType?: string; contentDisposition?: string };
+      customMetadata?: Record<string, string>;
+    }
+  ): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
   get(key: string): Promise<{ body: ReadableStream | null; httpMetadata?: { contentType?: string } } | null>;
 }
@@ -52,8 +60,125 @@ const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_PREFIX = 'pbkdf2-sha256';
 const MAX_AVATAR_BYTES = 150 * 1024;
 const MAX_AVATAR_URL_LENGTH = 512;
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+const ALLOWED_MEDIA_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+]);
 
 type UserRole = 'user' | 'admin';
+
+function sanitizeFilename(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() || 'upload';
+  const cleaned = base
+    .replace(/[\u0000-\u001f\u007f"<>:|?*]+/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 100);
+  return cleaned || 'upload';
+}
+
+function getMediaTypeFromMime(mime: string): 'image' | 'video' | 'document' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  return 'document';
+}
+
+function parseMediaMime(raw: string | null): string {
+  const base = (raw || '').split(';')[0].trim().toLowerCase();
+  return base;
+}
+
+function userWorkspaceId(userId: string): string {
+  return `ws_${userId}`;
+}
+
+function mapMediaRow(row: {
+  id: string;
+  storage_provider: string;
+  object_key: string;
+  original_filename: string;
+  mime_type: string;
+  media_type: string;
+  byte_size: number;
+  width: number | null;
+  height: number | null;
+  sha256: string | null;
+  deleted_at: string | null;
+  storage_deleted_at: string | null;
+  created_at: string;
+}) {
+  return {
+    id: row.id,
+    storageProvider: row.storage_provider,
+    objectKey: row.object_key,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    mediaType: row.media_type,
+    byteSize: row.byte_size,
+    width: row.width,
+    height: row.height,
+    sha256: row.sha256,
+    previewUrl: row.media_type === 'image' && !row.storage_deleted_at ? `/api/media/${row.id}/file` : null,
+    deletedAt: row.deleted_at,
+    storageDeletedAt: row.storage_deleted_at,
+    createdAt: row.created_at,
+  };
+}
+
+let mediaSchemaReady = false;
+
+async function ensureWorkerMediaSchemaAndWorkspace(
+  db: D1Database,
+  user: { id: string; name: string; role: UserRole }
+): Promise<string> {
+  if (!mediaSchemaReady) {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        owner_name TEXT NOT NULL DEFAULT '',
+        owner_role TEXT NOT NULL DEFAULT 'Marketing Manager',
+        timezone TEXT NOT NULL DEFAULT 'UTC',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS media_assets (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        storage_provider TEXT NOT NULL DEFAULT 'r2' CHECK (storage_provider IN ('r2', 'oss', 'cos')),
+        object_key TEXT NOT NULL UNIQUE,
+        original_filename TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        media_type TEXT NOT NULL CHECK (media_type IN ('image', 'video', 'document')),
+        byte_size INTEGER NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        duration_sec REAL,
+        sha256 TEXT,
+        deleted_at TEXT,
+        storage_deleted_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    mediaSchemaReady = true;
+  }
+  const wsId = userWorkspaceId(user.id);
+  await db
+    .prepare(
+      'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?1, ?2, ?3, ?4, ?5)'
+    )
+    .bind(wsId, `${user.name}'s Workspace`, user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC')
+    .run();
+  return wsId;
+}
 
 function parseAdminEmails(raw?: string): Set<string> {
   return new Set(
@@ -742,6 +867,272 @@ export default {
         .bind(body.role, new Date().toISOString(), targetUserId)
         .run();
       return jsonResponse({ ok: true, id: targetUserId, role: body.role });
+    }
+
+    // List authenticated user's media assets backed by Cloudflare D1 + R2
+    if (url.pathname === '/api/media' && request.method === 'GET') {
+      if (!env.DB || !env.MEDIA_BUCKET || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const rows = await env.DB.prepare(
+        `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
+                byte_size, width, height, sha256, deleted_at, storage_deleted_at, created_at
+         FROM media_assets
+         WHERE workspace_id = ?1 AND storage_deleted_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT 200`
+      )
+        .bind(wsId)
+        .all<{
+          id: string;
+          storage_provider: string;
+          object_key: string;
+          original_filename: string;
+          mime_type: string;
+          media_type: string;
+          byte_size: number;
+          width: number | null;
+          height: number | null;
+          sha256: string | null;
+          deleted_at: string | null;
+          storage_deleted_at: string | null;
+          created_at: string;
+        }>();
+      return jsonResponse({ assets: rows.results.map(mapMediaRow) });
+    }
+
+    // Upload media asset directly into Cloudflare R2 and record metadata in D1
+    if (url.pathname === '/api/media' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.MEDIA_BUCKET || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+
+      const contentTypeHeader = request.headers.get('content-type') || '';
+      let bytes: ArrayBuffer;
+      let mimeType: string;
+      let originalFilename: string;
+
+      if (contentTypeHeader.toLowerCase().includes('multipart/form-data')) {
+        const form = await request.formData();
+        const fileEntry = form.get('file');
+        if (!fileEntry || typeof fileEntry === 'string') {
+          return jsonResponse({ error: 'Missing file upload field.' }, 400);
+        }
+        mimeType = parseMediaMime(fileEntry.type);
+        originalFilename = sanitizeFilename(fileEntry.name || 'upload');
+        bytes = await fileEntry.arrayBuffer();
+      } else {
+        mimeType = parseMediaMime(contentTypeHeader);
+        let rawName = request.headers.get('x-file-name') || 'upload';
+        try {
+          rawName = decodeURIComponent(rawName);
+        } catch {
+          // keep raw fallback
+        }
+        originalFilename = sanitizeFilename(rawName);
+        bytes = await request.arrayBuffer();
+      }
+
+      if (!ALLOWED_MEDIA_MIME_TYPES.has(mimeType)) {
+        return jsonResponse(
+          { error: 'Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, MP4, WebM, MOV, PDF.' },
+          400
+        );
+      }
+      if (bytes.byteLength === 0) {
+        return jsonResponse({ error: 'Uploaded file is empty.' }, 400);
+      }
+      if (bytes.byteLength > MAX_MEDIA_BYTES) {
+        return jsonResponse({ error: 'File exceeds the 25 MB upload limit.' }, 400);
+      }
+
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const id = `med_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const month = new Date().toISOString().slice(0, 7);
+      const safeKeyName = originalFilename.toLowerCase().replace(/[^a-z0-9._-]+/g, '-') || 'file';
+      const objectKey = `${wsId}/${month}/${id}-${safeKeyName}`;
+      const sha256Buffer = await crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = bytesToHex(new Uint8Array(sha256Buffer));
+      const mediaType = getMediaTypeFromMime(mimeType);
+      const now = new Date().toISOString();
+
+      await env.MEDIA_BUCKET.put(objectKey, bytes, {
+        httpMetadata: {
+          contentType: mimeType,
+          contentDisposition: `inline; filename="${safeKeyName}"`,
+        },
+        customMetadata: {
+          workspaceId: wsId,
+          uploadedBy: ctx.user.id,
+          originalFilename: safeKeyName,
+        },
+      });
+
+      try {
+        await env.DB.prepare(
+          `INSERT INTO media_assets (
+            id, workspace_id, storage_provider, object_key, original_filename,
+            mime_type, media_type, byte_size, sha256, created_at
+          ) VALUES (?1, ?2, 'r2', ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+        )
+          .bind(id, wsId, objectKey, originalFilename, mimeType, mediaType, bytes.byteLength, sha256, now)
+          .run();
+      } catch (err) {
+        await env.MEDIA_BUCKET.delete(objectKey).catch(() => {});
+        console.error('Failed to record media metadata in D1:', err instanceof Error ? err.message : String(err));
+        return jsonResponse({ error: 'Failed to save media record.' }, 500);
+      }
+
+      return jsonResponse(
+        {
+          asset: mapMediaRow({
+            id,
+            storage_provider: 'r2',
+            object_key: objectKey,
+            original_filename: originalFilename,
+            mime_type: mimeType,
+            media_type: mediaType,
+            byte_size: bytes.byteLength,
+            width: null,
+            height: null,
+            sha256,
+            deleted_at: null,
+            storage_deleted_at: null,
+            created_at: now,
+          }),
+        },
+        201
+      );
+    }
+
+    // Stream an authenticated user's media object from Cloudflare R2
+    const mediaFileMatch = /^\/api\/media\/([^/]+)\/file$/.exec(url.pathname);
+    if (mediaFileMatch && request.method === 'GET') {
+      if (!env.DB || !env.MEDIA_BUCKET || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const mediaId = decodeURIComponent(mediaFileMatch[1]);
+      const wsId = userWorkspaceId(ctx.user.id);
+      const row = await env.DB.prepare(
+        `SELECT workspace_id, object_key, mime_type, original_filename, storage_deleted_at
+         FROM media_assets WHERE id = ?1`
+      )
+        .bind(mediaId)
+        .first<{
+          workspace_id: string;
+          object_key: string;
+          mime_type: string;
+          original_filename: string;
+          storage_deleted_at: string | null;
+        }>();
+      if (!row || row.storage_deleted_at) {
+        return jsonResponse({ error: 'Media asset not found.' }, 404);
+      }
+      if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      const object = await env.MEDIA_BUCKET.get(row.object_key);
+      if (!object || !object.body) {
+        return jsonResponse({ error: 'Media object not found in R2.' }, 404);
+      }
+      const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
+      return new Response(object.body, {
+        status: 200,
+        headers: {
+          'content-type': object.httpMetadata?.contentType || row.mime_type,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, max-age=300',
+          'content-disposition': `inline; filename="${safeName}"`,
+        },
+      });
+    }
+
+    // Soft-delete or restore a media asset (owner or admin)
+    const mediaItemMatch = /^\/api\/media\/([^/]+)$/.exec(url.pathname);
+    if (mediaItemMatch && mediaItemMatch[1] !== 'cleanup' && request.method === 'PATCH') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'Auth/DB bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const mediaId = decodeURIComponent(mediaItemMatch[1]);
+      let body: { action?: unknown } = {};
+      try {
+        body = (await request.json()) as { action?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      if (body.action !== 'soft_delete' && body.action !== 'restore') {
+        return jsonResponse({ error: 'Action must be "soft_delete" or "restore".' }, 400);
+      }
+      const wsId = userWorkspaceId(ctx.user.id);
+      const row = await env.DB.prepare(
+        'SELECT id, workspace_id, storage_deleted_at FROM media_assets WHERE id = ?1'
+      )
+        .bind(mediaId)
+        .first<{ id: string; workspace_id: string; storage_deleted_at: string | null }>();
+      if (!row || row.storage_deleted_at) {
+        return jsonResponse({ error: 'Media asset not found.' }, 404);
+      }
+      if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      const deletedAt = body.action === 'soft_delete' ? new Date().toISOString() : null;
+      await env.DB.prepare('UPDATE media_assets SET deleted_at = ?1 WHERE id = ?2')
+        .bind(deletedAt, mediaId)
+        .run();
+      return jsonResponse({ ok: true, id: mediaId, deletedAt });
+    }
+
+    // Admin-only immediate R2 cleanup for soft-deleted assets
+    if (url.pathname === '/api/media/cleanup' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.MEDIA_BUCKET || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403);
+      }
+      const stale = await env.DB.prepare(
+        `SELECT id, object_key FROM media_assets
+         WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
+         LIMIT 50`
+      ).all<{ id: string; object_key: string }>();
+      const now = new Date().toISOString();
+      for (const item of stale.results) {
+        await env.MEDIA_BUCKET.delete(item.object_key);
+        await env.DB.prepare('UPDATE media_assets SET storage_deleted_at = ?1 WHERE id = ?2')
+          .bind(now, item.id)
+          .run();
+      }
+      return jsonResponse({ ok: true, deletedCount: stale.results.length });
     }
 
     // Health check endpoint

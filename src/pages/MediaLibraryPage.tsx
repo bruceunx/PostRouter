@@ -1,45 +1,120 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
+import {
+  cleanupDeletedMedia,
+  listMediaAssets,
+  updateMediaAssetStatus,
+  uploadMediaFile,
+  type ServerMediaAsset,
+} from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { cn, formatBytes, formatDateShort, pseudoSha256Hex } from '@/src/lib/utils';
+import { cn, formatBytes, formatDateShort } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 
 export function MediaLibraryPage() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const { isAdmin } = useAuth();
-  const { data, addMediaAsset, softDeleteMedia, restoreMedia, purgeDeletedMedia } = useWorkspace();
+  const { notify } = useWorkspace();
+  const [assets, setAssets] = useState<ServerMediaAsset[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<'active' | 'trash'>('active');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeAssets = data.media.filter((m) => !m.deletedAt);
-  const trashAssets = data.media.filter((m) => m.deletedAt && !m.storageDeletedAt);
+  const loadAssets = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const result = await listMediaAssets();
+    if (!result.ok) {
+      setLoadError(result.error || 'Failed to load media library.');
+      setAssets([]);
+    } else {
+      setAssets(result.assets);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadAssets();
+  }, [loadAssets]);
+
+  const activeAssets = assets.filter((m) => !m.deletedAt && !m.storageDeletedAt);
+  const trashAssets = assets.filter((m) => m.deletedAt && !m.storageDeletedAt);
   const shown = tab === 'active' ? activeAssets : trashAssets;
 
   const totalBytes = activeAssets.reduce((sum, m) => sum + m.byteSize, 0);
 
-  const handleFileSelected = (fileList: FileList | null) => {
+  const handleFileSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    Array.from(fileList).forEach((file) => {
-      const mediaType = file.type.startsWith('video/')
-        ? 'video'
-        : file.type.startsWith('image/')
-          ? 'image'
-          : 'document';
-      const previewUrl = mediaType === 'image' ? URL.createObjectURL(file) : null;
-      addMediaAsset({
-        storageProvider: 'r2',
-        objectKey: `ws_northstar/2026-12/${file.name.replace(/\s+/g, '-').toLowerCase()}`,
-        originalFilename: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        mediaType,
-        byteSize: file.size,
-        sha256: pseudoSha256Hex(`${file.name}:${file.size}`),
-        previewUrl,
-      });
-    });
+    const files = Array.from(fileList);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    setUploading(true);
+    try {
+      let uploadedCount = 0;
+      const newAssets: ServerMediaAsset[] = [];
+      for (const file of files) {
+        const result = await uploadMediaFile(file);
+        if (!result.ok || !result.asset) {
+          notify(
+            `${file.name}: ${result.error || (lang === 'zh' ? '上传失败' : 'Upload failed')}`,
+            'error'
+          );
+        } else {
+          uploadedCount++;
+          newAssets.push(result.asset);
+        }
+      }
+      if (newAssets.length > 0) {
+        setAssets((prev) => [...newAssets, ...prev]);
+        notify(
+          lang === 'zh'
+            ? `已上传 ${uploadedCount} 个文件到存储桶`
+            : `Uploaded ${uploadedCount} file(s) to storage`,
+          'success'
+        );
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleStatusChange = async (mediaId: string, action: 'soft_delete' | 'restore') => {
+    const result = await updateMediaAssetStatus(mediaId, action);
+    if (!result.ok) {
+      notify(result.error || 'Action failed.', 'error');
+      return;
+    }
+    setAssets((prev) =>
+      prev.map((m) => (m.id === mediaId ? { ...m, deletedAt: result.deletedAt ?? null } : m))
+    );
+    notify(
+      action === 'soft_delete'
+        ? lang === 'zh'
+          ? '已移至待清理队列'
+          : 'Moved to pending cleanup'
+        : lang === 'zh'
+          ? '已恢复素材'
+          : 'Asset restored',
+      'success'
+    );
+  };
+
+  const handleCleanup = async () => {
+    const result = await cleanupDeletedMedia();
+    if (!result.ok) {
+      notify(result.error || 'Cleanup failed.', 'error');
+      return;
+    }
+    await loadAssets();
+    notify(
+      lang === 'zh'
+        ? `已永久清理 ${result.deletedCount ?? 0} 个文件`
+        : `Permanently removed ${result.deletedCount ?? 0} file(s)`,
+      'success'
+    );
   };
 
   return (
@@ -53,22 +128,36 @@ export function MediaLibraryPage() {
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,video/*,.pdf"
+              accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,application/pdf"
               className="hidden"
-              onChange={(e) => handleFileSelected(e.target.files)}
+              onChange={(e) => void handleFileSelected(e.target.files)}
             />
             {isAdmin && tab === 'trash' && trashAssets.length > 0 && (
-              <Button variant="danger" size="sm" onClick={purgeDeletedMedia}>
+              <Button variant="danger" size="sm" onClick={() => void handleCleanup()}>
                 {t.media.runCleanup}
               </Button>
             )}
-            <Button variant="primary" size="sm" onClick={() => fileInputRef.current?.click()}>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
               <Upload className="h-3.5 w-3.5" />
-              {t.media.addAsset}
+              {uploading ? t.login.submitting : t.media.addAsset}
             </Button>
           </>
         }
       />
+
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]"
+        >
+          {loadError}
+        </div>
+      )}
 
       <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 w-fit dark:bg-[#1E293B]">
         <button
@@ -97,7 +186,11 @@ export function MediaLibraryPage() {
         </button>
       </div>
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+          {t.login.submitting}
+        </Surface>
+      ) : shown.length === 0 ? (
         <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
           {tab === 'active'
             ? t.media.emptyActive
@@ -122,12 +215,14 @@ export function MediaLibraryPage() {
                   {asset.originalFilename}
                 </div>
                 <div className="mt-1 font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#94A3B8]">
-                  {asset.storageProvider.toUpperCase()} · {formatBytes(asset.byteSize)}
-                  {asset.width && asset.height ? ` · ${asset.width}x${asset.height}` : ''}
+                  {asset.mediaType.toUpperCase()} · {formatBytes(asset.byteSize)}
+                  {isAdmin ? ` · ${asset.storageProvider.toUpperCase()}` : ''}
                 </div>
-                <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
-                  {asset.objectKey}
-                </div>
+                {isAdmin && (
+                  <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
+                    {asset.objectKey}
+                  </div>
+                )}
                 <div className="mt-auto flex items-center justify-between border-t border-[#E4E7EC] pt-3 mt-3 dark:border-[#1E293B]">
                   <span className="font-mono text-[11px] tabular-nums text-[#667085]">
                     {tab === 'trash'
@@ -137,7 +232,7 @@ export function MediaLibraryPage() {
                   {tab === 'active' ? (
                     <button
                       type="button"
-                      onClick={() => softDeleteMedia(asset.id)}
+                      onClick={() => void handleStatusChange(asset.id, 'soft_delete')}
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -146,7 +241,7 @@ export function MediaLibraryPage() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => restoreMedia(asset.id)}
+                      onClick={() => void handleStatusChange(asset.id, 'restore')}
                       className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
                     >
                       <RotateCcw className="h-3 w-3" />

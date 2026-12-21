@@ -18,8 +18,76 @@ const DEMO_EMAIL = 'demo@postrouter.app';
 const DEMO_NAME = 'Lin Chen (Demo)';
 const MAX_AVATAR_BYTES = 150 * 1024;
 const MAX_AVATAR_URL_LENGTH = 512;
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+const ALLOWED_MEDIA_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+]);
 
 type UserRole = 'user' | 'admin';
+
+function sanitizeFilename(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() || 'upload';
+  const cleaned = base
+    .replace(/[\u0000-\u001f\u007f"<>:|?*]+/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 100);
+  return cleaned || 'upload';
+}
+
+function getMediaTypeFromMime(mime: string): 'image' | 'video' | 'document' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  return 'document';
+}
+
+function parseMediaMime(raw: string | undefined): string {
+  return (raw || '').split(';')[0].trim().toLowerCase();
+}
+
+function userWorkspaceId(userId: string): string {
+  return `ws_${userId}`;
+}
+
+function mapMediaRow(row: {
+  id: string;
+  storage_provider: string;
+  object_key: string;
+  original_filename: string;
+  mime_type: string;
+  media_type: string;
+  byte_size: number;
+  width: number | null;
+  height: number | null;
+  sha256: string | null;
+  deleted_at: string | null;
+  storage_deleted_at: string | null;
+  created_at: string;
+}) {
+  return {
+    id: row.id,
+    storageProvider: row.storage_provider,
+    objectKey: row.object_key,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    mediaType: row.media_type,
+    byteSize: row.byte_size,
+    width: row.width,
+    height: row.height,
+    sha256: row.sha256,
+    previewUrl: row.media_type === 'image' && !row.storage_deleted_at ? `/api/media/${row.id}/file` : null,
+    deletedAt: row.deleted_at,
+    storageDeletedAt: row.storage_deleted_at,
+    createdAt: row.created_at,
+  };
+}
 
 function parseAdminEmails(raw?: string): Set<string> {
   return new Set(
@@ -82,10 +150,54 @@ const authSecret =
 
 // Initialize SQLite database via Node 22 built-in node:sqlite (zero native compilation).
 const dataDir = path.resolve(process.cwd(), 'data');
-fs.mkdirSync(dataDir, { recursive: true });
+const mediaDir = path.resolve(dataDir, 'media');
+fs.mkdirSync(mediaDir, { recursive: true });
 const dbPath = path.resolve(dataDir, 'postrouter.sqlite');
 const sqlite = new DatabaseSync(dbPath);
 sqlite.exec('PRAGMA foreign_keys = ON;');
+
+function resolveSafeMediaPath(objectKey: string): string | null {
+  const candidate = path.resolve(mediaDir, objectKey);
+  if (!candidate.startsWith(mediaDir + path.sep)) return null;
+  return candidate;
+}
+
+function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; role: UserRole }): string {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS workspaces (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      owner_name TEXT NOT NULL DEFAULT '',
+      owner_role TEXT NOT NULL DEFAULT 'Marketing Manager',
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS media_assets (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      storage_provider TEXT NOT NULL DEFAULT 'r2' CHECK (storage_provider IN ('r2', 'oss', 'cos')),
+      object_key TEXT NOT NULL UNIQUE,
+      original_filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      media_type TEXT NOT NULL CHECK (media_type IN ('image', 'video', 'document')),
+      byte_size INTEGER NOT NULL,
+      width INTEGER,
+      height INTEGER,
+      duration_sec REAL,
+      sha256 TEXT,
+      deleted_at TEXT,
+      storage_deleted_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+  `);
+  const wsId = userWorkspaceId(user.id);
+  sqlite
+    .prepare(
+      'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?, ?, ?, ?, ?)'
+    )
+    .run(wsId, `${user.name}'s Workspace`, user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC');
+  return wsId;
+}
 
 const baseTrustedOrigins = [
   'http://localhost:3000',
@@ -525,6 +637,247 @@ async function startServer(): Promise<void> {
       .prepare('UPDATE "user" SET "role" = ?, "updatedAt" = ? WHERE "id" = ?')
       .run(requestedRole, new Date().toISOString(), targetUserId);
     res.json({ ok: true, id: targetUserId, role: requestedRole });
+  });
+
+  // List authenticated user's media assets
+  app.get('/api/media', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const rows = sqlite
+      .prepare(
+        `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
+                byte_size, width, height, sha256, deleted_at, storage_deleted_at, created_at
+         FROM media_assets
+         WHERE workspace_id = ? AND storage_deleted_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT 200`
+      )
+      .all(wsId) as Array<{
+      id: string;
+      storage_provider: string;
+      object_key: string;
+      original_filename: string;
+      mime_type: string;
+      media_type: string;
+      byte_size: number;
+      width: number | null;
+      height: number | null;
+      sha256: string | null;
+      deleted_at: string | null;
+      storage_deleted_at: string | null;
+      created_at: string;
+    }>;
+    res.json({ assets: rows.map(mapMediaRow) });
+  });
+
+  // Upload media asset (raw binary with Content-Type and X-File-Name)
+  app.post(
+    '/api/media',
+    express.raw({ type: () => true, limit: '25mb' }),
+    async (req, res) => {
+      if (!verifyMutationOrigin(req)) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+      const ctx = await getAuthedContext(req);
+      if (!ctx) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const mimeType = parseMediaMime(req.get('content-type'));
+      if (!ALLOWED_MEDIA_MIME_TYPES.has(mimeType)) {
+        res.status(400).json({
+          error: 'Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, MP4, WebM, MOV, PDF.',
+        });
+        return;
+      }
+      const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (bodyBuffer.length === 0) {
+        res.status(400).json({ error: 'Uploaded file is empty.' });
+        return;
+      }
+      if (bodyBuffer.length > MAX_MEDIA_BYTES) {
+        res.status(400).json({ error: 'File exceeds the 25 MB upload limit.' });
+        return;
+      }
+
+      let rawName = req.get('x-file-name') || 'upload';
+      try {
+        rawName = decodeURIComponent(rawName);
+      } catch {
+        // keep raw fallback
+      }
+      const originalFilename = sanitizeFilename(rawName);
+      const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+      const id = `med_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const month = new Date().toISOString().slice(0, 7);
+      const safeKeyName = originalFilename.toLowerCase().replace(/[^a-z0-9._-]+/g, '-') || 'file';
+      const objectKey = `${wsId}/${month}/${id}-${safeKeyName}`;
+      const filePath = resolveSafeMediaPath(objectKey);
+      if (!filePath) {
+        res.status(400).json({ error: 'Invalid storage path.' });
+        return;
+      }
+      const sha256 = crypto.createHash('sha256').update(bodyBuffer).digest('hex');
+      const mediaType = getMediaTypeFromMime(mimeType);
+      const now = new Date().toISOString();
+
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, bodyBuffer);
+
+      try {
+        sqlite
+          .prepare(
+            `INSERT INTO media_assets (
+              id, workspace_id, storage_provider, object_key, original_filename,
+              mime_type, media_type, byte_size, sha256, created_at
+            ) VALUES (?, ?, 'r2', ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(id, wsId, objectKey, originalFilename, mimeType, mediaType, bodyBuffer.length, sha256, now);
+      } catch (err) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch {
+          // ignore
+        }
+        console.error('Failed to record media metadata:', err instanceof Error ? err.message : String(err));
+        res.status(500).json({ error: 'Failed to save media record.' });
+        return;
+      }
+
+      res.status(201).json({
+        asset: mapMediaRow({
+          id,
+          storage_provider: 'r2',
+          object_key: objectKey,
+          original_filename: originalFilename,
+          mime_type: mimeType,
+          media_type: mediaType,
+          byte_size: bodyBuffer.length,
+          width: null,
+          height: null,
+          sha256,
+          deleted_at: null,
+          storage_deleted_at: null,
+          created_at: now,
+        }),
+      });
+    }
+  );
+
+  // Serve authenticated user's media object
+  app.get('/api/media/:mediaId/file', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare(
+        `SELECT workspace_id, object_key, mime_type, original_filename, storage_deleted_at
+         FROM media_assets WHERE id = ?`
+      )
+      .get(req.params.mediaId) as {
+      workspace_id: string;
+      object_key: string;
+      mime_type: string;
+      original_filename: string;
+      storage_deleted_at: string | null;
+    } | undefined;
+    if (!row || row.storage_deleted_at) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    const filePath = resolveSafeMediaPath(row.object_key);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Media file missing.' });
+      return;
+    }
+    const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
+    res.setHeader('Content-Type', row.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.sendFile(filePath);
+  });
+
+  // Soft-delete or restore a media asset (owner or admin)
+  app.patch('/api/media/:mediaId', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const action = (req.body as { action?: unknown } | undefined)?.action;
+    if (action !== 'soft_delete' && action !== 'restore') {
+      res.status(400).json({ error: 'Action must be "soft_delete" or "restore".' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare('SELECT id, workspace_id, storage_deleted_at FROM media_assets WHERE id = ?')
+      .get(req.params.mediaId) as { id: string; workspace_id: string; storage_deleted_at: string | null } | undefined;
+    if (!row || row.storage_deleted_at) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    const deletedAt = action === 'soft_delete' ? new Date().toISOString() : null;
+    sqlite.prepare('UPDATE media_assets SET deleted_at = ? WHERE id = ?').run(deletedAt, req.params.mediaId);
+    res.json({ ok: true, id: req.params.mediaId, deletedAt });
+  });
+
+  // Admin-only immediate cleanup for soft-deleted assets
+  app.post('/api/media/cleanup', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const stale = sqlite
+      .prepare(
+        `SELECT id, object_key FROM media_assets
+         WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
+         LIMIT 50`
+      )
+      .all() as Array<{ id: string; object_key: string }>;
+    const now = new Date().toISOString();
+    for (const item of stale) {
+      const filePath = resolveSafeMediaPath(item.object_key);
+      if (filePath && fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch {
+          // ignore
+        }
+      }
+      sqlite.prepare('UPDATE media_assets SET storage_deleted_at = ? WHERE id = ?').run(now, item.id);
+    }
+    res.json({ ok: true, deletedCount: stale.length });
   });
 
   // API 404 fallback

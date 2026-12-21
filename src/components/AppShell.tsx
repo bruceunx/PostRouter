@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   CalendarDays,
   CheckSquare,
@@ -8,6 +8,7 @@ import {
   Globe2,
   Languages,
   LayoutDashboard,
+  LogOut,
   Menu,
   Moon,
   Plus,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AVATAR_ASSET } from '@/src/lib/seedData';
 import type { WorkspaceMode } from '@/src/lib/schemas';
+import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
@@ -46,9 +48,16 @@ const NAV_ITEMS: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
   const { data, theme, toggleTheme, toasts, dismissToast, setWorkspaceMode } = useWorkspace();
   const { lang, toggleLang, t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate({ to: '/login', replace: true });
+  };
 
   const routeTitles: Record<string, string> = {
     '/dashboard': t.nav.overview,
@@ -173,25 +182,27 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        {/* Bottom Profile, Language & Theme Controls */}
+        {/* Bottom Profile, Language, Theme & Sign Out Controls */}
         <div className="border-t border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-          <div className="flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <SafeImage
-                src={AVATAR_ASSET}
-                alt={data.ownerName}
+                src={user?.image || AVATAR_ASSET}
+                alt={user?.name || data.ownerName}
                 className="h-8 w-8 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
               />
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
-                  {data.ownerName}
+                  {user?.name || data.ownerName}
                 </div>
                 <div className="truncate text-xs text-[#667085] dark:text-[#64748B]">
-                  {data.ownerRole}
+                  {user?.email || data.ownerRole}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-0.5 shrink-0">
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-1 border-t border-[#E4E7EC]/70 px-1 pt-2 dark:border-[#1E293B]">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={toggleLang}
@@ -211,6 +222,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40 dark:hover:text-[#FCA5A5]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>{t.nav.signOut}</span>
+            </button>
           </div>
         </div>
       </aside>

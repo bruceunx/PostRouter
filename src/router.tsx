@@ -39,6 +39,15 @@ const indexRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const raw = typeof search.redirect === 'string' ? search.redirect : '';
+    return raw.startsWith('/') && !raw.startsWith('//') ? { redirect: raw } : {};
+  },
+  beforeLoad: () => {
+    if (isAuthenticated()) {
+      throw redirect({ to: '/dashboard', replace: true });
+    }
+  },
   component: LoginPage,
 });
 

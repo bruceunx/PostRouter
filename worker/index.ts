@@ -1,5 +1,7 @@
 // PostRouter — Cloudflare Worker Entry (D1 + R2 + KV + Static Assets + Cron)
 // Uses minimal structural interfaces so `tsc --noEmit` works cleanly without global Workers types.
+import { betterAuth } from 'better-auth';
+import { bearer } from 'better-auth/plugins';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -38,6 +40,8 @@ export interface Env {
   SELECTORS_KV?: KVNamespace;
   ASSETS: AssetsBinding;
   CRON_SECRET?: string;
+  BETTER_AUTH_SECRET?: string;
+  APP_URL?: string;
 }
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -51,11 +55,49 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    // Better Auth routes backed by Cloudflare D1
+    if (url.pathname.startsWith('/api/auth/')) {
+      if (url.pathname === '/api/auth/config') {
+        return jsonResponse({
+          provider: 'better-auth',
+          demoLoginEnabled: false,
+          demoEmail: null,
+          demoName: null,
+        });
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse(
+          { error: 'Configure D1 binding (DB) and BETTER_AUTH_SECRET to enable Worker auth.' },
+          503
+        );
+      }
+      const auth = betterAuth({
+        database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
+        secret: env.BETTER_AUTH_SECRET,
+        baseURL: env.APP_URL || url.origin,
+        trustedOrigins: [url.origin, ...(env.APP_URL ? [env.APP_URL] : [])],
+        emailAndPassword: { enabled: true, minPasswordLength: 8 },
+        plugins: [bearer()],
+        advanced: {
+          cookiePrefix: 'postrouter',
+          useSecureCookies: url.protocol === 'https:',
+          defaultCookieAttributes: {
+            httpOnly: true,
+            secure: url.protocol === 'https:',
+            sameSite: url.protocol === 'https:' ? 'none' : 'lax',
+            partitioned: url.protocol === 'https:',
+          },
+        },
+      });
+      return auth.handler(request);
+    }
+
     // Health check endpoint
     if (url.pathname === '/api/health') {
       return jsonResponse({
         app: env.APP_NAME || 'PostRouter',
         runtime: 'cloudflare-workers',
+        auth: 'better-auth',
         bindings: {
           d1: Boolean(env.DB),
           r2: Boolean(env.MEDIA_BUCKET),

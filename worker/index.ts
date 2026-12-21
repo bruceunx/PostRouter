@@ -42,12 +42,62 @@ export interface Env {
   CRON_SECRET?: string;
   BETTER_AUTH_SECRET?: string;
   APP_URL?: string;
+  DEMO_LOGIN_ENABLED?: string;
 }
+
+const DEMO_EMAIL = 'demo@postrouter.app';
+const DEMO_NAME = 'Lin Chen (Demo)';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+  });
+}
+
+function isSameHostOrigin(request: Request, url: URL): boolean {
+  if (request.headers.get('x-requested-with') === 'PostRouter') return true;
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  try {
+    return new URL(origin).host === url.host;
+  } catch {
+    return false;
+  }
+}
+
+async function deriveDemoPassword(secret: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`postrouter-demo:${DEMO_EMAIL}`));
+  const bytes = new Uint8Array(sig);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function createWorkerAuth(env: Env, url: URL) {
+  return betterAuth({
+    database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.APP_URL || url.origin,
+    trustedOrigins: [url.origin, ...(env.APP_URL ? [env.APP_URL] : [])],
+    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    plugins: [bearer()],
+    advanced: {
+      cookiePrefix: 'postrouter',
+      useSecureCookies: url.protocol === 'https:',
+      defaultCookieAttributes: {
+        httpOnly: true,
+        secure: url.protocol === 'https:',
+        sameSite: url.protocol === 'https:' ? 'none' : 'lax',
+        partitioned: url.protocol === 'https:',
+      },
+    },
   });
 }
 
@@ -57,39 +107,116 @@ export default {
 
     // Better Auth routes backed by Cloudflare D1
     if (url.pathname.startsWith('/api/auth/')) {
+      const demoLoginEnabled = env.DEMO_LOGIN_ENABLED === 'true';
+
       if (url.pathname === '/api/auth/config') {
         return jsonResponse({
           provider: 'better-auth',
-          demoLoginEnabled: false,
-          demoEmail: null,
-          demoName: null,
+          demoLoginEnabled,
+          demoEmail: demoLoginEnabled ? DEMO_EMAIL : null,
+          demoName: demoLoginEnabled ? DEMO_NAME : null,
         });
       }
+
       if (!env.DB || !env.BETTER_AUTH_SECRET) {
         return jsonResponse(
           { error: 'Configure D1 binding (DB) and BETTER_AUTH_SECRET to enable Worker auth.' },
           503
         );
       }
-      const auth = betterAuth({
-        database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
-        secret: env.BETTER_AUTH_SECRET,
-        baseURL: env.APP_URL || url.origin,
-        trustedOrigins: [url.origin, ...(env.APP_URL ? [env.APP_URL] : [])],
-        emailAndPassword: { enabled: true, minPasswordLength: 8 },
-        plugins: [bearer()],
-        advanced: {
-          cookiePrefix: 'postrouter',
-          useSecureCookies: url.protocol === 'https:',
-          defaultCookieAttributes: {
-            httpOnly: true,
-            secure: url.protocol === 'https:',
-            sameSite: url.protocol === 'https:' ? 'none' : 'lax',
-            partitioned: url.protocol === 'https:',
-          },
+
+      const auth = createWorkerAuth(env, url);
+
+      if (url.pathname === '/api/auth/demo' && request.method === 'POST') {
+        if (!demoLoginEnabled) {
+          return jsonResponse({ error: 'Demo login is disabled in this environment.' }, 403);
+        }
+        if (!isSameHostOrigin(request, url)) {
+          return jsonResponse({ error: 'Invalid request origin.' }, 403);
+        }
+        try {
+          const demoPassword = await deriveDemoPassword(env.BETTER_AUTH_SECRET);
+          const existing = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
+            .bind(DEMO_EMAIL)
+            .first<{ id: string }>();
+
+          if (!existing) {
+            await auth.api.signUpEmail({
+              body: {
+                email: DEMO_EMAIL,
+                password: demoPassword,
+                name: DEMO_NAME,
+              },
+            });
+          }
+
+          let result;
+          try {
+            result = await auth.api.signInEmail({
+              body: { email: DEMO_EMAIL, password: demoPassword },
+              returnHeaders: true,
+            });
+          } catch {
+            // Re-sync hash once if BETTER_AUTH_SECRET was rotated since the demo user was created.
+            const row = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
+              .bind(DEMO_EMAIL)
+              .first<{ id: string }>();
+            if (!row) throw new Error('Demo user missing');
+            const ctx = await auth.$context;
+            const hashed = await ctx.password.hash(demoPassword);
+            await ctx.internalAdapter.updatePassword(row.id, hashed);
+            result = await auth.api.signInEmail({
+              body: { email: DEMO_EMAIL, password: demoPassword },
+              returnHeaders: true,
+            });
+          }
+
+          const outHeaders = new Headers({
+            'content-type': 'application/json; charset=utf-8',
+          });
+          const maybeGetSetCookie = result.headers as Headers & { getSetCookie?: () => string[] };
+          if (typeof maybeGetSetCookie.getSetCookie === 'function') {
+            for (const c of maybeGetSetCookie.getSetCookie()) {
+              outHeaders.append('set-cookie', c);
+            }
+          } else {
+            const single = result.headers.get('set-cookie');
+            if (single) outHeaders.append('set-cookie', single);
+          }
+          const token = result.headers.get('set-auth-token') || result.response.token || null;
+          if (token) {
+            outHeaders.set('set-auth-token', token);
+          }
+
+          return new Response(
+            JSON.stringify({ user: result.response.user, token }),
+            { status: 200, headers: outHeaders }
+          );
+        } catch {
+          return jsonResponse({ error: 'Unable to start demo session.' }, 500);
+        }
+      }
+
+      return auth.handler(request);
+    }
+
+    // Authenticated session check endpoint
+    if (url.pathname === '/api/me' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'Auth is not configured.' }, 503);
+      }
+      const auth = createWorkerAuth(env, url);
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      return jsonResponse({
+        user: session.user,
+        session: {
+          id: session.session.id,
+          expiresAt: session.session.expiresAt,
         },
       });
-      return auth.handler(request);
     }
 
     // Health check endpoint
@@ -98,6 +225,7 @@ export default {
         app: env.APP_NAME || 'PostRouter',
         runtime: 'cloudflare-workers',
         auth: 'better-auth',
+        demoLoginEnabled: env.DEMO_LOGIN_ENABLED === 'true',
         bindings: {
           d1: Boolean(env.DB),
           r2: Boolean(env.MEDIA_BUCKET),

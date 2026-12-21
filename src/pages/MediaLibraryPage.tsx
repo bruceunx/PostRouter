@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatBytes, formatDateShort, pseudoSha256Hex } from '@/src/lib/utils';
@@ -7,6 +8,7 @@ import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 
 export function MediaLibraryPage() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
   const { data, addMediaAsset, softDeleteMedia, restoreMedia, purgeDeletedMedia } = useWorkspace();
   const [tab, setTab] = useState<'active' | 'trash'>('active');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -44,7 +46,7 @@ export function MediaLibraryPage() {
     <div className="space-y-6">
       <PageHeader
         title={t.media.title}
-        description={`${t.media.descPrefix} · ${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}.`}
+        description={`${isAdmin ? t.media.descPrefix : t.media.descMember} · ${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}.`}
         actions={
           <>
             <input
@@ -55,7 +57,7 @@ export function MediaLibraryPage() {
               className="hidden"
               onChange={(e) => handleFileSelected(e.target.files)}
             />
-            {tab === 'trash' && trashAssets.length > 0 && (
+            {isAdmin && tab === 'trash' && trashAssets.length > 0 && (
               <Button variant="danger" size="sm" onClick={purgeDeletedMedia}>
                 {t.media.runCleanup}
               </Button>
@@ -97,7 +99,11 @@ export function MediaLibraryPage() {
 
       {shown.length === 0 ? (
         <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
-          {tab === 'active' ? t.media.emptyActive : t.media.emptyTrash}
+          {tab === 'active'
+            ? t.media.emptyActive
+            : isAdmin
+              ? t.media.emptyTrash
+              : t.media.emptyTrashMember}
         </Surface>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

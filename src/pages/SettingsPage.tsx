@@ -1,16 +1,60 @@
-import { useState } from 'react';
-import { Download, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, RotateCcw, Shield, Upload } from 'lucide-react';
 import {
   type AccountAuthMode,
   PLATFORM_SPECS,
 } from '@/src/lib/schemas';
+import {
+  fetchAdminStack,
+  fetchAdminUsers,
+  updateAdminUserRole,
+  useAuth,
+  type AdminStackInfo,
+  type AdminUserRecord,
+  type UserRole,
+} from '@/src/lib/auth';
+import { AVATAR_ASSET } from '@/src/lib/seedData';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { downloadTextFile, formatDateTimeInTz } from '@/src/lib/utils';
-import { Button, Input, PageHeader, Select, Surface } from '@/src/components/ui';
+import { Button, Input, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+
+function compressImageToAvatarDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas is unavailable in this browser.'));
+          return;
+        }
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        let dataUrl = canvas.toDataURL('image/webp', 0.85);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        }
+        resolve(dataUrl);
+      };
+      img.src = typeof reader.result === 'string' ? reader.result : '';
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function SettingsPage() {
   const { lang, toggleLang, t } = useI18n();
+  const { user, isAdmin, updateProfile } = useAuth();
   const {
     data,
     theme,
@@ -21,12 +65,91 @@ export function SettingsPage() {
     notify,
   } = useWorkspace();
 
+  // Signed-in account profile & avatar editor
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [profileName, setProfileName] = useState(user?.name || '');
+  const [profileImage, setProfileImage] = useState<string>(user?.image || '');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  // Workspace preferences
   const [wsName, setWsName] = useState(data.workspaceName);
   const [ownerName, setOwnerName] = useState(data.ownerName);
   const [ownerRole, setOwnerRole] = useState(data.ownerRole);
   const [timezone, setTimezone] = useState(data.timezone);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  // Admin-only server-fetched stack info and user directory
+  const [adminStack, setAdminStack] = useState<AdminStackInfo | null>(null);
+  const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
+  const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setProfileName(user?.name || '');
+    setProfileImage(user?.image || '');
+  }, [user?.name, user?.image]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setAdminStack(null);
+      setAdminUsers([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      const [stack, users] = await Promise.all([
+        fetchAdminStack(),
+        fetchAdminUsers(),
+      ]);
+      if (!active) return;
+      setAdminStack(stack);
+      setAdminUsers(users ?? []);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
+
+  const handleAvatarFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+      setProfileError(
+        lang === 'zh'
+          ? '仅支持 PNG、JPEG、WebP 或 GIF 图片文件。'
+          : 'Only PNG, JPEG, WebP, or GIF image files are allowed.'
+      );
+      return;
+    }
+    setProfileError(null);
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file);
+      setProfileImage(dataUrl);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to process image.');
+    } finally {
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveAccountProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    setProfileSaving(true);
+    try {
+      const result = await updateProfile({
+        name: profileName.trim(),
+        image: profileImage.trim() || null,
+      });
+      if (!result.ok) {
+        setProfileError(result.error || 'Could not save profile.');
+        return;
+      }
+      notify(t.settings.profileSaved, 'success');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleSaveWorkspace = (e: React.FormEvent) => {
     e.preventDefault();
     updateWorkspaceSettings({
       workspaceName: wsName.trim() || 'Northstar Studio',
@@ -35,6 +158,25 @@ export function SettingsPage() {
       timezone,
     });
   };
+
+  const handleRoleChange = async (targetUserId: string, nextRole: UserRole) => {
+    setRoleUpdatingId(targetUserId);
+    try {
+      const result = await updateAdminUserRole(targetUserId, nextRole);
+      if (!result.ok) {
+        notify(result.error || 'Could not update role.', 'error');
+        return;
+      }
+      setAdminUsers((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, role: nextRole } : u))
+      );
+      notify(lang === 'zh' ? '成员角色已更新' : 'User role updated', 'success');
+    } finally {
+      setRoleUpdatingId(null);
+    }
+  };
+
+  const previewAvatar = profileImage.trim() || AVATAR_ASSET;
 
   return (
     <div className="space-y-6">
@@ -58,13 +200,138 @@ export function SettingsPage() {
               <Download className="h-3.5 w-3.5" />
               {t.settings.exportBackup}
             </Button>
-            <Button variant="danger" size="sm" onClick={resetWorkspace}>
-              <RotateCcw className="h-3.5 w-3.5" />
-              {t.settings.resetDemo}
-            </Button>
+            {isAdmin && (
+              <Button variant="danger" size="sm" onClick={resetWorkspace}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.settings.resetDemo}
+              </Button>
+            )}
           </>
         }
       />
+
+      {/* Account Profile & Avatar */}
+      <Surface className="p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              {t.settings.accountProfileTitle}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {t.settings.accountProfileDesc}
+            </p>
+          </div>
+          <span
+            className={
+              isAdmin
+                ? 'inline-flex items-center gap-1.5 rounded-md bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]'
+                : 'inline-flex items-center gap-1.5 rounded-md bg-[#F2F4F7] px-2.5 py-1 text-xs font-medium text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]'
+            }
+          >
+            <Shield className="h-3.5 w-3.5" />
+            {isAdmin ? t.settings.roleAdmin : t.settings.roleMember}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveAccountProfile} className="space-y-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <SafeImage
+              src={previewAvatar}
+              fallbackSrc={AVATAR_ASSET}
+              alt={profileName || user?.name || 'User avatar'}
+              className="h-16 w-16 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+            />
+            <div className="flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => void handleAvatarFileSelected(e.target.files?.[0])}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => avatarInputRef.current?.click()}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  {t.settings.uploadAvatar}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!profileImage}
+                  onClick={() => {
+                    setProfileImage('');
+                    setProfileError(null);
+                  }}
+                >
+                  {t.settings.useDefaultAvatar}
+                </Button>
+              </div>
+              <Input
+                value={profileImage.startsWith('data:') ? '' : profileImage}
+                onChange={(e) => {
+                  setProfileImage(e.target.value);
+                  setProfileError(null);
+                }}
+                placeholder={
+                  profileImage.startsWith('data:')
+                    ? lang === 'zh'
+                      ? '已选择本地上传图片（保存后生效）'
+                      : 'Uploaded image ready (click Save Profile)'
+                    : t.settings.avatarUrlPlaceholder
+                }
+              />
+              <p className="text-[11px] text-[#667085] dark:text-[#64748B]">
+                {t.settings.avatarHint}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.displayName}
+              </label>
+              <Input
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                maxLength={80}
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.emailLabel}
+              </label>
+              <Input
+                value={user?.email || ''}
+                readOnly
+                className="bg-[#F9FAFB] text-[#667085] dark:bg-[#0B0F17] dark:text-[#94A3B8]"
+              />
+            </div>
+          </div>
+
+          {profileError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]"
+            >
+              {profileError}
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" size="sm" disabled={profileSaving}>
+              {profileSaving ? t.login.submitting : t.settings.saveProfile}
+            </Button>
+          </div>
+        </form>
+      </Surface>
 
       {/* Workspace Preferences */}
       <Surface className="p-5">
@@ -81,7 +348,7 @@ export function SettingsPage() {
             </Button>
           </div>
         </div>
-        <form onSubmit={handleSaveProfile} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <form onSubmit={handleSaveWorkspace} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
               {t.settings.workspaceName}
@@ -182,39 +449,114 @@ export function SettingsPage() {
         </div>
       </Surface>
 
-      {/* Cloudflare Infrastructure */}
-      <Surface className="p-5">
-        <div className="mb-3">
-          <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-            {t.settings.cfTitle}
-          </h2>
-          <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-            <code>wrangler.jsonc</code> · <code>db/schema.sql</code> · <code>worker/index.ts</code>
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfDatabase}</div>
-            <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">Cloudflare D1</div>
-            <div className="mt-0.5 font-mono text-[11px] text-[#667085]">binding: DB · postrouter-db</div>
+      {/* Admin-only Team Roles & Access */}
+      {isAdmin && adminUsers.length > 0 && (
+        <Surface className="overflow-hidden">
+          <div className="border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
+            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              {t.settings.usersTitle}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {t.settings.usersDesc}
+            </p>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfMedia}</div>
-            <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">Cloudflare R2</div>
-            <div className="mt-0.5 font-mono text-[11px] text-[#667085]">binding: MEDIA_BUCKET</div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                  <th className="px-5 py-3">{t.settings.colUser}</th>
+                  <th className="px-4 py-3">{t.settings.emailLabel}</th>
+                  <th className="px-5 py-3 text-right">{t.settings.colRole}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+                {adminUsers.map((entry) => {
+                  const isSelf = entry.id === user?.id;
+                  return (
+                    <tr key={entry.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <SafeImage
+                            src={entry.image || AVATAR_ASSET}
+                            fallbackSrc={AVATAR_ASSET}
+                            alt={entry.name}
+                            className="h-7 w-7 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+                          />
+                          <span className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                            {entry.name}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[#667085] dark:text-[#94A3B8]">
+                        {entry.email}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <Select
+                          aria-label={`${entry.email} role`}
+                          value={entry.role}
+                          disabled={isSelf || roleUpdatingId === entry.id}
+                          onChange={(e) => void handleRoleChange(entry.id, e.target.value as UserRole)}
+                          className="py-1 text-xs"
+                        >
+                          <option value="user">{t.settings.roleMember}</option>
+                          <option value="admin">{t.settings.roleAdmin}</option>
+                        </Select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfKv}</div>
-            <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">Cloudflare KV</div>
-            <div className="mt-0.5 font-mono text-[11px] text-[#667085]">binding: SELECTORS_KV</div>
+        </Surface>
+      )}
+
+      {/* Admin-only Cloudflare Infrastructure (server-gated via GET /api/admin/stack) */}
+      {isAdmin && adminStack && (
+        <Surface className="p-5">
+          <div className="mb-3">
+            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              {t.settings.cfTitle}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {adminStack.files.map((file, idx) => (
+                <span key={file}>
+                  {idx > 0 && ' · '}
+                  <code>{file}</code>
+                </span>
+              ))}
+            </p>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfRuntime}</div>
-            <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">Workers + Cron</div>
-            <div className="mt-0.5 font-mono text-[11px] text-[#667085]">Bun build · hourly/daily</div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfDatabase}</div>
+              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.database.provider}</div>
+              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+                binding: {adminStack.database.binding} · {adminStack.database.name}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfMedia}</div>
+              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.media.provider}</div>
+              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+                binding: {adminStack.media.binding}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfKv}</div>
+              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.kv.provider}</div>
+              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+                binding: {adminStack.kv.binding}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfRuntime}</div>
+              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.runtime.provider}</div>
+              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">{adminStack.runtime.detail}</div>
+            </div>
           </div>
-        </div>
-      </Surface>
+        </Surface>
+      )}
     </div>
   );
 }

@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS "user" (
   "email" TEXT NOT NULL UNIQUE,
   "emailVerified" INTEGER NOT NULL,
   "image" TEXT,
+  "role" TEXT NOT NULL DEFAULT 'user' CHECK ("role" IN ('user', 'admin')),
   "createdAt" DATE NOT NULL,
   "updatedAt" DATE NOT NULL
 );

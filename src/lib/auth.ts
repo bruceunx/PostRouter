@@ -10,12 +10,32 @@ import {
 } from 'react';
 import { createAuthClient } from 'better-auth/react';
 
+export type UserRole = 'user' | 'admin';
+
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   image?: string | null;
+  role: UserRole;
   emailVerified?: boolean;
+}
+
+export interface AdminStackInfo {
+  files: string[];
+  database: { provider: string; binding: string; name: string };
+  media: { provider: string; binding: string };
+  kv: { provider: string; binding: string };
+  runtime: { provider: string; detail: string };
+}
+
+export interface AdminUserRecord {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: UserRole;
+  createdAt: string;
 }
 
 interface AuthResult {
@@ -28,6 +48,17 @@ interface AuthConfigResponse {
   demoLoginEnabled: boolean;
   demoEmail: string | null;
   demoName: string | null;
+}
+
+function normalizeUser(raw: Partial<AuthUser> & { id: string; name: string; email: string }): AuthUser {
+  return {
+    id: raw.id,
+    name: raw.name,
+    email: raw.email,
+    image: raw.image ?? null,
+    role: raw.role === 'admin' ? 'admin' : 'user',
+    emailVerified: Boolean(raw.emailVerified),
+  };
 }
 
 // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
@@ -45,6 +76,10 @@ export function setSessionToken(token: string | null): void {
 
 export function isAuthenticated(): boolean {
   return Boolean(cachedUser);
+}
+
+export function isAdminUser(): boolean {
+  return cachedUser?.role === 'admin';
 }
 
 export function getCurrentAuthUser(): AuthUser | null {
@@ -78,9 +113,10 @@ export const authClient = createAuthClient({
   },
 });
 
+// Uses /api/me so the client always receives the authoritative server-side role and avatar.
 export async function fetchSessionUser(): Promise<AuthUser | null> {
   try {
-    const res = await fetch('/api/auth/get-session', {
+    const res = await fetch('/api/me', {
       method: 'GET',
       credentials: 'include',
       headers: buildAuthHeaders(),
@@ -90,7 +126,7 @@ export async function fetchSessionUser(): Promise<AuthUser | null> {
       return null;
     }
     const payload = (await res.json()) as { user?: AuthUser } | null;
-    cachedUser = payload?.user ?? null;
+    cachedUser = payload?.user ? normalizeUser(payload.user) : null;
     return cachedUser;
   } catch {
     cachedUser = null;
@@ -142,7 +178,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
       return { ok: false, error: data.message || data.error || 'Invalid email or password.' };
     }
     setSessionToken(token || data.token || null);
-    cachedUser = data.user ?? (await fetchSessionUser());
+    cachedUser = (await fetchSessionUser()) ?? (data.user ? normalizeUser(data.user) : null);
     return { ok: true };
   } catch {
     return { ok: false, error: 'Unable to reach authentication server.' };
@@ -172,7 +208,7 @@ export async function signUpWithEmail(
       return { ok: false, error: data.message || data.error || 'Could not create account.' };
     }
     setSessionToken(token || data.token || null);
-    cachedUser = data.user ?? (await fetchSessionUser());
+    cachedUser = (await fetchSessionUser()) ?? (data.user ? normalizeUser(data.user) : null);
     return { ok: true };
   } catch {
     return { ok: false, error: 'Unable to reach authentication server.' };
@@ -196,10 +232,85 @@ export async function signInWithDemo(): Promise<AuthResult> {
       return { ok: false, error: data.error || 'Demo sign-in is unavailable.' };
     }
     setSessionToken(token || data.token || null);
-    cachedUser = data.user ?? (await fetchSessionUser());
+    cachedUser = (await fetchSessionUser()) ?? (data.user ? normalizeUser(data.user) : null);
     return { ok: true };
   } catch {
     return { ok: false, error: 'Unable to reach authentication server.' };
+  }
+}
+
+export async function updateUserProfile(patch: {
+  name?: string;
+  image?: string | null;
+}): Promise<AuthResult> {
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(patch),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      user?: AuthUser;
+      error?: string;
+    };
+    if (!res.ok || !data.user) {
+      return { ok: false, error: data.error || 'Could not update profile.' };
+    }
+    cachedUser = normalizeUser(data.user);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminStack(): Promise<AdminStackInfo | null> {
+  try {
+    const res = await fetch('/api/admin/stack', {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AdminStackInfo;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminUsers(): Promise<AdminUserRecord[] | null> {
+  try {
+    const res = await fetch('/api/admin/users', {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { users?: AdminUserRecord[] };
+    return data.users ?? [];
+  } catch {
+    return null;
+  }
+}
+
+export async function updateAdminUserRole(
+  userId: string,
+  role: UserRole
+): Promise<AuthResult> {
+  try {
+    const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ role }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      return { ok: false, error: data.error || 'Could not update user role.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
   }
 }
 
@@ -219,12 +330,14 @@ export async function signOutSession(): Promise<void> {
 
 interface AuthContextValue {
   user: AuthUser | null;
+  isAdmin: boolean;
   loading: boolean;
   demoEnabled: boolean;
   demoEmail: string | null;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
   signInDemo: () => Promise<AuthResult>;
+  updateProfile: (patch: { name?: string; image?: string | null }) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -284,24 +397,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result;
   }, []);
 
+  const updateProfile = useCallback(async (patch: { name?: string; image?: string | null }) => {
+    const result = await updateUserProfile(patch);
+    if (result.ok) {
+      setUser(cachedUser);
+    }
+    return result;
+  }, []);
+
   const signOut = useCallback(async () => {
     await signOutSession();
     setUser(null);
   }, []);
 
+  const isAdmin = user?.role === 'admin';
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      isAdmin,
       loading,
       demoEnabled,
       demoEmail,
       signIn,
       signUp,
       signInDemo,
+      updateProfile,
       signOut,
       refreshSession,
     }),
-    [user, loading, demoEnabled, demoEmail, signIn, signUp, signInDemo, signOut, refreshSession]
+    [user, isAdmin, loading, demoEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession]
   );
 
   return createElement(AuthContext.Provider, { value }, children);

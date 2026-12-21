@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Image as ImageIcon, X } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 
@@ -101,13 +101,23 @@ export function SafeImage({
   alt,
   className,
   fallbackLabel,
+  fallbackSrc,
 }: {
   src?: string | null;
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  fallbackSrc?: string;
 }) {
-  if (!src) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedSrc(null);
+  }, [src]);
+
+  const effectiveSrc = !src || failedSrc === src ? fallbackSrc || null : src;
+
+  if (!effectiveSrc) {
     return (
       <div
         className={cn(
@@ -122,9 +132,14 @@ export function SafeImage({
   }
   return (
     <img
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       referrerPolicy="no-referrer"
+      onError={() => {
+        if (effectiveSrc !== fallbackSrc) {
+          setFailedSrc(effectiveSrc);
+        }
+      }}
       className={cn('object-cover', className)}
     />
   );

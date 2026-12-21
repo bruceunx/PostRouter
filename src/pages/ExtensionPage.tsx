@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Copy, KeyRound, Plus, ShieldCheck } from 'lucide-react';
+import { Copy, KeyRound, Plus, Shield, ShieldCheck } from 'lucide-react';
 import {
   DeclarativeSelectorConfigSchema,
   PLATFORM_SPECS,
   type SelectorConfigRecord,
 } from '@/src/lib/schemas';
+import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
@@ -12,6 +13,7 @@ import { Button, Input, Modal, PageHeader, Surface, Textarea } from '@/src/compo
 
 export function ExtensionPage() {
   const { lang, t } = useI18n();
+  const { isAdmin } = useAuth();
   const { data, createApiKey, revokeApiKey, upsertSelectorConfig, notify } = useWorkspace();
   const [newKeyName, setNewKeyName] = useState('Chrome Extension — Desktop');
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
@@ -19,6 +21,23 @@ export function ExtensionPage() {
   const [jsonDraft, setJsonDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title={t.extension.title} description={t.settings.adminOnlyDesc} />
+        <Surface className="flex flex-col items-center justify-center p-12 text-center">
+          <Shield className="mb-3 h-7 w-7 text-[#667085] dark:text-[#94A3B8]" />
+          <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            {t.settings.adminOnlyTitle}
+          </h2>
+          <p className="mt-1 max-w-sm text-sm text-[#667085] dark:text-[#94A3B8]">
+            {t.settings.adminOnlyDesc}
+          </p>
+        </Surface>
+      </div>
+    );
+  }
 
   const handleIssueKey = async (e: React.FormEvent) => {
     e.preventDefault();

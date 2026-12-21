@@ -43,12 +43,69 @@ export interface Env {
   BETTER_AUTH_SECRET?: string;
   APP_URL?: string;
   DEMO_LOGIN_ENABLED?: string;
+  ADMIN_EMAILS?: string;
 }
 
 const DEMO_EMAIL = 'demo@postrouter.app';
 const DEMO_NAME = 'Lin Chen (Demo)';
 const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_PREFIX = 'pbkdf2-sha256';
+const MAX_AVATAR_BYTES = 150 * 1024;
+const MAX_AVATAR_URL_LENGTH = 512;
+
+type UserRole = 'user' | 'admin';
+
+function parseAdminEmails(raw?: string): Set<string> {
+  return new Set(
+    (raw || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function normalizeRole(raw: unknown): UserRole {
+  return raw === 'admin' ? 'admin' : 'user';
+}
+
+function validateAvatarImage(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw === '') {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Avatar must be a valid image URL or uploaded image.' };
+  }
+  const value = raw.trim();
+  if (!value) {
+    return { ok: true, value: null };
+  }
+  if (value.startsWith('data:')) {
+    const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(value);
+    if (!match) {
+      return { ok: false, error: 'Only PNG, JPEG, WebP, or GIF image uploads are allowed.' };
+    }
+    const approxBytes = Math.floor((match[2].length * 3) / 4);
+    if (approxBytes > MAX_AVATAR_BYTES) {
+      return { ok: false, error: 'Avatar image must be 150 KB or smaller.' };
+    }
+    return { ok: true, value };
+  }
+  if (value.length > MAX_AVATAR_URL_LENGTH) {
+    return { ok: false, error: 'Avatar URL is too long.' };
+  }
+  if (value.startsWith('/') && !value.startsWith('//')) {
+    return { ok: true, value };
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { ok: true, value: parsed.toString() };
+    }
+  } catch {
+    // fall through
+  }
+  return { ok: false, error: 'Avatar URL must start with https://, http://, or /.' };
+}
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -178,6 +235,16 @@ function createWorkerAuth(env: Env, url: URL) {
   return betterAuth({
     database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
     secret: env.BETTER_AUTH_SECRET,
+    user: {
+      additionalFields: {
+        role: {
+          type: 'string',
+          required: false,
+          defaultValue: 'user',
+          input: false,
+        },
+      },
+    },
     baseURL: configuredOrigin || url.origin,
     trustedOrigins,
     emailAndPassword: {
@@ -202,10 +269,89 @@ function createWorkerAuth(env: Env, url: URL) {
   });
 }
 
+async function resolveAndSyncWorkerRole(
+  env: Env,
+  userId: string,
+  email: string,
+  currentRole?: unknown
+): Promise<UserRole> {
+  const adminEmails = parseAdminEmails(env.ADMIN_EMAILS);
+  const emailLower = email.toLowerCase();
+  if (env.DB && adminEmails.has(emailLower) && currentRole !== 'admin') {
+    await env.DB.prepare('UPDATE "user" SET "role" = ?1, "updatedAt" = ?2 WHERE "id" = ?3')
+      .bind('admin', new Date().toISOString(), userId)
+      .run();
+    return 'admin';
+  }
+  if (!env.DB) return normalizeRole(currentRole);
+  const row = await env.DB.prepare('SELECT "role" FROM "user" WHERE "id" = ?1')
+    .bind(userId)
+    .first<{ role?: string }>();
+  return normalizeRole(row?.role ?? currentRole);
+}
+
+interface WorkerAuthedContext {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    image: string | null;
+    role: UserRole;
+    emailVerified: boolean;
+  };
+  sessionId: string;
+  expiresAt: Date;
+}
+
+async function getWorkerAuthedContext(
+  request: Request,
+  env: Env,
+  url: URL
+): Promise<WorkerAuthedContext | null> {
+  if (!env.DB || !env.BETTER_AUTH_SECRET) return null;
+  try {
+    const auth = createWorkerAuth(env, url);
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session) return null;
+    const role = await resolveAndSyncWorkerRole(
+      env,
+      session.user.id,
+      session.user.email,
+      (session.user as { role?: unknown }).role
+    );
+    const row = await env.DB.prepare(
+      'SELECT "id", "name", "email", "image", "emailVerified" FROM "user" WHERE "id" = ?1'
+    )
+      .bind(session.user.id)
+      .first<{
+        id: string;
+        name: string;
+        email: string;
+        image: string | null;
+        emailVerified: number;
+      }>();
+    if (!row) return null;
+    return {
+      user: {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        image: row.image ?? null,
+        role,
+        emailVerified: Boolean(row.emailVerified),
+      },
+      sessionId: session.session.id,
+      expiresAt: session.session.expiresAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function buildAuthSessionResponse(result: {
   headers: Headers;
-  response: { user: unknown; token?: string | null };
-}): Response {
+  response: { user: Record<string, unknown>; token?: string | null };
+}, roleOverride?: UserRole): Response {
   const outHeaders = new Headers({
     'content-type': 'application/json; charset=utf-8',
   });
@@ -222,8 +368,11 @@ function buildAuthSessionResponse(result: {
   if (token) {
     outHeaders.set('set-auth-token', token);
   }
+  const userPayload = roleOverride
+    ? { ...result.response.user, role: roleOverride }
+    : result.response.user;
   return new Response(
-    JSON.stringify({ user: result.response.user, token }),
+    JSON.stringify({ user: userPayload, token }),
     { status: 200, headers: outHeaders }
   );
 }
@@ -309,7 +458,16 @@ export default {
                 },
                 returnHeaders: true,
               });
-              return buildAuthSessionResponse(created);
+              const role = await resolveAndSyncWorkerRole(
+                env,
+                created.response.user.id,
+                created.response.user.email,
+                (created.response.user as { role?: unknown }).role
+              );
+              return buildAuthSessionResponse(
+                created as { headers: Headers; response: { user: Record<string, unknown>; token?: string | null } },
+                role
+              );
             } catch (signupErr) {
               // If a concurrent request just created the demo user, fall through to sign-in.
               const retryRow = await env.DB.prepare('SELECT id FROM "user" WHERE email = ?1')
@@ -356,7 +514,16 @@ export default {
             });
           }
 
-          return buildAuthSessionResponse(result);
+          const role = await resolveAndSyncWorkerRole(
+            env,
+            result.response.user.id,
+            result.response.user.email,
+            (result.response.user as { role?: unknown }).role
+          );
+          return buildAuthSessionResponse(
+            result as { headers: Headers; response: { user: Record<string, unknown>; token?: string | null } },
+            role
+          );
         } catch (err) {
           const safeMessage = err instanceof Error ? err.message : String(err);
           console.error('Demo sign-in failed:', safeMessage);
@@ -368,23 +535,151 @@ export default {
       return auth.handler(request);
     }
 
-    // Authenticated session check endpoint
+    // Authenticated session & authoritative role endpoint
     if (url.pathname === '/api/me' && request.method === 'GET') {
       if (!env.DB || !env.BETTER_AUTH_SECRET) {
         return jsonResponse({ error: 'Auth is not configured.' }, 503);
       }
-      const auth = createWorkerAuth(env, url);
-      const session = await auth.api.getSession({ headers: request.headers });
-      if (!session) {
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
         return jsonResponse({ error: 'Unauthorized' }, 401);
       }
       return jsonResponse({
-        user: session.user,
+        user: ctx.user,
         session: {
-          id: session.session.id,
-          expiresAt: session.session.expiresAt,
+          id: ctx.sessionId,
+          expiresAt: ctx.expiresAt,
         },
       });
+    }
+
+    // Update signed-in user's display name and avatar (role cannot be changed here)
+    if (url.pathname === '/api/profile' && request.method === 'PATCH') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'Auth is not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let body: { name?: unknown; image?: unknown } = {};
+      try {
+        body = (await request.json()) as { name?: unknown; image?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const nextName = typeof body.name === 'string' ? body.name.trim() : ctx.user.name;
+      if (nextName.length < 1 || nextName.length > 80) {
+        return jsonResponse({ error: 'Display name must be between 1 and 80 characters.' }, 400);
+      }
+      let nextImage = ctx.user.image;
+      if ('image' in body) {
+        const validated = validateAvatarImage(body.image);
+        if (!validated.ok) {
+          return jsonResponse({ error: validated.error }, 400);
+        }
+        nextImage = validated.value;
+      }
+      await env.DB.prepare('UPDATE "user" SET "name" = ?1, "image" = ?2, "updatedAt" = ?3 WHERE "id" = ?4')
+        .bind(nextName, nextImage, new Date().toISOString(), ctx.user.id)
+        .run();
+      return jsonResponse({
+        user: {
+          ...ctx.user,
+          name: nextName,
+          image: nextImage,
+        },
+      });
+    }
+
+    // Admin-only deployment stack metadata (never exposed to non-admin users)
+    if (url.pathname === '/api/admin/stack' && request.method === 'GET') {
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403);
+      }
+      return jsonResponse({
+        files: ['wrangler.jsonc', 'db/schema.sql', 'worker/index.ts'],
+        database: { provider: 'Cloudflare D1', binding: 'DB', name: 'postrouter-db' },
+        media: { provider: 'Cloudflare R2', binding: 'MEDIA_BUCKET' },
+        kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
+        runtime: { provider: 'Workers + Cron', detail: 'Bun build · hourly/daily' },
+      });
+    }
+
+    // Admin-only user list for role management
+    if (url.pathname === '/api/admin/users' && request.method === 'GET') {
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403);
+      }
+      const rows = await env.DB!.prepare(
+        'SELECT "id", "name", "email", "image", "role", "createdAt" FROM "user" ORDER BY "createdAt" ASC LIMIT 100'
+      ).all<{
+        id: string;
+        name: string;
+        email: string;
+        image: string | null;
+        role: string;
+        createdAt: string;
+      }>();
+      return jsonResponse({
+        users: rows.results.map((row) => ({
+          id: row.id,
+          name: row.name,
+          email: row.email,
+          image: row.image ?? null,
+          role: normalizeRole(row.role),
+          createdAt: row.createdAt,
+        })),
+      });
+    }
+
+    // Admin-only user role update (blocks self-demotion)
+    const roleMatch = /^\/api\/admin\/users\/([^/]+)\/role$/.exec(url.pathname);
+    if (roleMatch && request.method === 'PATCH') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403);
+      }
+      const targetUserId = decodeURIComponent(roleMatch[1]);
+      let body: { role?: unknown } = {};
+      try {
+        body = (await request.json()) as { role?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      if (body.role !== 'user' && body.role !== 'admin') {
+        return jsonResponse({ error: 'Role must be "user" or "admin".' }, 400);
+      }
+      if (targetUserId === ctx.user.id && body.role !== 'admin') {
+        return jsonResponse({ error: 'You cannot remove your own admin access.' }, 400);
+      }
+      const existing = await env.DB!.prepare('SELECT "id" FROM "user" WHERE "id" = ?1')
+        .bind(targetUserId)
+        .first<{ id: string }>();
+      if (!existing) {
+        return jsonResponse({ error: 'User not found.' }, 404);
+      }
+      await env.DB!.prepare('UPDATE "user" SET "role" = ?1, "updatedAt" = ?2 WHERE "id" = ?3')
+        .bind(body.role, new Date().toISOString(), targetUserId)
+        .run();
+      return jsonResponse({ ok: true, id: targetUserId, role: body.role });
     }
 
     // Health check endpoint

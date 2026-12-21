@@ -32,6 +32,7 @@ interface NavItem {
   labelKey: 'overview' | 'posts' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
   group: 'workspace' | 'distribution' | 'system';
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -42,14 +43,14 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/feed', labelKey: 'feed', icon: Rss, group: 'distribution' },
   { to: '/media', labelKey: 'media', icon: FolderOpen, group: 'distribution' },
   { to: '/platforms', labelKey: 'platforms', icon: Globe2, group: 'distribution' },
-  { to: '/extension', labelKey: 'extension', icon: Puzzle, group: 'system' },
+  { to: '/extension', labelKey: 'extension', icon: Puzzle, group: 'system', adminOnly: true },
   { to: '/settings', labelKey: 'settings', icon: Settings, group: 'system' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
-  const { user, signOut } = useAuth();
+  const { user, isAdmin, signOut } = useAuth();
   const { data, theme, toggleTheme, toasts, dismissToast, setWorkspaceMode } = useWorkspace();
   const { lang, toggleLang, t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -153,7 +154,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {t.nav[group]}
               </div>
               <ul className="space-y-0.5">
-                {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
+                {NAV_ITEMS.filter((item) => item.group === group && (!item.adminOnly || isAdmin)).map((item) => {
                   const Icon = item.icon;
                   const isActive =
                     item.to === '/dashboard'
@@ -184,23 +185,30 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Bottom Profile, Language, Theme & Sign Out Controls */}
         <div className="border-t border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-          <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
+          <Link
+            to="/settings"
+            onClick={() => setSidebarOpen(false)}
+            className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-[#F2F4F7] dark:hover:bg-[#1E293B]"
+          >
             <div className="flex min-w-0 items-center gap-2.5">
               <SafeImage
                 src={user?.image || AVATAR_ASSET}
+                fallbackSrc={AVATAR_ASSET}
                 alt={user?.name || data.ownerName}
                 className="h-8 w-8 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
               />
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
-                  {user?.name || data.ownerName}
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    {user?.name || data.ownerName}
+                  </span>
                 </div>
                 <div className="truncate text-xs text-[#667085] dark:text-[#64748B]">
-                  {user?.email || data.ownerRole}
+                  {isAdmin ? t.settings.roleAdmin : t.settings.roleMember} · {user?.email || data.ownerRole}
                 </div>
               </div>
             </div>
-          </div>
+          </Link>
           <div className="mt-1 flex items-center justify-between gap-1 border-t border-[#E4E7EC]/70 px-1 pt-2 dark:border-[#1E293B]">
             <div className="flex items-center gap-0.5">
               <button

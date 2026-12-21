@@ -111,7 +111,7 @@ export function PlatformsPage() {
               <li>Manifest V3 扩展不执行远程 JS 代码，仅热更新声明式 JSON 选择器。</li>
               <li>页面同步严格限定为用户主动触发、单页且只读。</li>
               <li>对小红书、抖音、B站与微信公众号启用 2026 AI 标识合规清单。</li>
-              <li>计费权益仅由 Cloudflare D1 服务端写入。</li>
+              <li>计费权益仅由服务端写入，前端不可篡改。</li>
             </ul>
           </div>
         ) : (
@@ -126,7 +126,7 @@ export function PlatformsPage() {
               <li>No remote executable JavaScript inside Manifest V3 extension — declarative JSON selectors only.</li>
               <li>Page sync is strictly user-triggered, single-page, and read-only.</li>
               <li>China 2026 AI labeling checklists enforced on Xiaohongshu, Douyin, Bilibili, and WeChat MP.</li>
-              <li>Billing entitlements kept server-write-only in Cloudflare D1.</li>
+              <li>Billing entitlements are kept strictly server-write-only.</li>
             </ul>
           </div>
         )}

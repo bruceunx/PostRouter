@@ -1,7 +1,7 @@
 import type { WorkspaceState } from './schemas';
 import { pseudoSha256Hex } from './utils';
 
-export const AVATAR_ASSET = '/src/assets/images/avatar_marketing_lead_1797756177199.jpg';
+export const AVATAR_ASSET = '/default-avatar.svg';
 export const DESK_MEDIA_ASSET = '/src/assets/images/media_product_desk_1797756175788.jpg';
 export const SHANGHAI_MEDIA_ASSET = '/src/assets/images/media_shanghai_skyline_1797756178860.jpg';
 export const VERTICAL_MEDIA_ASSET = '/src/assets/images/media_vertical_campaign_1797756179554.jpg';

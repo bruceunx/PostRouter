@@ -7,7 +7,7 @@ import {
   type SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { ArrowUpDown, ExternalLink, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpDown, Calendar, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import {
   type ExternalPostSource,
   type Platform,
@@ -17,9 +17,16 @@ import {
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { SHANGHAI_MEDIA_ASSET, VERTICAL_MEDIA_ASSET } from '@/src/lib/seedData';
+import {
+  getDefaultCustomRange,
+  getYearMonthInTz,
+  isInTimeframe,
+  type TimeframeValue,
+} from '@/src/lib/timeframe';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { formatDateShort, formatNumber } from '@/src/lib/utils';
+import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 
 const col = createColumnHelper<SyncedExternalPost>();
 
@@ -28,19 +35,66 @@ export function FeedPage() {
   const { data, importSyncedPosts } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
+  const [timeframe, setTimeframe] = useState<TimeframeValue>('all');
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'publishedAt', desc: true }]);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+
+  const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
+    const now = new Date();
+    return {
+      nowMs: now.getTime(),
+      currentYearMonth: getYearMonthInTz(now, data.timezone),
+      defaultCustomRange: getDefaultCustomRange(data.timezone, 30),
+    };
+  }, [data.timezone]);
+
+  const [customRange, setCustomRange] = useState<DateRangeValue>(defaultCustomRange);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.syncedPosts.filter((p) => {
       if (platformFilter !== 'all' && p.platform !== platformFilter) return false;
       if (sourceFilter !== 'all' && p.source !== sourceFilter) return false;
+      if (
+        !isInTimeframe(
+          p.publishedAt || p.syncedAt,
+          timeframe,
+          nowMs,
+          currentYearMonth,
+          data.timezone,
+          false,
+          customRange
+        )
+      ) {
+        return false;
+      }
       if (q && !`${p.title} ${p.excerpt} ${p.externalKey}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [data.syncedPosts, platformFilter, search, sourceFilter]);
+  }, [
+    currentYearMonth,
+    customRange,
+    data.syncedPosts,
+    data.timezone,
+    nowMs,
+    platformFilter,
+    search,
+    sourceFilter,
+    timeframe,
+  ]);
+
+  const timeframeOptions: Array<{ value: TimeframeValue; label: string }> = [
+    { value: '7d', label: t.overview.filter7d },
+    { value: '30d', label: t.overview.filter30d },
+    { value: 'month', label: t.overview.filterMonth },
+    { value: 'all', label: t.overview.filterAll },
+  ];
+
+  const activeTimeframeLabel =
+    timeframe === 'custom'
+      ? `${customRange.start} – ${customRange.end}`
+      : timeframeOptions.find((o) => o.value === timeframe)?.label ?? t.overview.filterAll;
 
   const columns = useMemo(
     () => [
@@ -191,6 +245,52 @@ export function FeedPage() {
         }
       />
 
+      {/* Timeframe Filter Bar */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          {timeframeOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setTimeframe(opt.value)}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                timeframe === opt.value
+                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+          <DateRangePicker
+            active={timeframe === 'custom'}
+            value={customRange}
+            onApply={(next) => {
+              setCustomRange(next);
+              setTimeframe('custom');
+            }}
+          />
+        </div>
+        <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <Calendar className="h-3.5 w-3.5" />
+          <span>
+            {t.overview.showingLabel}:{' '}
+            <strong
+              className={cn(
+                'font-medium text-[#344054] dark:text-[#E2E8F0]',
+                timeframe === 'custom' && 'font-mono tabular-nums'
+              )}
+            >
+              {activeTimeframeLabel}
+            </strong>
+            {timeframe === 'month' ? ` (${currentYearMonth})` : ''}
+            {' · '}
+            <span className="font-mono tabular-nums">{filtered.length}</span>
+          </span>
+        </div>
+      </div>
+
       {/* Filters */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
@@ -264,15 +364,26 @@ export function FeedPage() {
               ))}
             </thead>
             <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-              {table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
-                  {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="px-4 py-3 align-middle">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
+              {table.getRowModel().rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={columns.length}
+                    className="px-4 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]"
+                  >
+                    {t.overview.emptySynced}
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                table.getRowModel().rows.map((row) => (
+                  <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                    {row.getVisibleCells().map((cell) => (
+                      <td key={cell.id} className="px-4 py-3 align-middle">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Code2,
+  Download,
   ExternalLink,
   Link2,
   Plus,
@@ -28,6 +29,7 @@ import {
   type PostStatus,
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
+import { getSessionToken } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -422,11 +424,71 @@ export function PostEditorPage({
     });
   };
 
+  const attachedMediaAssets = activeVariant
+    ? activeVariant.mediaAssetIds
+        .map((id) => activeMediaLibrary.find((m) => m.id === id))
+        .filter((m): m is (typeof activeMediaLibrary)[number] => Boolean(m))
+    : [];
+
+  const copyPackMediaItems = attachedMediaAssets.map((m) => {
+    const rawUrl = m.externalUrl || (m.previewUrl ? m.previewUrl : m.id.startsWith('med_') ? `/api/media/${m.id}/file` : null);
+    const absoluteUrl =
+      rawUrl && rawUrl.startsWith('/') && typeof window !== 'undefined'
+        ? `${window.location.origin}${rawUrl}`
+        : rawUrl;
+    return {
+      name: m.originalFilename,
+      url: absoluteUrl,
+      externalProvider: m.externalProvider,
+      mediaType: m.mediaType,
+    };
+  });
+
+  const handleDownloadAttachedMedia = async (asset: (typeof activeMediaLibrary)[number]) => {
+    if (asset.externalUrl) {
+      window.open(asset.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const downloadUrl = asset.previewUrl || `/api/media/${asset.id}/file`;
+    try {
+      const headers = new Headers();
+      const isApiUrl = downloadUrl.startsWith('/api/');
+      if (isApiUrl) {
+        const token = getSessionToken();
+        if (token) headers.set('Authorization', `Bearer ${token}`);
+      }
+      const res = await fetch(downloadUrl, {
+        credentials: isApiUrl ? 'include' : 'same-origin',
+        headers,
+      });
+      if (!res.ok) {
+        notify(lang === 'zh' ? '无法下载该素材文件' : 'Could not download media file', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = asset.originalFilename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+      notify(
+        lang === 'zh' ? `已下载 ${asset.originalFilename}` : `Downloaded ${asset.originalFilename}`,
+        'success'
+      );
+    } catch {
+      notify(lang === 'zh' ? '下载失败，请稍后重试' : 'Download failed. Please try again.', 'error');
+    }
+  };
+
   const handleCopyPack = async () => {
     if (!activeVariant || !spec) return;
-    const pack = showHtmlPreview && activeVariant.platform === 'wechat_mp'
+    const isHtml = showHtmlPreview && activeVariant.platform === 'wechat_mp';
+    const pack = isHtml
       ? formatWeChatHtml(activeVariant)
-      : formatCopyPack(activeVariant);
+      : formatCopyPack(activeVariant, copyPackMediaItems);
     await copyToClipboard(pack);
     recordPublishEvent({
       postId: existingPost.id,
@@ -434,9 +496,18 @@ export function PostEditorPage({
       platform: activeVariant.platform,
       actorType: 'user',
       eventType: 'copy_pack_used',
-      note: `Copied ${showHtmlPreview && activeVariant.platform === 'wechat_mp' ? 'rich HTML' : 'plain text'} pack to clipboard.`,
+      note: `Copied ${isHtml ? 'rich HTML' : 'plain text'} pack (${copyPackMediaItems.length} media) to clipboard.`,
     });
-    notify(`Copied ${spec.name} pack to clipboard`, 'success');
+    notify(
+      copyPackMediaItems.length > 0 && !isHtml
+        ? lang === 'zh'
+          ? `已复制 ${spec.nativeName} 文案与 ${copyPackMediaItems.length} 个素材链接`
+          : `Copied ${spec.name} pack (${copyPackMediaItems.length} media link${copyPackMediaItems.length === 1 ? '' : 's'})`
+        : lang === 'zh'
+          ? `已复制 ${spec.nativeName} 文案包`
+          : `Copied ${spec.name} pack to clipboard`,
+      'success'
+    );
   };
 
   const handleMarkPublished = () => {
@@ -1085,6 +1156,32 @@ export function PostEditorPage({
                       <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
                         {spec.copyPackNote}
                       </p>
+                      {attachedMediaAssets.length > 0 && (
+                        <div className="mt-2.5 space-y-1.5">
+                          <div className="text-[11px] font-medium text-[#475467] dark:text-[#CBD5E1]">
+                            {lang === 'zh'
+                              ? `已包含 ${attachedMediaAssets.length} 个素材：`
+                              : `${attachedMediaAssets.length} attached media:`}
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            {attachedMediaAssets.map((asset) => (
+                              <button
+                                key={asset.id}
+                                type="button"
+                                onClick={() => void handleDownloadAttachedMedia(asset)}
+                                className="flex w-full items-center justify-between gap-2 rounded border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-left text-[11px] text-[#344054] hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA]"
+                              >
+                                <span className="truncate">{asset.originalFilename}</span>
+                                {asset.externalUrl ? (
+                                  <ExternalLink className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <Download className="h-3 w-3 shrink-0" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div className="mt-3 flex gap-1.5">
                       <Button variant="secondary" size="sm" className="flex-1" onClick={handleCopyPack}>
@@ -1097,7 +1194,7 @@ export function PostEditorPage({
                         onClick={() => {
                           downloadTextFile(
                             `${activeVariant.platform}-copy-pack.txt`,
-                            formatCopyPack(activeVariant)
+                            formatCopyPack(activeVariant, copyPackMediaItems)
                           );
                           notify(lang === 'zh' ? '已下载文案包 .txt' : 'Downloaded copy pack .txt', 'success');
                         }}

@@ -522,7 +522,17 @@ export function buildDirectIntentUrl(variant: PostVariant): string | null {
   }
 }
 
-export function formatCopyPack(variant: PostVariant): string {
+export interface CopyPackMediaItem {
+  name: string;
+  url?: string | null;
+  externalProvider?: 'youtube' | 'bilibili' | null;
+  mediaType?: MediaType;
+}
+
+export function formatCopyPack(
+  variant: PostVariant,
+  attachedMedia: CopyPackMediaItem[] = []
+): string {
   const parts: string[] = [];
   if (variant.title.trim()) {
     parts.push(variant.title.trim());
@@ -539,6 +549,19 @@ export function formatCopyPack(variant: PostVariant): string {
   if (tags.length > 0) {
     parts.push('');
     parts.push(tags.join(' '));
+  }
+  if (attachedMedia.length > 0) {
+    parts.push('');
+    parts.push('Media:');
+    for (const item of attachedMedia) {
+      const tag =
+        item.externalProvider === 'youtube'
+          ? 'YouTube'
+          : item.externalProvider === 'bilibili'
+            ? 'Bilibili'
+            : (item.mediaType || 'file').toUpperCase();
+      parts.push(item.url ? `- [${tag}] ${item.name}: ${item.url}` : `- [${tag}] ${item.name}`);
+    }
   }
   return parts.join('\n');
 }

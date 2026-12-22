@@ -20,88 +20,25 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import {
+  getDefaultCustomRange,
+  getYearMonthInTz,
+  isInTimeframe,
+  type TimeframeValue,
+} from '@/src/lib/timeframe';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
-
-type OverviewTimeframe = '7d' | '30d' | 'month' | 'all' | 'custom';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function getDateKeyInTz(date: Date, timeZone: string): string {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(date);
-    const year = parts.find((p) => p.type === 'year')?.value;
-    const month = parts.find((p) => p.type === 'month')?.value;
-    const day = parts.find((p) => p.type === 'day')?.value;
-    if (year && month && day) return `${year}-${month}-${day}`;
-  } catch {
-    // fallback to UTC
-  }
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
-}
-
-function getYearMonthInTz(date: Date, timeZone: string): string {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-    }).formatToParts(date);
-    const year = parts.find((p) => p.type === 'year')?.value;
-    const month = parts.find((p) => p.type === 'month')?.value;
-    if (year && month) return `${year}-${month}`;
-  } catch {
-    // fallback to UTC
-  }
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-function isInTimeframe(
-  iso: string | null | undefined,
-  timeframe: OverviewTimeframe,
-  nowMs: number,
-  currentYearMonth: string,
-  timeZone: string,
-  allowFutureWindow: boolean,
-  customRange: DateRangeValue
-): boolean {
-  if (timeframe === 'all') return true;
-  if (!iso) return false;
-  const parsed = new Date(iso);
-  const ts = parsed.getTime();
-  if (!Number.isFinite(ts)) return false;
-  if (timeframe === 'custom') {
-    const key = getDateKeyInTz(parsed, timeZone);
-    return key >= customRange.start && key <= customRange.end;
-  }
-  if (timeframe === 'month') {
-    return getYearMonthInTz(parsed, timeZone) === currentYearMonth;
-  }
-  const spanDays = timeframe === '7d' ? 7 : 30;
-  const startMs = nowMs - spanDays * DAY_MS;
-  const endMs = allowFutureWindow ? nowMs + spanDays * DAY_MS : nowMs + DAY_MS;
-  return ts >= startMs && ts <= endMs;
-}
 
 export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
   const { lang, t } = useI18n();
-  const [timeframe, setTimeframe] = useState<OverviewTimeframe>('30d');
+  const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
-    const start = new Date(now.getTime() - 29 * DAY_MS);
     return {
       nowMs: now.getTime(),
       currentYearMonth: getYearMonthInTz(now, data.timezone),
-      defaultCustomRange: {
-        start: getDateKeyInTz(start, data.timezone),
-        end: getDateKeyInTz(now, data.timezone),
-      },
+      defaultCustomRange: getDefaultCustomRange(data.timezone, 30),
     };
   }, [data.timezone]);
 
@@ -220,7 +157,7 @@ export function OverviewPage() {
       ? `${t.overview.descPersonal} ${data.ownerName}`
       : t.overview.descMarketing;
 
-  const timeframeOptions: Array<{ value: OverviewTimeframe; label: string }> = [
+  const timeframeOptions: Array<{ value: TimeframeValue; label: string }> = [
     { value: '7d', label: t.overview.filter7d },
     { value: '30d', label: t.overview.filter30d },
     { value: 'month', label: t.overview.filterMonth },
@@ -421,7 +358,18 @@ export function OverviewPage() {
                           <button
                             type="button"
                             onClick={async () => {
-                              await copyToClipboard(formatCopyPack(variant));
+                              const mediaItems = variant.mediaAssetIds
+                                .map((id) => data.media.find((m) => m.id === id))
+                                .filter((m): m is (typeof data.media)[number] => Boolean(m))
+                                .map((m) => ({
+                                  name: m.originalFilename,
+                                  url:
+                                    m.previewUrl && m.previewUrl.startsWith('/') && typeof window !== 'undefined'
+                                      ? `${window.location.origin}${m.previewUrl}`
+                                      : m.previewUrl,
+                                  mediaType: m.mediaType,
+                                }));
+                              await copyToClipboard(formatCopyPack(variant, mediaItems));
                               recordPublishEvent({
                                 postId: post.id,
                                 variantId: variant.id,

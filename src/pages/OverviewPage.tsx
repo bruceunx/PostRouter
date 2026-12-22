@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   ArrowRight,
@@ -17,6 +17,7 @@ import {
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
+import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
@@ -32,6 +33,19 @@ export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
   const { lang, t } = useI18n();
   const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
+  const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void listMediaAssets().then((res) => {
+      if (active && res.ok) {
+        setServerMedia(res.assets);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
@@ -359,16 +373,37 @@ export function OverviewPage() {
                             type="button"
                             onClick={async () => {
                               const mediaItems = variant.mediaAssetIds
-                                .map((id) => data.media.find((m) => m.id === id))
-                                .filter((m): m is (typeof data.media)[number] => Boolean(m))
-                                .map((m) => ({
-                                  name: m.originalFilename,
-                                  url:
-                                    m.previewUrl && m.previewUrl.startsWith('/') && typeof window !== 'undefined'
-                                      ? `${window.location.origin}${m.previewUrl}`
-                                      : m.previewUrl,
-                                  mediaType: m.mediaType,
-                                }));
+                                .map((id) => {
+                                  const serverItem = serverMedia.find(
+                                    (m) => m.id === id && !m.deletedAt && !m.storageDeletedAt
+                                  );
+                                  if (serverItem) {
+                                    const rawUrl = serverItem.externalUrl || serverItem.previewUrl;
+                                    const absUrl =
+                                      rawUrl && rawUrl.startsWith('/') && typeof window !== 'undefined'
+                                        ? `${window.location.origin}${rawUrl}`
+                                        : rawUrl;
+                                    return {
+                                      name: serverItem.originalFilename,
+                                      url: absUrl,
+                                      externalProvider: serverItem.externalProvider,
+                                      mediaType: serverItem.mediaType,
+                                    };
+                                  }
+                                  const localItem = data.media.find((m) => m.id === id && !m.deletedAt);
+                                  if (!localItem) return null;
+                                  const rawUrl = localItem.previewUrl;
+                                  const absUrl =
+                                    rawUrl && rawUrl.startsWith('/') && typeof window !== 'undefined'
+                                      ? `${window.location.origin}${rawUrl}`
+                                      : rawUrl;
+                                  return {
+                                    name: localItem.originalFilename,
+                                    url: absUrl,
+                                    mediaType: localItem.mediaType,
+                                  };
+                                })
+                                .filter((item): item is NonNullable<typeof item> => Boolean(item));
                               await copyToClipboard(formatCopyPack(variant, mediaItems));
                               recordPublishEvent({
                                 postId: post.id,

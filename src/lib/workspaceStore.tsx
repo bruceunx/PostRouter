@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from './auth';
 import {
   PLATFORM_SPECS,
   type ApiKeyRecord,
@@ -17,11 +18,19 @@ import {
   type WorkspaceState,
   type WorkTask,
 } from './schemas';
-import { createSeedWorkspace } from './seedData';
+import { createEmptyWorkspace, createSeedWorkspace } from './seedData';
+import {
+  fetchWorkspaceSnapshot,
+  resetWorkspaceSnapshot,
+  saveWorkspaceSnapshot,
+} from './workspaceApi';
 import { sha256Hex, uid } from './utils';
 
-const STORAGE_KEY = 'postrouter_workspace_v1';
-const LEGACY_STORAGE_KEYS = ['postroute_workspace_v1', 'draftport_workspace_v1'];
+const LEGACY_STORAGE_KEYS = [
+  'postrouter_workspace_v1',
+  'postroute_workspace_v1',
+  'draftport_workspace_v1',
+];
 const THEME_KEY = 'postrouter_theme';
 export const WORKSPACE_QUERY_KEY = ['workspace'] as const;
 
@@ -31,40 +40,13 @@ export interface ToastItem {
   tone: 'neutral' | 'success' | 'warning' | 'error';
 }
 
-function loadWorkspaceFromStorage(): WorkspaceState {
+function clearLegacyWorkspaceStorage(): void {
   try {
-    let raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      for (const legacyKey of LEGACY_STORAGE_KEYS) {
-        const found = localStorage.getItem(legacyKey);
-        if (found) {
-          raw = found;
-          break;
-        }
-      }
-    }
-    if (raw) {
-      const parsed = JSON.parse(raw) as WorkspaceState;
-      if (parsed && Array.isArray(parsed.posts) && Array.isArray(parsed.accounts)) {
-        if (!localStorage.getItem(STORAGE_KEY)) {
-          localStorage.setItem(STORAGE_KEY, raw);
-        }
-        return parsed;
-      }
+    for (const key of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(key);
     }
   } catch {
-    // Fallback to seed data
-  }
-  const seed = createSeedWorkspace();
-  saveWorkspaceToStorage(seed);
-  return seed;
-}
-
-function saveWorkspaceToStorage(state: WorkspaceState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
+    // ignore storage errors
   }
 }
 
@@ -116,6 +98,34 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const isDemoUser = (user?.email ?? '').toLowerCase() === 'demo@postrouter.app';
+  const queryKey = useMemo(() => [...WORKSPACE_QUERY_KEY, userId ?? 'anon'] as const, [userId]);
+
+  const activeUserIdRef = useRef<string | null>(userId);
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    clearLegacyWorkspaceStorage();
+  }, []);
+
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
       return 'dark';
@@ -124,34 +134,55 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  const emptyFallback = useMemo(
+    () => createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined),
+    [user]
+  );
+
   const query = useQuery({
-    queryKey: WORKSPACE_QUERY_KEY,
-    queryFn: async () => loadWorkspaceFromStorage(),
-    staleTime: Infinity,
-    initialData: () => loadWorkspaceFromStorage(),
+    queryKey,
+    enabled: Boolean(userId),
+    staleTime: 30_000,
+    queryFn: async () => {
+      const res = await fetchWorkspaceSnapshot();
+      if (!res.ok) {
+        return emptyFallback;
+      }
+      if (res.state) {
+        return res.state;
+      }
+      if (res.isDemo) {
+        const seed = createSeedWorkspace();
+        void saveWorkspaceSnapshot(seed);
+        return seed;
+      }
+      return createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined);
+    },
   });
 
-  const persistMutation = useMutation({
-    mutationFn: async (updater: (prev: WorkspaceState) => WorkspaceState) => {
-      const current = queryClient.getQueryData<WorkspaceState>(WORKSPACE_QUERY_KEY) ?? loadWorkspaceFromStorage();
-      const next = updater(current);
-      saveWorkspaceToStorage(next);
-      return next;
+  const scheduleServerSave = useCallback(
+    (nextState: WorkspaceState, expectedUserId: string | null) => {
+      if (!expectedUserId) return;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        if (activeUserIdRef.current !== expectedUserId) return;
+        void saveWorkspaceSnapshot(nextState);
+      }, 400);
     },
-    onSuccess: (next) => {
-      queryClient.setQueryData(WORKSPACE_QUERY_KEY, next);
-    },
-  });
+    []
+  );
 
   const commit = useCallback(
     (updater: (prev: WorkspaceState) => WorkspaceState) => {
-      // Apply synchronously to cache for snappy 60fps UI, then persist
-      const current = queryClient.getQueryData<WorkspaceState>(WORKSPACE_QUERY_KEY) ?? loadWorkspaceFromStorage();
+      const current = queryClient.getQueryData<WorkspaceState>(queryKey) ?? emptyFallback;
       const next = updater(current);
-      queryClient.setQueryData(WORKSPACE_QUERY_KEY, next);
-      saveWorkspaceToStorage(next);
+      queryClient.setQueryData(queryKey, next);
+      scheduleServerSave(next, userId);
     },
-    [queryClient]
+    [emptyFallback, queryClient, queryKey, scheduleServerSave, userId]
   );
 
   const dismissToast = useCallback((id: string) => {
@@ -183,11 +214,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<WorkspaceContextValue>(() => {
-    const data = query.data;
+    const data = query.data ?? emptyFallback;
 
     return {
       data,
-      isLoading: query.isLoading,
+      isLoading: Boolean(userId) && query.isLoading,
       theme,
       toggleTheme,
       toasts,
@@ -610,12 +641,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         notify(`Connected ${account.displayName}`, 'success');
       },
       resetWorkspace: () => {
-        const seed = createSeedWorkspace();
-        persistMutation.mutate(() => seed);
-        notify('Workspace reset to starter dataset');
+        if (!userId) return;
+        const capturedUserId = userId;
+        void resetWorkspaceSnapshot().then((res) => {
+          if (activeUserIdRef.current !== capturedUserId) return;
+          if (!res.ok) {
+            notify(res.error || 'Failed to reset workspace', 'error');
+            return;
+          }
+          if (res.isDemo || isDemoUser) {
+            const seed = createSeedWorkspace();
+            queryClient.setQueryData(queryKey, seed);
+            void saveWorkspaceSnapshot(seed);
+            notify('Demo workspace reset to starter dataset', 'success');
+          } else {
+            const fresh = createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined);
+            queryClient.setQueryData(queryKey, fresh);
+            notify('Workspace cleared', 'success');
+          }
+        });
       },
     };
-  }, [commit, dismissToast, notify, persistMutation, query.data, query.isLoading, theme, toggleTheme, toasts]);
+  }, [commit, dismissToast, emptyFallback, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, theme, toggleTheme, toasts, user, userId]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

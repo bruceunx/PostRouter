@@ -292,3 +292,10 @@ CREATE TABLE IF NOT EXISTS "verification" (
   "createdAt" DATE NOT NULL,
   "updatedAt" DATE NOT NULL
 );
+
+-- Per-user workspace snapshot (strictly isolated by workspace_id = ws_<userId>)
+CREATE TABLE IF NOT EXISTS workspace_snapshots (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  state_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);

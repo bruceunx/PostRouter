@@ -13,6 +13,36 @@ function isoOffset(daysOffset: number, hour = 10, minute = 0): string {
   return d.toISOString();
 }
 
+export function createEmptyWorkspace(user?: {
+  name?: string | null;
+  role?: 'user' | 'admin' | null;
+}): WorkspaceState {
+  let detectedTz = 'UTC';
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) detectedTz = tz;
+  } catch {
+    detectedTz = 'UTC';
+  }
+  const ownerName = user?.name?.trim() || 'Workspace Owner';
+  return {
+    workspaceName: `${ownerName}'s Workspace`,
+    ownerName,
+    ownerRole: user?.role === 'admin' ? 'Admin' : 'Member',
+    timezone: detectedTz,
+    mode: 'unified',
+    accounts: [],
+    media: [],
+    posts: [],
+    syncedPosts: [],
+    tasks: [],
+    events: [],
+    handoffs: [],
+    selectorConfigs: [],
+    apiKeys: [],
+  };
+}
+
 export function createSeedWorkspace(): WorkspaceState {
   return {
     workspaceName: 'Northstar Studio',

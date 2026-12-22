@@ -269,6 +269,13 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     if (!colNames.has('external_url')) {
       await db.prepare('ALTER TABLE media_assets ADD COLUMN external_url TEXT').run();
     }
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS workspace_snapshots (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        state_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
     mediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);
@@ -1326,6 +1333,139 @@ export default {
           .run();
       }
       return jsonResponse({ ok: true, deletedCount: stale.results.length });
+    }
+
+    // Per-user workspace persistence (strictly isolated by ws_<userId>)
+    const WORKSPACE_ARRAY_KEYS = [
+      'accounts',
+      'media',
+      'posts',
+      'syncedPosts',
+      'tasks',
+      'events',
+      'handoffs',
+      'selectorConfigs',
+      'apiKeys',
+    ] as const;
+    const VALID_WORKSPACE_MODES = new Set(['unified', 'marketing', 'personal']);
+    const MAX_WORKSPACE_BYTES = 512 * 1024;
+
+    if (url.pathname === '/api/workspace' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const row = await env.DB.prepare(
+        'SELECT state_json, updated_at FROM workspace_snapshots WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{ state_json: string; updated_at: string }>();
+      let state: Record<string, unknown> | null = null;
+      if (row?.state_json) {
+        try {
+          state = JSON.parse(row.state_json) as Record<string, unknown>;
+        } catch {
+          state = null;
+        }
+      }
+      return jsonResponse({
+        state,
+        isDemo: ctx.user.email.toLowerCase() === DEMO_EMAIL,
+        updatedAt: row?.updated_at ?? null,
+      });
+    }
+
+    if (url.pathname === '/api/workspace' && request.method === 'PUT') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const rawText = await request.text();
+      if (rawText.length > MAX_WORKSPACE_BYTES) {
+        return jsonResponse({ error: 'Workspace data exceeds the 512 KB limit.' }, 413);
+      }
+      let parsedBody: { state?: unknown } = {};
+      try {
+        parsedBody = JSON.parse(rawText) as { state?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const rawState = parsedBody?.state;
+      if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+        return jsonResponse({ error: 'Workspace state must be an object.' }, 400);
+      }
+      const input = rawState as Record<string, unknown>;
+      const mode = typeof input.mode === 'string' && VALID_WORKSPACE_MODES.has(input.mode) ? input.mode : 'unified';
+      const sanitized: Record<string, unknown> = {
+        workspaceName: typeof input.workspaceName === 'string' ? input.workspaceName.trim().slice(0, 120) : '',
+        ownerName: typeof input.ownerName === 'string' ? input.ownerName.trim().slice(0, 120) : ctx.user.name,
+        ownerRole: typeof input.ownerRole === 'string' ? input.ownerRole.trim().slice(0, 80) : ctx.user.role === 'admin' ? 'Admin' : 'Member',
+        timezone: typeof input.timezone === 'string' && input.timezone.trim() ? input.timezone.trim().slice(0, 64) : 'UTC',
+        mode,
+      };
+      for (const key of WORKSPACE_ARRAY_KEYS) {
+        if (!Array.isArray(input[key])) {
+          return jsonResponse({ error: `Field "${key}" must be an array.` }, 400);
+        }
+        sanitized[key] = input[key];
+      }
+      const stateJson = JSON.stringify(sanitized);
+      if (stateJson.length > MAX_WORKSPACE_BYTES) {
+        return jsonResponse({ error: 'Workspace data exceeds the 512 KB limit.' }, 413);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO workspace_snapshots (workspace_id, state_json, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(workspace_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`
+      )
+        .bind(wsId, stateJson, now)
+        .run();
+      await env.DB.prepare(
+        `UPDATE workspaces SET name = ?1, owner_name = ?2, owner_role = ?3, timezone = ?4 WHERE id = ?5`
+      )
+        .bind(
+          (sanitized.workspaceName as string) || `${ctx.user.name}'s Workspace`,
+          sanitized.ownerName as string,
+          sanitized.ownerRole as string,
+          sanitized.timezone as string,
+          wsId
+        )
+        .run();
+      return jsonResponse({ ok: true, updatedAt: now });
+    }
+
+    if (url.pathname === '/api/workspace/reset' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const isDemo = ctx.user.email.toLowerCase() === DEMO_EMAIL;
+      if (!isDemo && ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Only the demo account or an admin can reset workspace data.' }, 403);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      await env.DB.prepare('DELETE FROM workspace_snapshots WHERE workspace_id = ?1')
+        .bind(wsId)
+        .run();
+      return jsonResponse({ ok: true, isDemo });
     }
 
     // Health check endpoint

@@ -288,6 +288,13 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
   if (!colNames.has('external_url')) {
     sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_url TEXT;');
   }
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS workspace_snapshots (
+      workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+      state_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+  `);
   const wsId = userWorkspaceId(user.id);
   sqlite
     .prepare(
@@ -1056,6 +1063,123 @@ async function startServer(): Promise<void> {
       sqlite.prepare('UPDATE media_assets SET storage_deleted_at = ? WHERE id = ?').run(now, item.id);
     }
     res.json({ ok: true, deletedCount: stale.length });
+  });
+
+  // Per-user workspace persistence (strictly isolated by ws_<userId>)
+  const WORKSPACE_ARRAY_KEYS = [
+    'accounts',
+    'media',
+    'posts',
+    'syncedPosts',
+    'tasks',
+    'events',
+    'handoffs',
+    'selectorConfigs',
+    'apiKeys',
+  ] as const;
+  const VALID_WORKSPACE_MODES = new Set(['unified', 'marketing', 'personal']);
+  const MAX_WORKSPACE_BYTES = 512 * 1024;
+
+  app.get('/api/workspace', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare('SELECT state_json, updated_at FROM workspace_snapshots WHERE workspace_id = ?')
+      .get(wsId) as { state_json: string; updated_at: string } | undefined;
+    let state: Record<string, unknown> | null = null;
+    if (row?.state_json) {
+      try {
+        state = JSON.parse(row.state_json) as Record<string, unknown>;
+      } catch {
+        state = null;
+      }
+    }
+    res.json({
+      state,
+      isDemo: ctx.user.email.toLowerCase() === DEMO_EMAIL,
+      updatedAt: row?.updated_at ?? null,
+    });
+  });
+
+  app.put('/api/workspace', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const rawState = (req.body as { state?: unknown } | undefined)?.state;
+    if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
+      res.status(400).json({ error: 'Workspace state must be an object.' });
+      return;
+    }
+    const input = rawState as Record<string, unknown>;
+    const mode = typeof input.mode === 'string' && VALID_WORKSPACE_MODES.has(input.mode) ? input.mode : 'unified';
+    const sanitized: Record<string, unknown> = {
+      workspaceName: typeof input.workspaceName === 'string' ? input.workspaceName.trim().slice(0, 120) : '',
+      ownerName: typeof input.ownerName === 'string' ? input.ownerName.trim().slice(0, 120) : ctx.user.name,
+      ownerRole: typeof input.ownerRole === 'string' ? input.ownerRole.trim().slice(0, 80) : ctx.user.role === 'admin' ? 'Admin' : 'Member',
+      timezone: typeof input.timezone === 'string' && input.timezone.trim() ? input.timezone.trim().slice(0, 64) : 'UTC',
+      mode,
+    };
+    for (const key of WORKSPACE_ARRAY_KEYS) {
+      if (!Array.isArray(input[key])) {
+        res.status(400).json({ error: `Field "${key}" must be an array.` });
+        return;
+      }
+      sanitized[key] = input[key];
+    }
+    const stateJson = JSON.stringify(sanitized);
+    if (stateJson.length > MAX_WORKSPACE_BYTES) {
+      res.status(413).json({ error: 'Workspace data exceeds the 512 KB limit.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `INSERT INTO workspace_snapshots (workspace_id, state_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(workspace_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`
+      )
+      .run(wsId, stateJson, now);
+    sqlite
+      .prepare('UPDATE workspaces SET name = ?, owner_name = ?, owner_role = ?, timezone = ? WHERE id = ?')
+      .run(
+        (sanitized.workspaceName as string) || `${ctx.user.name}'s Workspace`,
+        sanitized.ownerName as string,
+        sanitized.ownerRole as string,
+        sanitized.timezone as string,
+        wsId
+      );
+    res.json({ ok: true, updatedAt: now });
+  });
+
+  app.post('/api/workspace/reset', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const isDemo = ctx.user.email.toLowerCase() === DEMO_EMAIL;
+    if (!isDemo && ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Only the demo account or an admin can reset workspace data.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite.prepare('DELETE FROM workspace_snapshots WHERE workspace_id = ?').run(wsId);
+    res.json({ ok: true, isDemo });
   });
 
   // API 404 fallback

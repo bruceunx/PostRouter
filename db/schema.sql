@@ -172,8 +172,16 @@ CREATE INDEX IF NOT EXISTS idx_synced_posts_feed ON synced_external_posts(worksp
 CREATE TABLE IF NOT EXISTS extension_handoffs (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  variant_id TEXT NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  variant_id TEXT NOT NULL,
+  post_id TEXT,
+  platform TEXT,
   token_hash TEXT NOT NULL UNIQUE,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  media_token_hash TEXT UNIQUE,
+  media_expires_at TEXT,
+  last_event_type TEXT,
+  last_event_note TEXT,
+  last_event_at TEXT,
   expires_at TEXT NOT NULL,
   consumed_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -197,7 +205,7 @@ CREATE TABLE IF NOT EXISTS selector_configs (
 CREATE TABLE IF NOT EXISTS publish_events (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  variant_id TEXT NOT NULL REFERENCES post_variants(id) ON DELETE CASCADE,
+  variant_id TEXT NOT NULL,
   actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
   event_type TEXT NOT NULL,
   meta_json TEXT NOT NULL DEFAULT '{}',

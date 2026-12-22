@@ -1,0 +1,271 @@
+// PostRouter Open & Fill — MV3 Service Worker
+// Zero cookies stored, zero remote executable JS.
+// Uses short-lived one-time handoff token -> scoped 2-min mediaToken -> real File injection.
+
+const pendingJobs = new Map();
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function isAllowedOrigin(origin) {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === 'http:') {
+      return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    }
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function fetchAttachedMediaFiles(apiOrigin, payload, mediaToken) {
+  const list = Array.isArray(payload.media) ? payload.media : [];
+  const files = [];
+  const warnings = [];
+
+  for (const item of list) {
+    if (!item || item.source === 'external') {
+      continue;
+    }
+    let targetUrl = null;
+    const headers = {};
+    if (item.source === 'asset' && typeof item.id === 'string') {
+      targetUrl = `${apiOrigin}/api/extension/media/${encodeURIComponent(item.id)}`;
+      headers['Authorization'] = `Bearer ${mediaToken}`;
+    } else if (
+      item.source === 'static' &&
+      typeof item.url === 'string' &&
+      item.url.startsWith('/src/assets/images/') &&
+      !item.url.includes('..')
+    ) {
+      targetUrl = `${apiOrigin}${item.url}`;
+    }
+    if (!targetUrl) continue;
+
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        warnings.push(`Could not fetch ${item.name} (HTTP ${res.status})`);
+        continue;
+      }
+      const buf = await res.arrayBuffer();
+      const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim() || item.mimeType || 'image/jpeg';
+      files.push({
+        name: item.name || 'media',
+        mimeType,
+        mediaType: item.mediaType || (mimeType.startsWith('video/') ? 'video' : 'image'),
+        base64: arrayBufferToBase64(buf),
+        size: buf.byteLength,
+      });
+    } catch (err) {
+      warnings.push(`Failed to download ${item.name}: ${err?.message || 'network error'}`);
+    }
+  }
+
+  return { files, warnings };
+}
+
+function waitForTabComplete(tabId, timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        resolve(false);
+      }
+    }, timeoutMs);
+
+    const onUpdated = (updatedTabId, info) => {
+      if (updatedTabId === tabId && info.status === 'complete' && !settled) {
+        settled = true;
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        resolve(true);
+      }
+    };
+
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+}
+
+async function reportEvent(apiOrigin, mediaToken, eventType, note) {
+  if (!apiOrigin || !mediaToken) return;
+  try {
+    await fetch(`${apiOrigin}/api/extension/handoffs/event`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${mediaToken}`,
+      },
+      body: JSON.stringify({ eventType, note }),
+    });
+  } catch {
+    // Non-fatal telemetry failure
+  }
+}
+
+async function executeHandoff({ apiOrigin, token }) {
+  const cleanOrigin = String(apiOrigin || '').replace(/\/+$/, '');
+  if (!isAllowedOrigin(cleanOrigin)) {
+    throw new Error('Invalid PostRouter server origin.');
+  }
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken.startsWith('pr_ho_')) {
+    throw new Error('Invalid handoff token format.');
+  }
+
+  // 1. Exchange single-use token atomically for FillPayload + 2-min scoped mediaToken
+  const exchangeRes = await fetch(`${cleanOrigin}/api/extension/handoffs/exchange`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: cleanToken }),
+    cache: 'no-store',
+  });
+  const exchangeData = await exchangeRes.json().catch(() => ({}));
+  if (!exchangeRes.ok || !exchangeData.payload) {
+    throw new Error(exchangeData.error || `Token exchange failed (HTTP ${exchangeRes.status})`);
+  }
+
+  const { handoffId, payload, mediaToken, selectors } = exchangeData;
+
+  // 2. Download real attached image/video bytes before opening the composer tab
+  const { files, warnings } = await fetchAttachedMediaFiles(cleanOrigin, payload, mediaToken);
+
+  // 3. Validate composer URL scheme (https only)
+  let composerUrl = '';
+  try {
+    const parsed = new URL(payload.composerUrl);
+    if (parsed.protocol !== 'https:') {
+      throw new Error('Composer URL must use HTTPS.');
+    }
+    composerUrl = parsed.toString();
+  } catch {
+    throw new Error('Invalid composer URL from server.');
+  }
+
+  // 4. Open target platform composer tab and inject declarative filler
+  const tab = await chrome.tabs.create({ url: composerUrl, active: true });
+  const job = {
+    handoffId,
+    apiOrigin: cleanOrigin,
+    mediaToken,
+    payload,
+    selectors,
+    files,
+    warnings,
+    createdAt: Date.now(),
+  };
+  pendingJobs.set(tab.id, job);
+
+  await chrome.storage.session.set({
+    lastHandoff: {
+      handoffId,
+      platform: payload.platform,
+      mediaCount: files.length,
+      status: 'opening',
+      updatedAt: new Date().toISOString(),
+    },
+  });
+
+  await waitForTabComplete(tab.id, 25000);
+  // Allow SPA frameworks (LinkedIn, X, Xiaohongshu) a moment to hydrate composer
+  await new Promise((r) => setTimeout(r, 1200));
+
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ['content-filler.js'],
+    });
+    await chrome.tabs.sendMessage(tab.id, {
+      type: 'POSTROUTER_FILL_DRAFT',
+      payload: job.payload,
+      selectors: job.selectors,
+      files: job.files,
+      warnings: job.warnings,
+    });
+  } catch (err) {
+    const msg = err?.message || 'Could not inject content script on platform tab.';
+    await reportEvent(cleanOrigin, mediaToken, 'fill_fallback', msg);
+    await chrome.storage.session.set({
+      lastHandoff: {
+        handoffId,
+        platform: payload.platform,
+        mediaCount: files.length,
+        status: 'fallback',
+        note: msg,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    pendingJobs.delete(tab.id);
+    throw new Error(msg);
+  }
+
+  return {
+    ok: true,
+    handoffId,
+    platform: payload.platform,
+    mediaFetched: files.length,
+    warnings,
+  };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || typeof message !== 'object') return false;
+
+  if (message.type === 'POSTROUTER_PING') {
+    sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
+    return false;
+  }
+
+  if (message.type === 'POSTROUTER_START_HANDOFF') {
+    executeHandoff({ apiOrigin: message.apiOrigin, token: message.token })
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Handoff failed.' }));
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_FILL_RESULT') {
+    const tabId = sender.tab?.id;
+    const job = tabId != null ? pendingJobs.get(tabId) : null;
+    if (job) {
+      pendingJobs.delete(tabId);
+      const eventType = message.eventType === 'fill_succeeded' ? 'fill_succeeded' : 'fill_fallback';
+      const note = typeof message.note === 'string' ? message.note.slice(0, 500) : '';
+      void reportEvent(job.apiOrigin, job.mediaToken, eventType, note);
+      void chrome.storage.session.set({
+        lastHandoff: {
+          handoffId: job.handoffId,
+          platform: job.payload.platform,
+          mediaCount: job.files.length,
+          status: eventType === 'fill_succeeded' ? 'filled' : 'fallback',
+          note,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.type === 'POSTROUTER_GET_STATUS') {
+    chrome.storage.session.get(['lastHandoff']).then((data) => {
+      sendResponse({ ok: true, lastHandoff: data.lastHandoff || null });
+    });
+    return true;
+  }
+
+  return false;
+});

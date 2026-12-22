@@ -1,0 +1,285 @@
+// Shared declarative selector defaults & platform composer URL allowlist.
+// Used by both Cloudflare Workers (worker/index.ts) and local preview (server.ts).
+// Pure declarative CSS selectors only — zero executable JS strings.
+
+export const ALLOWED_PLATFORMS = [
+  'x',
+  'linkedin',
+  'facebook',
+  'instagram',
+  'reddit',
+  'xiaohongshu',
+  'douyin',
+  'bilibili',
+  'wechat_mp',
+] as const;
+
+export type SupportedPlatform = (typeof ALLOWED_PLATFORMS)[number];
+
+export const PLATFORM_COMPOSER_URLS: Record<SupportedPlatform, string> = {
+  x: 'https://x.com/compose/post',
+  linkedin: 'https://www.linkedin.com/feed/?shareActive=true',
+  facebook: 'https://www.facebook.com/',
+  instagram: 'https://www.instagram.com/',
+  reddit: 'https://www.reddit.com/submit',
+  xiaohongshu: 'https://creator.xiaohongshu.com/publish/publish',
+  douyin: 'https://creator.douyin.com/creator-micro/content/upload',
+  bilibili: 'https://member.bilibili.com/platform/upload/video/frame',
+  wechat_mp: 'https://mp.weixin.qq.com/',
+};
+
+export interface SelectorFieldDef {
+  selectors: string[];
+  mode: 'react_input' | 'paste_event' | 'file_transfer' | 'text_area' | 'rich_html';
+}
+
+export interface DefaultSelectorConfig {
+  platform: SupportedPlatform;
+  surface: 'composer';
+  version: number;
+  matchHosts: string[];
+  openComposerButtonSelectors?: string[];
+  mediaButtonSelectors?: string[];
+  fields: Record<string, SelectorFieldDef>;
+  checklistReminders: string[];
+}
+
+export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelectorConfig> = {
+  linkedin: {
+    platform: 'linkedin',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['www.linkedin.com', 'linkedin.com'],
+    openComposerButtonSelectors: [
+      'button.share-box-feed-entry__trigger',
+      'button[aria-label*="Start a post"]',
+      'button[aria-label*="发动态"]',
+      '.share-box-feed-entry__top-bar button',
+    ],
+    mediaButtonSelectors: [
+      'button[aria-label*="Add media"]',
+      'button[aria-label*="Add a photo"]',
+      'button[aria-label*="Media"]',
+      'button[aria-label*="添加媒体"]',
+      'button[aria-label*="添加照片"]',
+    ],
+    fields: {
+      body: {
+        selectors: [
+          'div.ql-editor[contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"][aria-label*="Text editor"]',
+          'div[role="textbox"][contenteditable="true"]',
+          'div[contenteditable="true"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: [
+          'input[type="file"][accept*="image"]',
+          'input[type="file"][accept*="video"]',
+          'input[type="file"]',
+        ],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: [
+      'Review image preview and alt text before clicking Post.',
+      'Confirm external link preview if you included a URL.',
+    ],
+  },
+  x: {
+    platform: 'x',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['x.com', 'twitter.com'],
+    fields: {
+      body: {
+        selectors: [
+          'div[data-testid="tweetTextarea_0"][contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: [
+          'input[data-testid="fileInput"]',
+          'input[type="file"][accept*="image"]',
+          'input[type="file"]',
+        ],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Verify character count and image crop before clicking Post.'],
+  },
+  facebook: {
+    platform: 'facebook',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['www.facebook.com', 'facebook.com'],
+    openComposerButtonSelectors: [
+      'div[role="button"][aria-label*="Create a post"]',
+      'div[role="button"][aria-label*="What\'s on your mind"]',
+    ],
+    fields: {
+      body: {
+        selectors: [
+          'div[role="dialog"] div[contenteditable="true"][role="textbox"]',
+          'div[contenteditable="true"][role="textbox"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: [
+          'div[role="dialog"] input[type="file"]',
+          'input[type="file"][accept*="image"]',
+        ],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Check audience selector and AI label before posting.'],
+  },
+  instagram: {
+    platform: 'instagram',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['www.instagram.com', 'instagram.com'],
+    fields: {
+      body: {
+        selectors: [
+          'div[aria-label="Write a caption..."][contenteditable="true"]',
+          'div[role="dialog"] div[contenteditable="true"]',
+          'textarea[aria-label*="caption"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Links in Instagram captions are not clickable — reference link in bio.'],
+  },
+  reddit: {
+    platform: 'reddit',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['www.reddit.com', 'old.reddit.com', 'reddit.com'],
+    fields: {
+      title: {
+        selectors: ['textarea[name="title"]', 'input[name="title"]'],
+        mode: 'react_input',
+      },
+      body: {
+        selectors: [
+          'div[role="textbox"][contenteditable="true"]',
+          'textarea[name="text"]',
+        ],
+        mode: 'text_area',
+      },
+      media: {
+        selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Pick the target subreddit and check its flair & AI rules.'],
+  },
+  xiaohongshu: {
+    platform: 'xiaohongshu',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['creator.xiaohongshu.com', 'creator.rednote.com'],
+    fields: {
+      title: {
+        selectors: [
+          'input.d-text[placeholder*="标题"]',
+          'input[placeholder*="填写标题"]',
+          'input[maxlength="20"]',
+        ],
+        mode: 'react_input',
+      },
+      body: {
+        selectors: [
+          'div.tiptap.ProseMirror[contenteditable="true"]',
+          'div#post-textarea[contenteditable="true"]',
+          'div[contenteditable="true"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: ['input.upload-input[type="file"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: [
+      'Confirm vertical 3:4 cover crop and topic tags.',
+      'Tick the AI-synthesized content box if AI assisted.',
+    ],
+  },
+  douyin: {
+    platform: 'douyin',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['creator.douyin.com'],
+    fields: {
+      title: {
+        selectors: ['input[placeholder*="标题"]', 'input[maxlength="30"]'],
+        mode: 'react_input',
+      },
+      body: {
+        selectors: ['div.zone-container[contenteditable="true"]', 'div[contenteditable="true"]'],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Confirm cover frame and AI-generated declaration before submitting.'],
+  },
+  bilibili: {
+    platform: 'bilibili',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['member.bilibili.com'],
+    fields: {
+      title: {
+        selectors: ['input[placeholder*="标题"]', 'input.input-val'],
+        mode: 'react_input',
+      },
+      body: {
+        selectors: ['div.ql-editor[contenteditable="true"]', 'textarea[placeholder*="简介"]'],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Verify partition/category and AI disclosure note before submitting.'],
+  },
+  wechat_mp: {
+    platform: 'wechat_mp',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['mp.weixin.qq.com'],
+    fields: {
+      title: {
+        selectors: ['input#title', 'textarea#title', 'input[placeholder*="标题"]'],
+        mode: 'react_input',
+      },
+      body: {
+        selectors: ['div.ProseMirror[contenteditable="true"]', 'div[contenteditable="true"]'],
+        mode: 'rich_html',
+      },
+      media: {
+        selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: ['Preview mobile formatting and enable WeChat AI disclosure statement.'],
+  },
+};
+
+export function isSupportedPlatform(value: unknown): value is SupportedPlatform {
+  return typeof value === 'string' && (ALLOWED_PLATFORMS as readonly string[]).includes(value);
+}

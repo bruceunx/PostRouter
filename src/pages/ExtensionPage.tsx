@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Copy, KeyRound, Plus, Shield, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Copy, Download, KeyRound, Plus, Shield, ShieldCheck } from 'lucide-react';
 import {
   DeclarativeSelectorConfigSchema,
   PLATFORM_SPECS,
@@ -21,23 +21,20 @@ export function ExtensionPage() {
   const [jsonDraft, setJsonDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [extVersion, setExtVersion] = useState<string | null>(null);
 
-  if (!isAdmin) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title={t.extension.title} description={t.settings.adminOnlyDesc} />
-        <Surface className="flex flex-col items-center justify-center p-12 text-center">
-          <Shield className="mb-3 h-7 w-7 text-[#667085] dark:text-[#94A3B8]" />
-          <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-            {t.settings.adminOnlyTitle}
-          </h2>
-          <p className="mt-1 max-w-sm text-sm text-[#667085] dark:text-[#94A3B8]">
-            {t.settings.adminOnlyDesc}
-          </p>
-        </Surface>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (msg && typeof msg === 'object' && msg.type === 'POSTROUTER_EXTENSION_READY') {
+        setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   const handleIssueKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,11 +71,106 @@ export function ExtensionPage() {
     <div className="space-y-6">
       <PageHeader
         title={t.extension.title}
-        description={t.extension.desc}
+        description={
+          lang === 'zh'
+            ? '下载并安装 Chrome 伴随扩展（MV3），在自己的浏览器会话中自动填充文案与真实图片/视频文件，发布前停止。'
+            : 'Download and install the Chrome companion extension (MV3) to auto-fill copy and attach real image/video files inside your own session, stopping before Publish.'
+        }
       />
 
-      {/* API Key Pairing */}
+      {/* Companion Extension Download & Install (visible to all signed-in users) */}
       <Surface className="p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                {lang === 'zh' ? 'PostRouter Open & Fill 浏览器扩展（MV3）' : 'PostRouter Open & Fill Extension (MV3)'}
+              </h2>
+              {extVersion ? (
+                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {lang === 'zh' ? `已连接 v${extVersion}` : `Connected v${extVersion}`}
+                </span>
+              ) : (
+                <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  {lang === 'zh' ? '当前浏览器未检测到扩展' : 'Not detected in this browser'}
+                </span>
+              )}
+            </div>
+            <p className="max-w-2xl text-xs text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '扩展使用一次性 5 分钟令牌拉取单篇草稿及真实图片/视频文件（通过 DataTransfer / 文件输入注入，而非文本链接），零 Cookie 存储，绝不自动点击发布。'
+                : 'Uses a single-use 5-minute handoff token to fetch one draft and its real image/video files (attached via DataTransfer / file input rather than text links). Stores zero cookies and never auto-clicks Publish.'}
+            </p>
+          </div>
+          <a
+            href="/api/extension/download"
+            download="postrouter-extension.zip"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {lang === 'zh' ? '下载扩展 (.zip)' : 'Download Extension (.zip)'}
+          </a>
+        </div>
+
+        <ol className="mt-4 grid grid-cols-1 gap-3 border-t border-[#E4E7EC] pt-4 text-xs text-[#344054] sm:grid-cols-4 dark:border-[#1E293B] dark:text-[#CBD5E1]">
+          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
+            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+              {lang === 'zh' ? '1. 解压压缩包' : '1. Unzip the bundle'}
+            </div>
+            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '解压下载的 postrouter-extension.zip 到本地固定目录。'
+                : 'Extract postrouter-extension.zip to a local folder.'}
+            </p>
+          </li>
+          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
+            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+              {lang === 'zh' ? '2. 开启开发者模式' : '2. Open Extensions'}
+            </div>
+            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '访问 chrome://extensions 并开启右上角“开发者模式”。'
+                : 'Go to chrome://extensions and turn on Developer mode.'}
+            </p>
+          </li>
+          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
+            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+              {lang === 'zh' ? '3. 加载已解压扩展' : '3. Load unpacked'}
+            </div>
+            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '点击“加载已解压的扩展程序”，选择 postrouter-extension 文件夹。'
+                : 'Click Load unpacked and select the postrouter-extension folder.'}
+            </p>
+          </li>
+          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
+            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+              {lang === 'zh' ? '4. 刷新并使用' : '4. Refresh & fill'}
+            </div>
+            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '刷新本页后，在帖子编辑器的“2. 扩展打开并预填”一键启动。'
+                : 'Refresh PostRouter and click Tier 2 Open & Fill in any post editor.'}
+            </p>
+          </li>
+        </ol>
+      </Surface>
+
+      {!isAdmin ? (
+        <Surface className="flex flex-col items-center justify-center p-10 text-center">
+          <Shield className="mb-2.5 h-6 w-6 text-[#667085] dark:text-[#94A3B8]" />
+          <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            {t.settings.adminOnlyTitle}
+          </h2>
+          <p className="mt-1 max-w-sm text-xs text-[#667085] dark:text-[#94A3B8]">
+            {t.settings.adminOnlyDesc}
+          </p>
+        </Surface>
+      ) : (
+        <>
+          {/* API Key Pairing */}
+          <Surface className="p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[#E4E7EC] pb-4 dark:border-[#1E293B]">
           <div>
             <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
@@ -269,6 +361,8 @@ export function ExtensionPage() {
           </div>
         </div>
       </Modal>
+        </>
+      )}
     </div>
   );
 }

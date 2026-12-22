@@ -8,6 +8,12 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { bearer } from 'better-auth/plugins';
+import {
+  DEFAULT_SELECTOR_CONFIGS,
+  isSupportedPlatform,
+  PLATFORM_COMPOSER_URLS,
+} from './shared/defaultSelectors';
+import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -294,7 +300,50 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       state_json TEXT NOT NULL,
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS extension_handoffs (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      variant_id TEXT NOT NULL,
+      post_id TEXT,
+      platform TEXT,
+      token_hash TEXT NOT NULL UNIQUE,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      media_token_hash TEXT UNIQUE,
+      media_expires_at TEXT,
+      last_event_type TEXT,
+      last_event_note TEXT,
+      last_event_at TEXT,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS publish_events (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      variant_id TEXT NOT NULL,
+      actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
+      event_type TEXT NOT NULL,
+      meta_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
   `);
+  const hoCols = sqlite.prepare('PRAGMA table_info("extension_handoffs")').all() as Array<{ name: string }>;
+  const hoColNames = new Set(hoCols.map((c) => c.name));
+  const hoMigrations: Array<[string, string]> = [
+    ['post_id', 'TEXT'],
+    ['platform', 'TEXT'],
+    ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['media_token_hash', 'TEXT'],
+    ['media_expires_at', 'TEXT'],
+    ['last_event_type', 'TEXT'],
+    ['last_event_note', 'TEXT'],
+    ['last_event_at', 'TEXT'],
+  ];
+  for (const [col, def] of hoMigrations) {
+    if (!hoColNames.has(col)) {
+      sqlite.exec(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def};`);
+    }
+  }
   const wsId = userWorkspaceId(user.id);
   sqlite
     .prepare(
@@ -1180,6 +1229,457 @@ async function startServer(): Promise<void> {
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     sqlite.prepare('DELETE FROM workspace_snapshots WHERE workspace_id = ?').run(wsId);
     res.json({ ok: true, isDemo });
+  });
+
+  // Create a real single-use 5-minute extension handoff token (SHA-256 hash stored only)
+  app.post('/api/extension/handoffs', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const platform = body.platform;
+    if (!isSupportedPlatform(platform)) {
+      res.status(400).json({ error: 'Unsupported platform.' });
+      return;
+    }
+    const variantId = typeof body.variantId === 'string' ? body.variantId.trim().slice(0, 120) : '';
+    const postId = typeof body.postId === 'string' ? body.postId.trim().slice(0, 120) : '';
+    if (!variantId) {
+      res.status(400).json({ error: 'variantId is required.' });
+      return;
+    }
+    const title = typeof body.title === 'string' ? body.title.slice(0, 300) : '';
+    const postBody = typeof body.body === 'string' ? body.body.slice(0, 65000) : '';
+    const subreddit = typeof body.subreddit === 'string' ? body.subreddit.trim().slice(0, 80) : '';
+    const rawTargetUrl = typeof body.targetUrl === 'string' ? body.targetUrl.trim().slice(0, 1000) : '';
+    let targetUrl = '';
+    if (rawTargetUrl) {
+      try {
+        const parsed = new URL(rawTargetUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          targetUrl = parsed.toString();
+        }
+      } catch {
+        res.status(400).json({ error: 'Invalid targetUrl.' });
+        return;
+      }
+    }
+    const hashtags = Array.isArray(body.hashtags)
+      ? body.hashtags
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.replace(/^#/, '').trim().slice(0, 64))
+          .filter(Boolean)
+          .slice(0, 30)
+      : [];
+    const aiDisclosureRequired = Boolean(body.aiDisclosureRequired);
+
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const rawMedia = Array.isArray(body.media) ? body.media.slice(0, 10) : [];
+    const normalizedMedia: Array<{
+      id: string;
+      name: string;
+      mimeType: string;
+      mediaType: 'image' | 'video' | 'document';
+      source: 'asset' | 'static' | 'external';
+      url: string | null;
+      externalProvider: 'youtube' | 'bilibili' | null;
+    }> = [];
+
+    for (const item of rawMedia) {
+      if (!item || typeof item !== 'object') continue;
+      const m = item as Record<string, unknown>;
+      const id = typeof m.id === 'string' ? m.id.trim().slice(0, 120) : '';
+      const source = m.source;
+      if (!id) continue;
+
+      if (source === 'asset') {
+        const assetRow = sqlite
+          .prepare(
+            `SELECT id, workspace_id, original_filename, mime_type, media_type, external_url, storage_deleted_at
+             FROM media_assets WHERE id = ?`
+          )
+          .get(id) as
+          | {
+              id: string;
+              workspace_id: string;
+              original_filename: string;
+              mime_type: string;
+              media_type: 'image' | 'video' | 'document';
+              external_url: string | null;
+              storage_deleted_at: string | null;
+            }
+          | undefined;
+        if (
+          assetRow &&
+          assetRow.workspace_id === wsId &&
+          !assetRow.storage_deleted_at &&
+          !assetRow.external_url
+        ) {
+          normalizedMedia.push({
+            id: assetRow.id,
+            name: sanitizeFilename(assetRow.original_filename),
+            mimeType: assetRow.mime_type,
+            mediaType: assetRow.media_type,
+            source: 'asset',
+            url: `/api/extension/media/${encodeURIComponent(assetRow.id)}`,
+            externalProvider: null,
+          });
+        }
+      } else if (source === 'static') {
+        const staticUrl = typeof m.url === 'string' ? m.url.trim() : '';
+        if (
+          staticUrl.startsWith('/src/assets/images/') &&
+          !staticUrl.includes('..') &&
+          /^\/src\/assets\/images\/[a-zA-Z0-9._-]+$/.test(staticUrl)
+        ) {
+          const name = sanitizeFilename(typeof m.name === 'string' ? m.name : 'image.jpg');
+          const mimeType =
+            typeof m.mimeType === 'string' && ALLOWED_MEDIA_MIME_TYPES.has(m.mimeType)
+              ? m.mimeType
+              : 'image/jpeg';
+          normalizedMedia.push({
+            id,
+            name,
+            mimeType,
+            mediaType: getMediaTypeFromMime(mimeType),
+            source: 'static',
+            url: staticUrl,
+            externalProvider: null,
+          });
+        }
+      } else if (source === 'external') {
+        const parsedExt = parseExternalVideoUrl(m.url);
+        if (parsedExt) {
+          normalizedMedia.push({
+            id,
+            name: sanitizeVideoTitle(m.name, parsedExt.videoId),
+            mimeType: 'text/uri-list',
+            mediaType: 'video',
+            source: 'external',
+            url: parsedExt.canonicalUrl,
+            externalProvider: parsedExt.provider,
+          });
+        }
+      }
+    }
+
+    const rawToken = `pr_ho_${crypto.randomBytes(32).toString('base64url')}`;
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const now = new Date();
+    const createdAt = now.toISOString();
+    const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+    const handoffId = `ho_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    const fillPayload = {
+      handoffId,
+      postId,
+      variantId,
+      platform,
+      title,
+      body: postBody,
+      hashtags,
+      targetUrl,
+      subreddit,
+      aiDisclosureRequired,
+      composerUrl: PLATFORM_COMPOSER_URLS[platform],
+      autoClickPublish: false,
+      media: normalizedMedia,
+    };
+
+    sqlite
+      .prepare(
+        `INSERT INTO extension_handoffs (
+          id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        handoffId,
+        wsId,
+        variantId,
+        postId || null,
+        platform,
+        tokenHash,
+        JSON.stringify(fillPayload),
+        expiresAt,
+        createdAt
+      );
+
+    res.status(201).json({
+      handoff: {
+        id: handoffId,
+        variantId,
+        tokenPreview: `${rawToken.slice(0, 12)}...`,
+        tokenHash,
+        expiresAt,
+        consumedAt: null,
+        createdAt,
+      },
+      token: rawToken,
+      payload: fillPayload,
+    });
+  });
+
+  // Exchange single-use handoff token atomically for FillPayload + 2-minute scoped mediaToken
+  app.post('/api/extension/handoffs/exchange', (req, res) => {
+    const rawToken = typeof (req.body as { token?: unknown } | undefined)?.token === 'string'
+      ? ((req.body as { token: string }).token).trim()
+      : '';
+    if (!rawToken.startsWith('pr_ho_') || rawToken.length > 128) {
+      res.status(400).json({ error: 'Invalid handoff token.' });
+      return;
+    }
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const mediaToken = `pr_mt_${crypto.randomBytes(24).toString('base64url')}`;
+    const mediaTokenHash = crypto.createHash('sha256').update(mediaToken).digest('hex');
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const mediaExpiresAt = new Date(now.getTime() + 2 * 60 * 1000).toISOString();
+
+    try {
+      sqlite
+        .prepare(
+          `UPDATE extension_handoffs
+           SET consumed_at = ?, media_token_hash = ?, media_expires_at = ?
+           WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`
+        )
+        .run(nowIso, mediaTokenHash, mediaExpiresAt, tokenHash, nowIso);
+    } catch {
+      res.status(409).json({ error: 'Handoff token is invalid, expired, or already used.' });
+      return;
+    }
+
+    const row = sqlite
+      .prepare(
+        `SELECT id, workspace_id, platform, payload_json
+         FROM extension_handoffs
+         WHERE token_hash = ? AND media_token_hash = ?`
+      )
+      .get(tokenHash, mediaTokenHash) as
+      | { id: string; workspace_id: string; platform: string | null; payload_json: string }
+      | undefined;
+
+    if (!row) {
+      res.status(409).json({ error: 'Handoff token is invalid, expired, or already used.' });
+      return;
+    }
+
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+    } catch {
+      payload = {};
+    }
+    const platform = isSupportedPlatform(row.platform) ? row.platform : 'linkedin';
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      handoffId: row.id,
+      payload,
+      mediaToken,
+      mediaExpiresAt,
+      selectors: DEFAULT_SELECTOR_CONFIGS[platform],
+    });
+  });
+
+  // Stream an attached media file strictly authorized by a scoped 2-minute extension mediaToken
+  app.get('/api/extension/media/:mediaId', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const rawMediaToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!rawMediaToken.startsWith('pr_mt_') || rawMediaToken.length > 128) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const mediaTokenHash = crypto.createHash('sha256').update(rawMediaToken).digest('hex');
+    const nowIso = new Date().toISOString();
+    const handoff = sqlite
+      .prepare(
+        `SELECT workspace_id, payload_json FROM extension_handoffs
+         WHERE media_token_hash = ? AND media_expires_at > ?`
+      )
+      .get(mediaTokenHash, nowIso) as { workspace_id: string; payload_json: string } | undefined;
+    if (!handoff) {
+      res.status(401).json({ error: 'Media token invalid or expired.' });
+      return;
+    }
+    const mediaId = req.params.mediaId;
+    let allowedIds = new Set<string>();
+    try {
+      const parsed = JSON.parse(handoff.payload_json) as { media?: Array<{ id?: string; source?: string }> };
+      allowedIds = new Set(
+        (parsed.media ?? [])
+          .filter((m) => m.source === 'asset' && typeof m.id === 'string')
+          .map((m) => m.id as string)
+      );
+    } catch {
+      allowedIds = new Set();
+    }
+    if (!allowedIds.has(mediaId)) {
+      res.status(403).json({ error: 'Media asset is not attached to this handoff.' });
+      return;
+    }
+    const row = sqlite
+      .prepare(
+        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
+         FROM media_assets WHERE id = ?`
+      )
+      .get(mediaId) as
+      | {
+          workspace_id: string;
+          object_key: string;
+          mime_type: string;
+          original_filename: string;
+          external_url: string | null;
+          storage_deleted_at: string | null;
+        }
+      | undefined;
+    if (!row || row.storage_deleted_at || row.workspace_id !== handoff.workspace_id || row.external_url) {
+      res.status(404).json({ error: 'Media asset not found.' });
+      return;
+    }
+    const filePath = resolveSafeMediaPath(row.object_key);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Media file missing.' });
+      return;
+    }
+    const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
+    res.setHeader('Content-Type', row.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.sendFile(filePath);
+  });
+
+  // Extension reports fill_succeeded / fill_fallback using its scoped mediaToken
+  app.post('/api/extension/handoffs/event', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const rawMediaToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!rawMediaToken.startsWith('pr_mt_') || rawMediaToken.length > 128) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = (req.body ?? {}) as { eventType?: unknown; note?: unknown };
+    const eventType = body.eventType;
+    if (eventType !== 'fill_succeeded' && eventType !== 'fill_fallback') {
+      res.status(400).json({ error: 'Invalid eventType.' });
+      return;
+    }
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+    const mediaTokenHash = crypto.createHash('sha256').update(rawMediaToken).digest('hex');
+    const nowIso = new Date().toISOString();
+    const handoff = sqlite
+      .prepare(
+        `SELECT id, workspace_id, variant_id FROM extension_handoffs
+         WHERE media_token_hash = ? AND media_expires_at > ?`
+      )
+      .get(mediaTokenHash, nowIso) as { id: string; workspace_id: string; variant_id: string } | undefined;
+    if (!handoff) {
+      res.status(401).json({ error: 'Media token invalid or expired.' });
+      return;
+    }
+    sqlite
+      .prepare(
+        `UPDATE extension_handoffs
+         SET last_event_type = ?, last_event_note = ?, last_event_at = ?
+         WHERE id = ?`
+      )
+      .run(eventType, note, nowIso, handoff.id);
+    sqlite
+      .prepare(
+        `INSERT INTO publish_events (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
+         VALUES (?, ?, ?, 'extension', ?, ?, ?)`
+      )
+      .run(
+        `evt_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        handoff.workspace_id,
+        handoff.variant_id,
+        eventType,
+        JSON.stringify({ note, handoffId: handoff.id }),
+        nowIso
+      );
+    res.json({ ok: true });
+  });
+
+  // Authenticated user polls handoff status so the dashboard reflects real extension outcome
+  app.get('/api/extension/handoffs/:handoffId/status', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare(
+        `SELECT id, workspace_id, consumed_at, last_event_type, last_event_note, last_event_at, expires_at
+         FROM extension_handoffs WHERE id = ?`
+      )
+      .get(req.params.handoffId) as
+      | {
+          id: string;
+          workspace_id: string;
+          consumed_at: string | null;
+          last_event_type: string | null;
+          last_event_note: string | null;
+          last_event_at: string | null;
+          expires_at: string;
+        }
+      | undefined;
+    if (!row || (row.workspace_id !== wsId && ctx.user.role !== 'admin')) {
+      res.status(404).json({ error: 'Handoff not found.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      id: row.id,
+      consumedAt: row.consumed_at,
+      lastEventType: row.last_event_type,
+      lastEventNote: row.last_event_note,
+      lastEventAt: row.last_event_at,
+      expiresAt: row.expires_at,
+    });
+  });
+
+  // Default declarative selector configs
+  app.get('/api/extension/selectors', (req, res) => {
+    const platform = req.query.platform;
+    if (!isSupportedPlatform(platform)) {
+      res.status(400).json({ error: 'Missing or unsupported platform query param' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(DEFAULT_SELECTOR_CONFIGS[platform]);
+  });
+
+  // Download packaged Chrome MV3 companion extension zip (built dynamically from ./extension)
+  app.get('/api/extension/download', (_req, res) => {
+    const extDir = path.resolve(process.cwd(), 'extension');
+    if (!fs.existsSync(extDir)) {
+      res.status(404).json({ error: 'Extension folder not found.' });
+      return;
+    }
+    const entries: ZipEntry[] = [];
+    const walk = (dir: string, prefix = '') => {
+      for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, dirent.name);
+        const rel = prefix ? `${prefix}/${dirent.name}` : dirent.name;
+        if (dirent.isDirectory()) {
+          walk(full, rel);
+        } else if (dirent.isFile()) {
+          entries.push({ name: `postrouter-extension/${rel}`, data: new Uint8Array(fs.readFileSync(full)) });
+        }
+      }
+    };
+    walk(extDir);
+    const zipBytes = buildZipBuffer(entries);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="postrouter-extension.zip"');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(zipBytes));
   });
 
   // API 404 fallback

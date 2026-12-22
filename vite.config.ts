@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {buildZipBuffer, type ZipEntry} from './shared/zip';
 
 export default defineConfig(() => {
   return {
@@ -25,6 +26,40 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+        },
+      },
+      {
+        name: 'package-chrome-extension-zip',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const extDir = path.resolve(__dirname, 'extension');
+          if (!fs.existsSync(distDir) || !fs.existsSync(extDir)) {
+            return;
+          }
+          const entries: ZipEntry[] = [];
+          const walk = (dir: string, prefix = '') => {
+            for (const dirent of fs.readdirSync(dir, {withFileTypes: true})) {
+              const full = path.join(dir, dirent.name);
+              const rel = prefix ? `${prefix}/${dirent.name}` : dirent.name;
+              if (dirent.isDirectory()) {
+                walk(full, rel);
+              } else if (dirent.isFile()) {
+                entries.push({
+                  name: `postrouter-extension/${rel}`,
+                  data: new Uint8Array(fs.readFileSync(full)),
+                });
+              }
+            }
+          };
+          walk(extDir);
+          fs.writeFileSync(
+            path.resolve(distDir, 'postrouter-extension.zip'),
+            buildZipBuffer(entries)
+          );
         },
       },
     ],

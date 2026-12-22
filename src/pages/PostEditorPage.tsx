@@ -32,6 +32,7 @@ import {
 import { getSessionToken } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
+import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, downloadTextFile, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
@@ -112,7 +113,11 @@ export function PostEditorPage({
   );
   const [handoffModalOpen, setHandoffModalOpen] = useState(false);
   const [activeHandoff, setActiveHandoff] = useState<HandoffTokenRecord | null>(null);
-  const [fillStep, setFillStep] = useState<'created' | 'filled' | 'fallback'>('created');
+  const [fillStep, setFillStep] = useState<'created' | 'sending' | 'sent' | 'filled' | 'fallback'>('created');
+  const [activeRawToken, setActiveRawToken] = useState<string | null>(null);
+  const [activeHandoffError, setActiveHandoffError] = useState<string | null>(null);
+  const [extVersion, setExtVersion] = useState<string | null>(null);
+  const [issuingHandoff, setIssuingHandoff] = useState(false);
   const [publishUrlInput, setPublishUrlInput] = useState('');
   const [addVariantOpen, setAddVariantOpen] = useState(false);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
@@ -130,6 +135,35 @@ export function PostEditorPage({
     };
   }, []);
 
+  // Detect installed PostRouter Chrome extension via origin-checked postMessage bridge
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'POSTROUTER_EXTENSION_READY') {
+        setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+      } else if (msg.type === 'POSTROUTER_HANDOFF_RESULT') {
+        if (msg.ok) {
+          setFillStep('sent');
+          setActiveHandoffError(null);
+          notify(
+            lang === 'zh'
+              ? `已打开草稿并发送 ${msg.mediaFetched ?? 0} 个素材文件`
+              : `Opened composer and sent ${msg.mediaFetched ?? 0} media file(s)`,
+            'success'
+          );
+        } else {
+          setFillStep('created');
+          setActiveHandoffError(typeof msg.error === 'string' ? msg.error : 'Extension handoff failed.');
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
+    return () => window.removeEventListener('message', onMessage);
+  }, [lang, notify]);
+
   useEffect(() => {
     if (existingPost) {
       if (!existingPost.variants.some((v) => v.platform === activePlatform)) {
@@ -142,6 +176,70 @@ export function PostEditorPage({
     () => existingPost?.variants.find((v) => v.platform === activePlatform),
     [activePlatform, existingPost]
   );
+
+  // Poll handoff status while modal is open so real extension fill events update the workspace
+  useEffect(() => {
+    if (!handoffModalOpen || !activeHandoff || !existingPost || !activeVariant) return;
+    if (fillStep === 'filled' || fillStep === 'fallback') return;
+    if (!activeRawToken) return;
+
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void getServerHandoffStatus(activeHandoff.id).then((res) => {
+        if (cancelled || !res.ok || !res.lastEventType) return;
+        const note = res.lastEventNote || `Reported by Chrome extension.`;
+        if (res.lastEventType === 'fill_succeeded') {
+          setFillStep('filled');
+          consumeHandoffToken(activeHandoff.id);
+          recordPublishEvent({
+            postId: existingPost.id,
+            variantId: activeVariant.id,
+            platform: activeVariant.platform,
+            actorType: 'extension',
+            eventType: 'fill_succeeded',
+            note,
+            nextStatus: 'filled',
+          });
+          notify(
+            lang === 'zh' ? '扩展已完成预填 — 请人工核对后发布' : 'Extension filled draft — review & publish manually',
+            'success'
+          );
+        } else if (res.lastEventType === 'fill_fallback') {
+          setFillStep('fallback');
+          consumeHandoffToken(activeHandoff.id);
+          recordPublishEvent({
+            postId: existingPost.id,
+            variantId: activeVariant.id,
+            platform: activeVariant.platform,
+            actorType: 'extension',
+            eventType: 'fill_fallback',
+            note,
+            nextStatus: 'failed',
+          });
+          notify(
+            lang === 'zh' ? '扩展触发降级复制 — 请手动粘贴' : 'Extension fallback overlay shown — paste manually',
+            'warning'
+          );
+        }
+      });
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    activeHandoff,
+    activeRawToken,
+    activeVariant,
+    consumeHandoffToken,
+    existingPost,
+    fillStep,
+    handoffModalOpen,
+    lang,
+    notify,
+    recordPublishEvent,
+  ]);
 
   const variantEvents = useMemo(
     () =>
@@ -407,10 +505,103 @@ export function PostEditorPage({
     (p) => !existingPost.variants.some((v) => v.platform === p)
   );
 
+  const dispatchToExtension = (rawToken: string) => {
+    setFillStep('sending');
+    setActiveHandoffError(null);
+    window.postMessage(
+      {
+        type: 'POSTROUTER_HANDOFF',
+        token: rawToken,
+      },
+      window.location.origin
+    );
+  };
+
   const handleOpenAndFill = async () => {
-    if (!activeVariant || !spec) return;
-    const token = await createHandoffToken(activeVariant.id);
-    setActiveHandoff(token);
+    if (!activeVariant || !spec || issuingHandoff) return;
+    setIssuingHandoff(true);
+    setActiveHandoffError(null);
+
+    const serverMediaMap = new Map(serverMedia.map((m) => [m.id, m]));
+    const localMediaMap = new Map(data.media.map((m) => [m.id, m]));
+    const handoffMedia = activeVariant.mediaAssetIds
+      .map((id) => {
+        const srv = serverMediaMap.get(id);
+        if (srv && !srv.deletedAt && !srv.storageDeletedAt) {
+          if (srv.externalUrl && srv.externalProvider) {
+            return {
+              id: srv.id,
+              name: srv.originalFilename,
+              mimeType: srv.mimeType,
+              mediaType: srv.mediaType,
+              source: 'external' as const,
+              url: srv.externalUrl,
+            };
+          }
+          return {
+            id: srv.id,
+            name: srv.originalFilename,
+            mimeType: srv.mimeType,
+            mediaType: srv.mediaType,
+            source: 'asset' as const,
+            url: srv.previewUrl,
+          };
+        }
+        const loc = localMediaMap.get(id);
+        if (loc && !loc.deletedAt && loc.previewUrl && loc.previewUrl.startsWith('/src/assets/images/')) {
+          return {
+            id: loc.id,
+            name: loc.originalFilename,
+            mimeType: loc.mimeType,
+            mediaType: loc.mediaType,
+            source: 'static' as const,
+            url: loc.previewUrl,
+          };
+        }
+        return null;
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    const res = await createServerHandoff({
+      postId: existingPost.id,
+      variantId: activeVariant.id,
+      platform: activeVariant.platform,
+      title: activeVariant.title,
+      body: activeVariant.body,
+      hashtags: activeVariant.hashtags,
+      targetUrl: activeVariant.targetUrl,
+      subreddit: activeVariant.subreddit,
+      aiDisclosureRequired: activeVariant.aiDisclosureRequired,
+      media: handoffMedia,
+    });
+
+    setIssuingHandoff(false);
+
+    if (res.ok && res.handoff && res.token) {
+      setActiveHandoff(res.handoff);
+      setActiveRawToken(res.token);
+      setFillStep('created');
+      setHandoffModalOpen(true);
+      recordPublishEvent({
+        postId: existingPost.id,
+        variantId: activeVariant.id,
+        platform: activeVariant.platform,
+        actorType: 'user',
+        eventType: 'fill_started',
+        note: `Issued 5-min single-use handoff (${res.handoff.tokenPreview}) with ${handoffMedia.length} media.`,
+        nextStatus: 'opened',
+      });
+      if (extVersion) {
+        dispatchToExtension(res.token);
+      }
+      return;
+    }
+
+    // Fallback to local preview token if server is unavailable
+    const fallbackToken = await createHandoffToken(activeVariant.id);
+    setActiveHandoff(fallbackToken);
+    setActiveRawToken(null);
+    setActiveHandoffError(res.error || null);
     setFillStep('created');
     setHandoffModalOpen(true);
     recordPublishEvent({
@@ -419,7 +610,7 @@ export function PostEditorPage({
       platform: activeVariant.platform,
       actorType: 'user',
       eventType: 'fill_started',
-      note: `Issued 5-min single-use handoff (${token.tokenPreview}).`,
+      note: `Issued preview handoff (${fallbackToken.tokenPreview}).`,
       nextStatus: 'opened',
     });
   };
@@ -1141,9 +1332,23 @@ export function PostEditorPage({
                         {spec.extensionFillNote}
                       </p>
                     </div>
-                    <Button variant="primary" size="sm" className="mt-3 w-full" onClick={handleOpenAndFill}>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-3 w-full"
+                      onClick={handleOpenAndFill}
+                      disabled={issuingHandoff}
+                    >
                       <Send className="h-3.5 w-3.5" />
-                      {t.editor.createHandoff}
+                      {issuingHandoff
+                        ? lang === 'zh'
+                          ? '正在创建令牌...'
+                          : 'Creating handoff...'
+                        : extVersion
+                          ? lang === 'zh'
+                            ? '打开并自动填充'
+                            : 'Open & Fill Now'
+                          : t.editor.createHandoff}
                     </Button>
                   </div>
 
@@ -1163,25 +1368,76 @@ export function PostEditorPage({
                               ? `已包含 ${attachedMediaAssets.length} 个素材：`
                               : `${attachedMediaAssets.length} attached media:`}
                           </div>
-                          <div className="flex flex-col gap-1">
-                            {attachedMediaAssets.map((asset) => (
-                              <button
-                                key={asset.id}
-                                type="button"
-                                onClick={() => void handleDownloadAttachedMedia(asset)}
-                                className="flex w-full items-center justify-between gap-2 rounded border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-left text-[11px] text-[#344054] hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA]"
-                              >
-                                <span className="truncate">{asset.originalFilename}</span>
-                                {asset.externalUrl ? (
-                                  <ExternalLink className="h-3 w-3 shrink-0" />
-                                ) : (
-                                  <Download className="h-3 w-3 shrink-0" />
-                                )}
-                              </button>
-                            ))}
+                          <div className="flex flex-col gap-1.5">
+                            {attachedMediaAssets.map((asset, idx) => {
+                              const resolvedUrl = copyPackMediaItems[idx]?.url ?? null;
+                              return (
+                                <div
+                                  key={asset.id}
+                                  className="rounded border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1.5 text-[11px] text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate font-medium">{asset.originalFilename}</span>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {resolvedUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            await copyToClipboard(resolvedUrl);
+                                            notify(
+                                              lang === 'zh' ? '已复制素材链接' : 'Copied media URL',
+                                              'success'
+                                            );
+                                          }}
+                                          title={lang === 'zh' ? '复制链接' : 'Copy URL'}
+                                          className="rounded p-0.5 text-[#475467] hover:bg-[#E4E7EC] hover:text-[#1D4ED8] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#60A5FA]"
+                                        >
+                                          <Link2 className="h-3 w-3" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDownloadAttachedMedia(asset)}
+                                        title={
+                                          asset.externalUrl
+                                            ? lang === 'zh'
+                                              ? '打开链接'
+                                              : 'Open link'
+                                            : lang === 'zh'
+                                              ? '下载文件'
+                                              : 'Download file'
+                                        }
+                                        className="rounded p-0.5 text-[#475467] hover:bg-[#E4E7EC] hover:text-[#1D4ED8] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#60A5FA]"
+                                      >
+                                        {asset.externalUrl ? (
+                                          <ExternalLink className="h-3 w-3" />
+                                        ) : (
+                                          <Download className="h-3 w-3" />
+                                        )}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  {resolvedUrl && (
+                                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#667085] dark:text-[#94A3B8]">
+                                      {resolvedUrl}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
+                      <details className="mt-2.5">
+                        <summary className="cursor-pointer select-none text-[11px] font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]">
+                          {lang === 'zh' ? '预览复制内容' : 'Preview copied text'}
+                        </summary>
+                        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border border-[#E4E7EC] bg-[#F9FAFB] p-2 font-mono text-[10px] text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+                          {showHtmlPreview && activeVariant.platform === 'wechat_mp'
+                            ? formatWeChatHtml(activeVariant)
+                            : formatCopyPack(activeVariant, copyPackMediaItems)}
+                        </pre>
+                      </details>
                     </div>
                     <div className="mt-3 flex gap-1.5">
                       <Button variant="secondary" size="sm" className="flex-1" onClick={handleCopyPack}>
@@ -1296,6 +1552,88 @@ export function PostEditorPage({
                 </div>
               </div>
             </div>
+
+            {extVersion ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-3 text-xs text-[#14532D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#86EFAC]">
+                <span>
+                  {lang === 'zh'
+                    ? `已检测到 Chrome 扩展 v${extVersion}`
+                    : `Chrome extension v${extVersion} connected`}
+                  {fillStep === 'sending'
+                    ? lang === 'zh'
+                      ? ' · 正在下载素材并打开目标页面...'
+                      : ' · Downloading media & opening composer...'
+                    : fillStep === 'sent'
+                      ? lang === 'zh'
+                        ? ' · 已打开目标页面，等待扩展填充回执...'
+                        : ' · Tab opened, waiting for fill confirmation...'
+                      : ''}
+                </span>
+                {activeRawToken && (fillStep === 'created' || fillStep === 'sent') && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => dispatchToExtension(activeRawToken)}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {lang === 'zh' ? '发送到扩展' : 'Send to Extension'}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+                <div>
+                  <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    {lang === 'zh'
+                      ? '安装 Chrome 扩展即可自动上传真实图片/视频'
+                      : 'Install the Chrome extension to auto-attach real images & videos'}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    {lang === 'zh'
+                      ? '解压后在 chrome://extensions 开启开发者模式 → 加载已解压扩展。'
+                      : 'Unzip, open chrome://extensions, enable Developer mode, and click Load unpacked.'}
+                  </div>
+                </div>
+                <a
+                  href="/api/extension/download"
+                  download="postrouter-extension.zip"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {lang === 'zh' ? '下载扩展' : 'Download .zip'}
+                </a>
+              </div>
+            )}
+
+            {activeRawToken && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+                <div className="min-w-0">
+                  <div className="text-[11px] text-[#667085]">
+                    {lang === 'zh' ? '一次性交接令牌（手动粘贴至扩展弹窗备用）' : 'One-time token (optional manual paste into extension popup)'}
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-[#101828] dark:text-[#F1F5F9]">
+                    {activeRawToken}
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    await copyToClipboard(activeRawToken);
+                    notify(lang === 'zh' ? '已复制一次性令牌' : 'Copied one-time token', 'success');
+                  }}
+                >
+                  <ClipboardCopy className="h-3.5 w-3.5" />
+                  {t.common.copy}
+                </Button>
+              </div>
+            )}
+
+            {activeHandoffError && (
+              <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]">
+                {activeHandoffError}
+              </div>
+            )}
 
             <div>
               <div className="mb-1.5 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">

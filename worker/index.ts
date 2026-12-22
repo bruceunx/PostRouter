@@ -2,6 +2,11 @@
 // Uses minimal structural interfaces so `tsc --noEmit` works cleanly without global Workers types.
 import { betterAuth } from 'better-auth';
 import { bearer } from 'better-auth/plugins';
+import {
+  DEFAULT_SELECTOR_CONFIGS,
+  isSupportedPlatform,
+  PLATFORM_COMPOSER_URLS,
+} from '../shared/defaultSelectors';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -274,6 +279,55 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
         state_json TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS extension_handoffs (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        variant_id TEXT NOT NULL,
+        post_id TEXT,
+        platform TEXT,
+        token_hash TEXT NOT NULL UNIQUE,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        media_token_hash TEXT UNIQUE,
+        media_expires_at TEXT,
+        last_event_type TEXT,
+        last_event_note TEXT,
+        last_event_at TEXT,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    const hoCols = await db
+      .prepare("SELECT name FROM pragma_table_info('extension_handoffs')")
+      .all<{ name: string }>();
+    const hoColNames = new Set(hoCols.results.map((c) => c.name));
+    const hoMigrations: Array<[string, string]> = [
+      ['post_id', 'TEXT'],
+      ['platform', 'TEXT'],
+      ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
+      ['media_token_hash', 'TEXT'],
+      ['media_expires_at', 'TEXT'],
+      ['last_event_type', 'TEXT'],
+      ['last_event_note', 'TEXT'],
+      ['last_event_at', 'TEXT'],
+    ];
+    for (const [col, def] of hoMigrations) {
+      if (!hoColNames.has(col)) {
+        await db.prepare(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def}`).run();
+      }
+    }
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS publish_events (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        variant_id TEXT NOT NULL,
+        actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
+        event_type TEXT NOT NULL,
+        meta_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
     mediaSchemaReady = true;
@@ -1484,53 +1538,540 @@ export default {
       });
     }
 
-    // Declarative selector config served from KV edge cache (backed by D1)
+    // Create a real single-use 5-minute extension handoff token storing only its SHA-256 hash
+    if (url.pathname === '/api/extension/handoffs' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const platform = body.platform;
+      if (!isSupportedPlatform(platform)) {
+        return jsonResponse({ error: 'Unsupported platform.' }, 400);
+      }
+      const variantId = typeof body.variantId === 'string' ? body.variantId.trim().slice(0, 120) : '';
+      const postId = typeof body.postId === 'string' ? body.postId.trim().slice(0, 120) : '';
+      if (!variantId) {
+        return jsonResponse({ error: 'variantId is required.' }, 400);
+      }
+      const title = typeof body.title === 'string' ? body.title.slice(0, 300) : '';
+      const postBody = typeof body.body === 'string' ? body.body.slice(0, 65000) : '';
+      const subreddit = typeof body.subreddit === 'string' ? body.subreddit.trim().slice(0, 80) : '';
+      const rawTargetUrl = typeof body.targetUrl === 'string' ? body.targetUrl.trim().slice(0, 1000) : '';
+      let targetUrl = '';
+      if (rawTargetUrl) {
+        try {
+          const parsed = new URL(rawTargetUrl);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            targetUrl = parsed.toString();
+          }
+        } catch {
+          return jsonResponse({ error: 'Invalid targetUrl.' }, 400);
+        }
+      }
+      const hashtags = Array.isArray(body.hashtags)
+        ? body.hashtags
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.replace(/^#/, '').trim().slice(0, 64))
+            .filter(Boolean)
+            .slice(0, 30)
+        : [];
+      const aiDisclosureRequired = Boolean(body.aiDisclosureRequired);
+
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+
+      // Verify & normalize attached media items strictly within this workspace
+      const rawMedia = Array.isArray(body.media) ? body.media.slice(0, 10) : [];
+      const normalizedMedia: Array<{
+        id: string;
+        name: string;
+        mimeType: string;
+        mediaType: 'image' | 'video' | 'document';
+        source: 'asset' | 'static' | 'external';
+        url: string | null;
+        externalProvider: 'youtube' | 'bilibili' | null;
+      }> = [];
+
+      for (const item of rawMedia) {
+        if (!item || typeof item !== 'object') continue;
+        const m = item as Record<string, unknown>;
+        const id = typeof m.id === 'string' ? m.id.trim().slice(0, 120) : '';
+        const source = m.source;
+        if (!id) continue;
+
+        if (source === 'asset') {
+          const assetRow = await env.DB.prepare(
+            `SELECT id, workspace_id, original_filename, mime_type, media_type, external_url, storage_deleted_at
+             FROM media_assets WHERE id = ?1`
+          )
+            .bind(id)
+            .first<{
+              id: string;
+              workspace_id: string;
+              original_filename: string;
+              mime_type: string;
+              media_type: 'image' | 'video' | 'document';
+              external_url: string | null;
+              storage_deleted_at: string | null;
+            }>();
+          if (
+            assetRow &&
+            assetRow.workspace_id === wsId &&
+            !assetRow.storage_deleted_at &&
+            !assetRow.external_url
+          ) {
+            normalizedMedia.push({
+              id: assetRow.id,
+              name: sanitizeFilename(assetRow.original_filename),
+              mimeType: assetRow.mime_type,
+              mediaType: assetRow.media_type,
+              source: 'asset',
+              url: `/api/extension/media/${encodeURIComponent(assetRow.id)}`,
+              externalProvider: null,
+            });
+          }
+        } else if (source === 'static') {
+          const staticUrl = typeof m.url === 'string' ? m.url.trim() : '';
+          if (
+            staticUrl.startsWith('/src/assets/images/') &&
+            !staticUrl.includes('..') &&
+            /^\/src\/assets\/images\/[a-zA-Z0-9._-]+$/.test(staticUrl)
+          ) {
+            const name = sanitizeFilename(typeof m.name === 'string' ? m.name : 'image.jpg');
+            const mimeType =
+              typeof m.mimeType === 'string' && ALLOWED_MEDIA_MIME_TYPES.has(m.mimeType)
+                ? m.mimeType
+                : 'image/jpeg';
+            normalizedMedia.push({
+              id,
+              name,
+              mimeType,
+              mediaType: getMediaTypeFromMime(mimeType),
+              source: 'static',
+              url: staticUrl,
+              externalProvider: null,
+            });
+          }
+        } else if (source === 'external') {
+          const parsedExt = parseExternalVideoUrl(m.url);
+          if (parsedExt) {
+            normalizedMedia.push({
+              id,
+              name: sanitizeVideoTitle(m.name, parsedExt.videoId),
+              mimeType: 'text/uri-list',
+              mediaType: 'video',
+              source: 'external',
+              url: parsedExt.canonicalUrl,
+              externalProvider: parsedExt.provider,
+            });
+          }
+        }
+      }
+
+      const rawTokenBytes = new Uint8Array(32);
+      crypto.getRandomValues(rawTokenBytes);
+      const rawToken = `pr_ho_${btoa(String.fromCharCode(...rawTokenBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+      const tokenHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawToken));
+      const tokenHash = Array.from(new Uint8Array(tokenHashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+      const now = new Date();
+      const createdAt = now.toISOString();
+      const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+      const handoffId = `ho_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+      const fillPayload = {
+        handoffId,
+        postId,
+        variantId,
+        platform,
+        title,
+        body: postBody,
+        hashtags,
+        targetUrl,
+        subreddit,
+        aiDisclosureRequired,
+        composerUrl: PLATFORM_COMPOSER_URLS[platform],
+        autoClickPublish: false,
+        media: normalizedMedia,
+      };
+
+      await env.DB.prepare(
+        `INSERT INTO extension_handoffs (
+          id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+      )
+        .bind(
+          handoffId,
+          wsId,
+          variantId,
+          postId || null,
+          platform,
+          tokenHash,
+          JSON.stringify(fillPayload),
+          expiresAt,
+          createdAt
+        )
+        .run();
+
+      return jsonResponse(
+        {
+          handoff: {
+            id: handoffId,
+            variantId,
+            tokenPreview: `${rawToken.slice(0, 12)}...`,
+            tokenHash,
+            expiresAt,
+            consumedAt: null,
+            createdAt,
+          },
+          token: rawToken,
+          payload: fillPayload,
+        },
+        201
+      );
+    }
+
+    // Exchange a single-use handoff token atomically for the FillPayload + 2-minute scoped mediaToken
+    if (url.pathname === '/api/extension/handoffs/exchange' && request.method === 'POST') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      let body: { token?: unknown } = {};
+      try {
+        body = (await request.json()) as { token?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+      if (!rawToken.startsWith('pr_ho_') || rawToken.length > 128) {
+        return jsonResponse({ error: 'Invalid handoff token.' }, 400);
+      }
+      // Ensure schema exists without needing a user session
+      const tokenHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawToken));
+      const tokenHash = Array.from(new Uint8Array(tokenHashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+      const mediaTokenBytes = new Uint8Array(24);
+      crypto.getRandomValues(mediaTokenBytes);
+      const mediaToken = `pr_mt_${btoa(String.fromCharCode(...mediaTokenBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+      const mediaHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mediaToken));
+      const mediaTokenHash = Array.from(new Uint8Array(mediaHashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const mediaExpiresAt = new Date(now.getTime() + 2 * 60 * 1000).toISOString();
+
+      await env.DB.prepare(
+        `UPDATE extension_handoffs
+         SET consumed_at = ?1, media_token_hash = ?2, media_expires_at = ?3
+         WHERE token_hash = ?4 AND consumed_at IS NULL AND expires_at > ?1`
+      )
+        .bind(nowIso, mediaTokenHash, mediaExpiresAt, tokenHash)
+        .run();
+
+      const row = await env.DB.prepare(
+        `SELECT id, workspace_id, platform, payload_json
+         FROM extension_handoffs
+         WHERE token_hash = ?1 AND media_token_hash = ?2`
+      )
+        .bind(tokenHash, mediaTokenHash)
+        .first<{ id: string; workspace_id: string; platform: string | null; payload_json: string }>();
+
+      if (!row) {
+        return jsonResponse({ error: 'Handoff token is invalid, expired, or already used.' }, 409);
+      }
+
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+      } catch {
+        payload = {};
+      }
+      const platform = isSupportedPlatform(row.platform) ? row.platform : 'linkedin';
+      let selectors: unknown = DEFAULT_SELECTOR_CONFIGS[platform];
+      try {
+        const dbSel = await env.DB.prepare(
+          `SELECT config_json FROM selector_configs
+           WHERE platform = ?1 AND surface = 'composer' AND status = 'active'
+           ORDER BY version DESC LIMIT 1`
+        )
+          .bind(platform)
+          .first<{ config_json: string }>();
+        if (dbSel?.config_json) {
+          selectors = JSON.parse(dbSel.config_json);
+        }
+      } catch {
+        // Fallback to built-in declarative selectors
+      }
+
+      return jsonResponse(
+        {
+          handoffId: row.id,
+          payload,
+          mediaToken,
+          mediaExpiresAt,
+          selectors,
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
+    }
+
+    // Stream an attached media file strictly authorized by a scoped 2-minute extension mediaToken
+    const extMediaMatch = /^\/api\/extension\/media\/([^/]+)$/.exec(url.pathname);
+    if (extMediaMatch && request.method === 'GET') {
+      if (!env.DB || !env.MEDIA_BUCKET) {
+        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      }
+      const authHeader = request.headers.get('authorization') || '';
+      const rawMediaToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!rawMediaToken.startsWith('pr_mt_') || rawMediaToken.length > 128) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const mediaHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawMediaToken));
+      const mediaTokenHash = Array.from(new Uint8Array(mediaHashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      const nowIso = new Date().toISOString();
+      const handoff = await env.DB.prepare(
+        `SELECT workspace_id, payload_json FROM extension_handoffs
+         WHERE media_token_hash = ?1 AND media_expires_at > ?2`
+      )
+        .bind(mediaTokenHash, nowIso)
+        .first<{ workspace_id: string; payload_json: string }>();
+      if (!handoff) {
+        return jsonResponse({ error: 'Media token invalid or expired.' }, 401);
+      }
+      const mediaId = decodeURIComponent(extMediaMatch[1]);
+      let allowedIds = new Set<string>();
+      try {
+        const parsed = JSON.parse(handoff.payload_json) as { media?: Array<{ id?: string; source?: string }> };
+        allowedIds = new Set(
+          (parsed.media ?? [])
+            .filter((m) => m.source === 'asset' && typeof m.id === 'string')
+            .map((m) => m.id as string)
+        );
+      } catch {
+        allowedIds = new Set();
+      }
+      if (!allowedIds.has(mediaId)) {
+        return jsonResponse({ error: 'Media asset is not attached to this handoff.' }, 403);
+      }
+      const row = await env.DB.prepare(
+        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
+         FROM media_assets WHERE id = ?1`
+      )
+        .bind(mediaId)
+        .first<{
+          workspace_id: string;
+          object_key: string;
+          mime_type: string;
+          original_filename: string;
+          external_url: string | null;
+          storage_deleted_at: string | null;
+        }>();
+      if (!row || row.storage_deleted_at || row.workspace_id !== handoff.workspace_id || row.external_url) {
+        return jsonResponse({ error: 'Media asset not found.' }, 404);
+      }
+      const object = await env.MEDIA_BUCKET.get(row.object_key);
+      if (!object || !object.body) {
+        return jsonResponse({ error: 'Media object not found in R2.' }, 404);
+      }
+      const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
+      return new Response(object.body, {
+        status: 200,
+        headers: {
+          'content-type': row.mime_type,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, no-store',
+          'content-disposition': `inline; filename="${safeName}"`,
+        },
+      });
+    }
+
+    // Extension reports fill_succeeded / fill_fallback using its scoped mediaToken
+    if (url.pathname === '/api/extension/handoffs/event' && request.method === 'POST') {
+      if (!env.DB) {
+        return jsonResponse({ error: 'DB binding is not configured.' }, 503);
+      }
+      const authHeader = request.headers.get('authorization') || '';
+      const rawMediaToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!rawMediaToken.startsWith('pr_mt_') || rawMediaToken.length > 128) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let body: { eventType?: unknown; note?: unknown } = {};
+      try {
+        body = (await request.json()) as { eventType?: unknown; note?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const eventType = body.eventType;
+      if (eventType !== 'fill_succeeded' && eventType !== 'fill_fallback') {
+        return jsonResponse({ error: 'Invalid eventType.' }, 400);
+      }
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+      const mediaHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawMediaToken));
+      const mediaTokenHash = Array.from(new Uint8Array(mediaHashBuf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      const nowIso = new Date().toISOString();
+      const handoff = await env.DB.prepare(
+        `SELECT id, workspace_id, variant_id FROM extension_handoffs
+         WHERE media_token_hash = ?1 AND media_expires_at > ?2`
+      )
+        .bind(mediaTokenHash, nowIso)
+        .first<{ id: string; workspace_id: string; variant_id: string }>();
+      if (!handoff) {
+        return jsonResponse({ error: 'Media token invalid or expired.' }, 401);
+      }
+      await env.DB.prepare(
+        `UPDATE extension_handoffs
+         SET last_event_type = ?1, last_event_note = ?2, last_event_at = ?3
+         WHERE id = ?4`
+      )
+        .bind(eventType, note, nowIso, handoff.id)
+        .run();
+      await env.DB.prepare(
+        `INSERT INTO publish_events (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
+         VALUES (?1, ?2, ?3, 'extension', ?4, ?5, ?6)`
+      )
+        .bind(
+          `evt_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          handoff.workspace_id,
+          handoff.variant_id,
+          eventType,
+          JSON.stringify({ note, handoffId: handoff.id }),
+          nowIso
+        )
+        .run();
+      return jsonResponse({ ok: true });
+    }
+
+    // Authenticated user polls handoff status so the dashboard reflects real extension fill outcome
+    const hoStatusMatch = /^\/api\/extension\/handoffs\/([^/]+)\/status$/.exec(url.pathname);
+    if (hoStatusMatch && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const handoffId = decodeURIComponent(hoStatusMatch[1]);
+      const row = await env.DB.prepare(
+        `SELECT id, workspace_id, consumed_at, last_event_type, last_event_note, last_event_at, expires_at
+         FROM extension_handoffs WHERE id = ?1`
+      )
+        .bind(handoffId)
+        .first<{
+          id: string;
+          workspace_id: string;
+          consumed_at: string | null;
+          last_event_type: string | null;
+          last_event_note: string | null;
+          last_event_at: string | null;
+          expires_at: string;
+        }>();
+      if (!row || (row.workspace_id !== wsId && ctx.user.role !== 'admin')) {
+        return jsonResponse({ error: 'Handoff not found.' }, 404);
+      }
+      return jsonResponse(
+        {
+          id: row.id,
+          consumedAt: row.consumed_at,
+          lastEventType: row.last_event_type,
+          lastEventNote: row.last_event_note,
+          lastEventAt: row.last_event_at,
+          expiresAt: row.expires_at,
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
+    }
+
+    // Download the packaged Chrome MV3 companion extension zip from static assets
+    if (url.pathname === '/api/extension/download' && request.method === 'GET') {
+      const zipRes = await env.ASSETS.fetch(new Request(new URL('/postrouter-extension.zip', url.origin)));
+      if (!zipRes.ok) {
+        return jsonResponse({ error: 'Extension package not found.' }, 404);
+      }
+      return new Response(zipRes.body, {
+        status: 200,
+        headers: {
+          'content-type': 'application/zip',
+          'content-disposition': 'attachment; filename="postrouter-extension.zip"',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'public, max-age=300',
+        },
+      });
+    }
+
+    // Declarative selector config served from KV edge cache (backed by D1, with built-in defaults)
     if (url.pathname === '/api/extension/selectors' && request.method === 'GET') {
       const platform = url.searchParams.get('platform');
       const surface = url.searchParams.get('surface') ?? 'composer';
-      if (!platform) {
-        return jsonResponse({ error: 'Missing platform query param' }, 400);
+      if (!platform || !isSupportedPlatform(platform)) {
+        return jsonResponse({ error: 'Missing or unsupported platform query param' }, 400);
       }
-      if (!env.SELECTORS_KV || !env.DB) {
-        return jsonResponse(
-          { error: 'KV/D1 bindings are not configured yet in wrangler.jsonc' },
-          503
-        );
+      if (env.SELECTORS_KV && env.DB) {
+        const cacheKey = `selectors:${platform}:${surface}`;
+        const cached = await env.SELECTORS_KV.get(cacheKey, 'text');
+        if (cached) {
+          return new Response(cached, {
+            status: 200,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'public, max-age=300',
+              'x-cache': 'KV-HIT',
+            },
+          });
+        }
+
+        try {
+          const row = await env.DB.prepare(
+            `SELECT config_json, version FROM selector_configs
+             WHERE platform = ?1 AND surface = ?2 AND status = 'active'
+             ORDER BY version DESC LIMIT 1`
+          )
+            .bind(platform, surface)
+            .first<{ config_json: string; version: number }>();
+
+          if (row) {
+            await env.SELECTORS_KV.put(cacheKey, row.config_json, { expirationTtl: 3600 });
+            return new Response(row.config_json, {
+              status: 200,
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'public, max-age=300',
+                'x-cache': 'D1-MISS',
+              },
+            });
+          }
+        } catch {
+          // fall through to built-in default selectors
+        }
       }
 
-      const cacheKey = `selectors:${platform}:${surface}`;
-      const cached = await env.SELECTORS_KV.get(cacheKey, 'text');
-      if (cached) {
-        return new Response(cached, {
-          status: 200,
-          headers: {
-            'content-type': 'application/json; charset=utf-8',
-            'cache-control': 'public, max-age=300',
-            'x-cache': 'KV-HIT',
-          },
-        });
-      }
-
-      const row = await env.DB.prepare(
-        `SELECT config_json, version FROM selector_configs
-         WHERE platform = ?1 AND surface = ?2 AND status = 'active'
-         ORDER BY version DESC LIMIT 1`
-      )
-        .bind(platform, surface)
-        .first<{ config_json: string; version: number }>();
-
-      if (!row) {
-        return jsonResponse({ error: 'Selector config not found' }, 404);
-      }
-
-      await env.SELECTORS_KV.put(cacheKey, row.config_json, { expirationTtl: 3600 });
-      return new Response(row.config_json, {
-        status: 200,
-        headers: {
-          'content-type': 'application/json; charset=utf-8',
-          'cache-control': 'public, max-age=300',
-          'x-cache': 'D1-MISS',
-        },
+      return jsonResponse(DEFAULT_SELECTOR_CONFIGS[platform], 200, {
+        'cache-control': 'public, max-age=300',
+        'x-cache': 'DEFAULT',
       });
     }
 

@@ -1,0 +1,402 @@
+// PostRouter Open & Fill — Declarative Composer Filler
+// Uses safe DOM APIs only (zero innerHTML / eval / remote scripts).
+// Attaches real File objects via DataTransfer & <input type="file"> (or ClipboardEvent paste fallback).
+// NEVER clicks Publish / Post.
+
+(() => {
+  if (window.__postrouterFillerBound) return;
+  window.__postrouterFillerBound = true;
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function queryFirst(selectors) {
+    if (!Array.isArray(selectors)) return null;
+    for (const sel of selectors) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      try {
+        const el = document.querySelector(sel);
+        if (el) return el;
+      } catch {
+        // Ignore invalid selector entries safely
+      }
+    }
+    return null;
+  }
+
+  async function waitForSelector(selectors, timeoutMs = 10000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = queryFirst(selectors);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
+  function buildFullText(payload) {
+    const parts = [];
+    if (payload.title && payload.title.trim()) {
+      parts.push(payload.title.trim());
+    }
+    if (payload.body && payload.body.trim()) {
+      parts.push(payload.body.trim());
+    }
+    if (payload.targetUrl && payload.targetUrl.trim()) {
+      const url = payload.targetUrl.trim();
+      const bodyText = parts.join('\n');
+      if (!bodyText.includes(url)) {
+        parts.push(url);
+      }
+    }
+    const tags = Array.isArray(payload.hashtags)
+      ? payload.hashtags
+          .map((t) => String(t).replace(/^#/, '').trim())
+          .filter(Boolean)
+          .map((t) => `#${t}`)
+      : [];
+    if (tags.length > 0) {
+      parts.push(tags.join(' '));
+    }
+    return parts.join('\n\n');
+  }
+
+  function base64ToFile(fileData) {
+    const binary = atob(fileData.base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], fileData.name || 'media', {
+      type: fileData.mimeType || 'image/jpeg',
+      lastModified: Date.now(),
+    });
+  }
+
+  function fillInputValue(el, value) {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (setter) {
+      setter.call(el, value);
+    } else {
+      el.value = value;
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function fillContentEditable(el, text) {
+    el.focus();
+    await sleep(120);
+
+    // 1. Try ClipboardEvent paste (works cleanly with LinkedIn Quill, X Draft.js, ProseMirror, TipTap)
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      const pasteEvent = new ClipboardEvent('paste', {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true,
+      });
+      const notCancelled = el.dispatchEvent(pasteEvent);
+      await sleep(250);
+      const current = (el.textContent || '').trim();
+      if (current.length >= Math.min(8, text.trim().length)) {
+        return true;
+      }
+      if (!notCancelled && current.length > 0) {
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    // 2. Try execCommand insertText (widely supported for contenteditable editors)
+    try {
+      el.focus();
+      document.execCommand('selectAll', false, null);
+      const ok = document.execCommand('insertText', false, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      if (ok && (el.textContent || '').trim().length > 0) {
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    return false;
+  }
+
+  async function attachMediaFiles(editorEl, selectors, filePayloads) {
+    if (!Array.isArray(filePayloads) || filePayloads.length === 0) {
+      return { attached: 0, method: 'none' };
+    }
+
+    const fileObjects = filePayloads.map(base64ToFile);
+    const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+
+    // 1. Check if a matching <input type="file"> already exists
+    let fileInput = queryFirst(mediaSelectors);
+
+    // 2. On LinkedIn / Facebook, click the "Add media" button if needed to mount <input type="file">
+    if (!fileInput && Array.isArray(selectors?.mediaButtonSelectors)) {
+      const mediaBtn = queryFirst(selectors.mediaButtonSelectors);
+      if (mediaBtn) {
+        mediaBtn.click();
+        fileInput = await waitForSelector(mediaSelectors, 4000);
+      }
+    }
+
+    if (fileInput) {
+      try {
+        const dt = new DataTransfer();
+        for (const f of fileObjects) {
+          dt.items.add(f);
+        }
+        const filesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')?.set;
+        if (filesSetter) {
+          filesSetter.call(fileInput, dt.files);
+        } else {
+          fileInput.files = dt.files;
+        }
+        fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        return { attached: fileObjects.length, method: 'file_input' };
+      } catch {
+        // Fall through to ClipboardEvent paste
+      }
+    }
+
+    // 3. Fallback: dispatch ClipboardEvent('paste') with real File objects on the composer editor
+    if (editorEl) {
+      try {
+        const dt = new DataTransfer();
+        for (const f of fileObjects) {
+          dt.items.add(f);
+        }
+        editorEl.focus();
+        editorEl.dispatchEvent(
+          new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        return { attached: fileObjects.length, method: 'paste_event' };
+      } catch {
+        // Fall through
+      }
+    }
+
+    return { attached: 0, method: 'unavailable' };
+  }
+
+  function showStatusBanner({ title, message, tone, copyText, reminders }) {
+    const existing = document.getElementById('postrouter-fill-banner');
+    if (existing) existing.remove();
+
+    const palette =
+      tone === 'success'
+        ? { bg: '#F0FDF4', border: '#86EFAC', fg: '#14532D' }
+        : { bg: '#FFFBEB', border: '#FCD34D', fg: '#78350F' };
+
+    const card = document.createElement('div');
+    card.id = 'postrouter-fill-banner';
+    Object.assign(card.style, {
+      position: 'fixed',
+      right: '20px',
+      bottom: '20px',
+      zIndex: '2147483647',
+      maxWidth: '360px',
+      background: palette.bg,
+      border: `1px solid ${palette.border}`,
+      color: palette.fg,
+      borderRadius: '10px',
+      padding: '12px 14px',
+      boxShadow: '0 10px 25px rgba(16,24,40,0.16)',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      fontSize: '12px',
+      lineHeight: '1.45',
+    });
+
+    const header = document.createElement('div');
+    Object.assign(header.style, {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: '8px',
+      fontWeight: '600',
+      fontSize: '13px',
+      marginBottom: '4px',
+    });
+    const titleEl = document.createElement('span');
+    titleEl.textContent = title;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '×';
+    Object.assign(closeBtn.style, {
+      border: 'none',
+      background: 'transparent',
+      color: palette.fg,
+      fontSize: '16px',
+      lineHeight: '1',
+      cursor: 'pointer',
+      padding: '0 2px',
+    });
+    closeBtn.addEventListener('click', () => card.remove());
+    header.append(titleEl, closeBtn);
+    card.appendChild(header);
+
+    const bodyEl = document.createElement('div');
+    bodyEl.textContent = message;
+    card.appendChild(bodyEl);
+
+    if (Array.isArray(reminders) && reminders.length > 0) {
+      const ul = document.createElement('ul');
+      Object.assign(ul.style, {
+        margin: '6px 0 0',
+        paddingLeft: '16px',
+        fontSize: '11px',
+      });
+      for (const r of reminders) {
+        const li = document.createElement('li');
+        li.textContent = String(r);
+        ul.appendChild(li);
+      }
+      card.appendChild(ul);
+    }
+
+    if (copyText) {
+      const actions = document.createElement('div');
+      Object.assign(actions.style, { marginTop: '8px', display: 'flex', gap: '8px' });
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.textContent = 'Copy Text Fallback';
+      Object.assign(copyBtn.style, {
+        background: '#FFFFFF',
+        color: '#101828',
+        border: '1px solid #D0D5DD',
+        borderRadius: '6px',
+        padding: '4px 10px',
+        fontSize: '11px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      });
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(copyText);
+          copyBtn.textContent = 'Copied!';
+        } catch {
+          copyBtn.textContent = 'Select manually';
+        }
+      });
+      actions.appendChild(copyBtn);
+      card.appendChild(actions);
+    }
+
+    document.body.appendChild(card);
+  }
+
+  async function runFill({ payload, selectors, files, warnings }) {
+    const fullText = buildFullText(payload);
+
+    // 1. Open composer modal if platform needs a click (e.g., LinkedIn "Start a post")
+    let editorEl = queryFirst(selectors?.fields?.body?.selectors || []);
+    if (!editorEl && Array.isArray(selectors?.openComposerButtonSelectors)) {
+      const triggerBtn = await waitForSelector(selectors.openComposerButtonSelectors, 6000);
+      if (triggerBtn) {
+        triggerBtn.click();
+        await sleep(800);
+      }
+    }
+
+    // 2. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
+    let titleFilled = true;
+    if (payload.title && Array.isArray(selectors?.fields?.title?.selectors)) {
+      const titleEl = await waitForSelector(selectors.fields.title.selectors, 3000);
+      if (titleEl) {
+        fillInputValue(titleEl, payload.title);
+      } else {
+        titleFilled = false;
+      }
+    }
+
+    // 3. Fill main body copy
+    editorEl = await waitForSelector(
+      selectors?.fields?.body?.selectors || ['div[contenteditable="true"]', 'textarea'],
+      10000
+    );
+    let bodyFilled = false;
+    if (editorEl) {
+      if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
+        fillInputValue(editorEl, fullText);
+        bodyFilled = true;
+      } else {
+        bodyFilled = await fillContentEditable(editorEl, fullText);
+      }
+    }
+
+    // 4. Attach real image / video files
+    const mediaResult = await attachMediaFiles(editorEl, selectors, files);
+    const allMediaAttached = !files.length || mediaResult.attached >= files.length;
+    const reminders = [...(selectors?.checklistReminders || [])];
+    if (payload.aiDisclosureRequired) {
+      reminders.unshift('Required: tick the AI-generated content disclosure box before posting.');
+    }
+    if (Array.isArray(warnings) && warnings.length > 0) {
+      reminders.push(...warnings);
+    }
+
+    if (bodyFilled && allMediaAttached) {
+      const mediaNote =
+        files.length > 0
+          ? `${mediaResult.attached} real media file${mediaResult.attached === 1 ? '' : 's'} attached via ${mediaResult.method}.`
+          : 'No media attached.';
+      const note = `Draft filled on ${payload.platform}. ${mediaNote} Stopped before Publish.`;
+      showStatusBanner({
+        title: 'PostRouter — Draft Ready',
+        message: `${mediaNote} Review your post and click Publish manually.`,
+        tone: 'success',
+        copyText: titleFilled ? null : fullText,
+        reminders,
+      });
+      chrome.runtime.sendMessage({
+        type: 'POSTROUTER_FILL_RESULT',
+        eventType: 'fill_succeeded',
+        note,
+      });
+    } else {
+      const reasons = [];
+      if (!bodyFilled) reasons.push('text editor selector missed');
+      if (!allMediaAttached) reasons.push(`attached ${mediaResult.attached}/${files.length} media files`);
+      const note = `Fallback needed on ${payload.platform}: ${reasons.join(', ')}.`;
+      showStatusBanner({
+        title: 'PostRouter — Manual Paste Needed',
+        message: `Could not auto-fill everything (${reasons.join(', ')}). Use Copy Text Fallback and press Ctrl/Cmd+V.`,
+        tone: 'warning',
+        copyText: fullText,
+        reminders,
+      });
+      chrome.runtime.sendMessage({
+        type: 'POSTROUTER_FILL_RESULT',
+        eventType: 'fill_fallback',
+        note,
+      });
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || message.type !== 'POSTROUTER_FILL_DRAFT') return false;
+    runFill(message).catch((err) => {
+      chrome.runtime.sendMessage({
+        type: 'POSTROUTER_FILL_RESULT',
+        eventType: 'fill_fallback',
+        note: err?.message || 'Unexpected filler error.',
+      });
+    });
+    sendResponse({ ok: true });
+    return false;
+  });
+})();

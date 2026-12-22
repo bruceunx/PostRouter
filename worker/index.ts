@@ -99,6 +99,76 @@ function userWorkspaceId(userId: string): string {
   return `ws_${userId}`;
 }
 
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
+const BILIBILI_HOSTS = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const BILIBILI_ID_RE = /^(BV[0-9A-Za-z]{10}|av[0-9]+)$/i;
+
+function parseExternalVideoUrl(raw: unknown): {
+  provider: 'youtube' | 'bilibili';
+  videoId: string;
+  canonicalUrl: string;
+  thumbnailUrl: string | null;
+} | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (YOUTUBE_HOSTS.has(host)) {
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    } else if (parsed.pathname === '/watch') {
+      videoId = parsed.searchParams.get('v') || '';
+    } else {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length >= 2 && (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live')) {
+        videoId = segments[1];
+      }
+    }
+    if (!YOUTUBE_ID_RE.test(videoId)) return null;
+    return {
+      provider: 'youtube',
+      videoId,
+      canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    };
+  }
+  if (BILIBILI_HOSTS.has(host)) {
+    const match = /^\/video\/(BV[0-9A-Za-z]{10}|av[0-9]+)\/?/i.exec(parsed.pathname);
+    if (!match) return null;
+    const rawId = match[1];
+    const videoId = rawId.toLowerCase().startsWith('bv') ? `BV${rawId.slice(2)}` : rawId.toLowerCase();
+    if (!BILIBILI_ID_RE.test(videoId)) return null;
+    return {
+      provider: 'bilibili',
+      videoId,
+      canonicalUrl: `https://www.bilibili.com/video/${videoId}`,
+      thumbnailUrl: null,
+    };
+  }
+  return null;
+}
+
+function sanitizeVideoTitle(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120);
+  return cleaned || fallback;
+}
+
+function deriveExternalThumbnail(provider: string | null, externalUrl: string | null): string | null {
+  if (provider !== 'youtube' || !externalUrl) return null;
+  const parsed = parseExternalVideoUrl(externalUrl);
+  return parsed?.thumbnailUrl ?? null;
+}
+
 function mapMediaRow(row: {
   id: string;
   storage_provider: string;
@@ -109,14 +179,29 @@ function mapMediaRow(row: {
   byte_size: number;
   width: number | null;
   height: number | null;
+  duration_sec?: number | null;
   sha256: string | null;
+  external_provider?: string | null;
+  external_url?: string | null;
   deleted_at: string | null;
   storage_deleted_at: string | null;
   created_at: string;
 }) {
+  const externalProvider =
+    row.external_provider === 'youtube' || row.external_provider === 'bilibili'
+      ? row.external_provider
+      : null;
+  const externalUrl = row.external_url || null;
+  const previewUrl = row.storage_deleted_at
+    ? null
+    : externalUrl
+      ? deriveExternalThumbnail(externalProvider, externalUrl)
+      : row.media_type === 'image'
+        ? `/api/media/${row.id}/file`
+        : null;
   return {
     id: row.id,
-    storageProvider: row.storage_provider,
+    storageProvider: externalProvider || row.storage_provider,
     objectKey: row.object_key,
     originalFilename: row.original_filename,
     mimeType: row.mime_type,
@@ -124,8 +209,11 @@ function mapMediaRow(row: {
     byteSize: row.byte_size,
     width: row.width,
     height: row.height,
+    durationSec: row.duration_sec ?? null,
     sha256: row.sha256,
-    previewUrl: row.media_type === 'image' && !row.storage_deleted_at ? `/api/media/${row.id}/file` : null,
+    externalProvider,
+    externalUrl,
+    previewUrl,
     deletedAt: row.deleted_at,
     storageDeletedAt: row.storage_deleted_at,
     createdAt: row.created_at,
@@ -163,11 +251,24 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         height INTEGER,
         duration_sec REAL,
         sha256 TEXT,
+        external_provider TEXT CHECK (external_provider IS NULL OR external_provider IN ('youtube', 'bilibili')),
+        external_url TEXT,
         deleted_at TEXT,
         storage_deleted_at TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
+    // Idempotently upgrade pre-existing D1 media_assets tables with external video columns.
+    const cols = await db
+      .prepare("SELECT name FROM pragma_table_info('media_assets')")
+      .all<{ name: string }>();
+    const colNames = new Set(cols.results.map((c) => c.name));
+    if (!colNames.has('external_provider')) {
+      await db.prepare('ALTER TABLE media_assets ADD COLUMN external_provider TEXT').run();
+    }
+    if (!colNames.has('external_url')) {
+      await db.prepare('ALTER TABLE media_assets ADD COLUMN external_url TEXT').run();
+    }
     mediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);
@@ -871,8 +972,8 @@ export default {
 
     // List authenticated user's media assets backed by Cloudflare D1 + R2
     if (url.pathname === '/api/media' && request.method === 'GET') {
-      if (!env.DB || !env.MEDIA_BUCKET || !env.BETTER_AUTH_SECRET) {
-        return jsonResponse({ error: 'R2/D1 media bindings are not configured.' }, 503);
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
       }
       const ctx = await getWorkerAuthedContext(request, env, url);
       if (!ctx) {
@@ -881,7 +982,8 @@ export default {
       const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
       const rows = await env.DB.prepare(
         `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
-                byte_size, width, height, sha256, deleted_at, storage_deleted_at, created_at
+                byte_size, width, height, duration_sec, sha256, external_provider, external_url,
+                deleted_at, storage_deleted_at, created_at
          FROM media_assets
          WHERE workspace_id = ?1 AND storage_deleted_at IS NULL
          ORDER BY created_at DESC
@@ -898,12 +1000,92 @@ export default {
           byte_size: number;
           width: number | null;
           height: number | null;
+          duration_sec: number | null;
           sha256: string | null;
+          external_provider: string | null;
+          external_url: string | null;
           deleted_at: string | null;
           storage_deleted_at: string | null;
           created_at: string;
         }>();
       return jsonResponse({ assets: rows.results.map(mapMediaRow) });
+    }
+
+    // Register an external long-video link (YouTube or Bilibili) without uploading large video bytes to R2
+    if (url.pathname === '/api/media/external' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let body: { url?: unknown; title?: unknown; durationSec?: unknown } = {};
+      try {
+        body = (await request.json()) as { url?: unknown; title?: unknown; durationSec?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const parsedVideo = parseExternalVideoUrl(body.url);
+      if (!parsedVideo) {
+        return jsonResponse(
+          { error: 'Please paste a full YouTube (youtube.com / youtu.be) or Bilibili (bilibili.com/video/BV...) URL.' },
+          400
+        );
+      }
+      let durationSec: number | null = null;
+      if (body.durationSec !== undefined && body.durationSec !== null && body.durationSec !== '') {
+        const num = Number(body.durationSec);
+        if (!Number.isFinite(num) || num <= 0 || num > 86_400) {
+          return jsonResponse({ error: 'Duration must be between 1 second and 24 hours.' }, 400);
+        }
+        durationSec = Math.round(num);
+      }
+      const defaultTitle =
+        parsedVideo.provider === 'youtube'
+          ? `YouTube Video (${parsedVideo.videoId})`
+          : `Bilibili Video (${parsedVideo.videoId})`;
+      const title = sanitizeVideoTitle(body.title, defaultTitle);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const id = `med_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const objectKey = `external/${wsId}/${id}-${parsedVideo.provider}-${parsedVideo.videoId}`;
+      const now = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO media_assets (
+          id, workspace_id, storage_provider, object_key, original_filename,
+          mime_type, media_type, byte_size, duration_sec, external_provider, external_url, created_at
+        ) VALUES (?1, ?2, 'r2', ?3, ?4, 'video/external', 'video', 0, ?5, ?6, ?7, ?8)`
+      )
+        .bind(id, wsId, objectKey, title, durationSec, parsedVideo.provider, parsedVideo.canonicalUrl, now)
+        .run();
+
+      return jsonResponse(
+        {
+          asset: mapMediaRow({
+            id,
+            storage_provider: 'r2',
+            object_key: objectKey,
+            original_filename: title,
+            mime_type: 'video/external',
+            media_type: 'video',
+            byte_size: 0,
+            width: null,
+            height: null,
+            duration_sec: durationSec,
+            sha256: null,
+            external_provider: parsedVideo.provider,
+            external_url: parsedVideo.canonicalUrl,
+            deleted_at: null,
+            storage_deleted_at: null,
+            created_at: now,
+          }),
+        },
+        201
+      );
     }
 
     // Upload media asset directly into Cloudflare R2 and record metadata in D1
@@ -1030,7 +1212,7 @@ export default {
       const mediaId = decodeURIComponent(mediaFileMatch[1]);
       const wsId = userWorkspaceId(ctx.user.id);
       const row = await env.DB.prepare(
-        `SELECT workspace_id, object_key, mime_type, original_filename, storage_deleted_at
+        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
          FROM media_assets WHERE id = ?1`
       )
         .bind(mediaId)
@@ -1039,6 +1221,7 @@ export default {
           object_key: string;
           mime_type: string;
           original_filename: string;
+          external_url: string | null;
           storage_deleted_at: string | null;
         }>();
       if (!row || row.storage_deleted_at) {
@@ -1046,6 +1229,9 @@ export default {
       }
       if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
         return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      if (row.external_url) {
+        return jsonResponse({ error: 'External video links do not have a stored file.' }, 404);
       }
       const object = await env.MEDIA_BUCKET.get(row.object_key);
       if (!object || !object.body) {
@@ -1065,7 +1251,12 @@ export default {
 
     // Soft-delete or restore a media asset (owner or admin)
     const mediaItemMatch = /^\/api\/media\/([^/]+)$/.exec(url.pathname);
-    if (mediaItemMatch && mediaItemMatch[1] !== 'cleanup' && request.method === 'PATCH') {
+    if (
+      mediaItemMatch &&
+      mediaItemMatch[1] !== 'cleanup' &&
+      mediaItemMatch[1] !== 'external' &&
+      request.method === 'PATCH'
+    ) {
       if (!isSameHostOrigin(request, url)) {
         return jsonResponse({ error: 'Invalid request origin.' }, 403);
       }
@@ -1121,13 +1312,15 @@ export default {
         return jsonResponse({ error: 'Admin access required.' }, 403);
       }
       const stale = await env.DB.prepare(
-        `SELECT id, object_key FROM media_assets
+        `SELECT id, object_key, external_url FROM media_assets
          WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
          LIMIT 50`
-      ).all<{ id: string; object_key: string }>();
+      ).all<{ id: string; object_key: string; external_url: string | null }>();
       const now = new Date().toISOString();
       for (const item of stale.results) {
-        await env.MEDIA_BUCKET.delete(item.object_key);
+        if (!item.external_url) {
+          await env.MEDIA_BUCKET.delete(item.object_key);
+        }
         await env.DB.prepare('UPDATE media_assets SET storage_deleted_at = ?1 WHERE id = ?2')
           .bind(now, item.id)
           .run();

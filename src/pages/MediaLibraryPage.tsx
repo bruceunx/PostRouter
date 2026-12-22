@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ClipboardCopy, ExternalLink, Link2, RotateCcw, Trash2, Upload, Video } from 'lucide-react';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import {
   cleanupDeletedMedia,
+  createExternalVideoAsset,
   listMediaAssets,
   updateMediaAssetStatus,
   uploadMediaFile,
   type ServerMediaAsset,
 } from '@/src/lib/mediaApi';
+import { formatVideoDuration, parseExternalVideoUrl } from '@/src/lib/videoLinks';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { cn, formatBytes, formatDateShort } from '@/src/lib/utils';
-import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import { cn, copyToClipboard, formatBytes, formatDateShort } from '@/src/lib/utils';
+import { Button, Input, Modal, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+
+const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export function MediaLibraryPage() {
   const { lang, t } = useI18n();
@@ -22,6 +26,12 @@ export function MediaLibraryPage() {
   const [uploading, setUploading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<'active' | 'trash'>('active');
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoTitleInput, setVideoTitleInput] = useState('');
+  const [videoMinutesInput, setVideoMinutesInput] = useState('');
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [savingLink, setSavingLink] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadAssets = useCallback(async () => {
@@ -46,6 +56,8 @@ export function MediaLibraryPage() {
   const shown = tab === 'active' ? activeAssets : trashAssets;
 
   const totalBytes = activeAssets.reduce((sum, m) => sum + m.byteSize, 0);
+  const linkedVideoCount = activeAssets.filter((m) => Boolean(m.externalUrl)).length;
+  const detectedVideo = parseExternalVideoUrl(videoUrlInput);
 
   const handleFileSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -54,8 +66,22 @@ export function MediaLibraryPage() {
     setUploading(true);
     try {
       let uploadedCount = 0;
+      let openedLinkPrompt = false;
       const newAssets: ServerMediaAsset[] = [];
       for (const file of files) {
+        if (file.size > MAX_DIRECT_UPLOAD_BYTES) {
+          const isVideo = file.type.startsWith('video/');
+          notify(
+            `${file.name}: ${isVideo ? t.media.fileTooLargeVideo : t.media.fileTooLarge}`,
+            'warning'
+          );
+          if (isVideo && !openedLinkPrompt) {
+            openedLinkPrompt = true;
+            setVideoTitleInput(file.name.replace(/\.[^.]+$/, ''));
+            setLinkModalOpen(true);
+          }
+          continue;
+        }
         const result = await uploadMediaFile(file);
         if (!result.ok || !result.asset) {
           notify(
@@ -78,6 +104,51 @@ export function MediaLibraryPage() {
       }
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleSaveVideoLink = async (e: FormEvent) => {
+    e.preventDefault();
+    setVideoError(null);
+    const parsed = parseExternalVideoUrl(videoUrlInput);
+    if (!parsed) {
+      setVideoError(t.media.invalidVideoUrl);
+      return;
+    }
+    let durationSec: number | null = null;
+    const trimmedMinutes = videoMinutesInput.trim();
+    if (trimmedMinutes) {
+      const minutes = Number(trimmedMinutes);
+      if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440) {
+        setVideoError(
+          lang === 'zh'
+            ? '时长请输入 1 到 1440 分钟之间的数字。'
+            : 'Duration must be between 0.1 and 1440 minutes.'
+        );
+        return;
+      }
+      durationSec = Math.round(minutes * 60);
+    }
+    setSavingLink(true);
+    try {
+      const result = await createExternalVideoAsset({
+        url: parsed.canonicalUrl,
+        title: videoTitleInput.trim() || undefined,
+        durationSec,
+      });
+      if (!result.ok || !result.asset) {
+        setVideoError(result.error || 'Could not save video link.');
+        return;
+      }
+      setAssets((prev) => [result.asset!, ...prev]);
+      setVideoUrlInput('');
+      setVideoTitleInput('');
+      setVideoMinutesInput('');
+      setLinkModalOpen(false);
+      setTab('active');
+      notify(t.media.linkedSaved, 'success');
+    } finally {
+      setSavingLink(false);
     }
   };
 
@@ -117,11 +188,19 @@ export function MediaLibraryPage() {
     );
   };
 
+  const summaryParts = [
+    isAdmin ? t.media.descPrefix : t.media.descMember,
+    `${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}`,
+  ];
+  if (linkedVideoCount > 0) {
+    summaryParts.push(`${linkedVideoCount} ${t.media.linkedCountSuffix}`);
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={t.media.title}
-        description={`${isAdmin ? t.media.descPrefix : t.media.descMember} · ${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}.`}
+        description={`${summaryParts.join(' · ')}.`}
         actions={
           <>
             <input
@@ -138,6 +217,17 @@ export function MediaLibraryPage() {
               </Button>
             )}
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setVideoError(null);
+                setLinkModalOpen(true);
+              }}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              {t.media.linkLongVideo}
+            </Button>
+            <Button
               variant="primary"
               size="sm"
               disabled={uploading}
@@ -149,6 +239,33 @@ export function MediaLibraryPage() {
           </>
         }
       />
+
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-[#F8FAFC] px-4 py-3 text-xs text-[#475467] sm:flex-row sm:items-center sm:justify-between dark:border-[#1E293B] dark:bg-[#0F172A]/80 dark:text-[#CBD5E1]">
+        <div className="flex items-start gap-2.5">
+          <Video className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+          <span>{t.media.externalVideoNote}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <a
+            href="https://studio.youtube.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+          >
+            YouTube Studio
+            <ExternalLink className="h-3 w-3" />
+          </a>
+          <a
+            href="https://member.bilibili.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+          >
+            {lang === 'zh' ? 'B站创作中心' : 'Bilibili Creator'}
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
 
       {loadError && (
         <div
@@ -200,60 +317,251 @@ export function MediaLibraryPage() {
         </Surface>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((asset) => (
-            <Surface key={asset.id} className="overflow-hidden flex flex-col">
-              <div className="h-44 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
-                <SafeImage
-                  src={asset.previewUrl}
-                  alt={asset.originalFilename}
-                  fallbackLabel={`${asset.mediaType.toUpperCase()} · ${formatBytes(asset.byteSize)}`}
-                  className="h-full w-full"
-                />
-              </div>
-              <div className="flex flex-1 flex-col p-4">
-                <div className="truncate text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                  {asset.originalFilename}
-                </div>
-                <div className="mt-1 font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#94A3B8]">
-                  {asset.mediaType.toUpperCase()} · {formatBytes(asset.byteSize)}
-                  {isAdmin ? ` · ${asset.storageProvider.toUpperCase()}` : ''}
-                </div>
-                {isAdmin && (
-                  <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
-                    {asset.objectKey}
-                  </div>
-                )}
-                <div className="mt-auto flex items-center justify-between border-t border-[#E4E7EC] pt-3 mt-3 dark:border-[#1E293B]">
-                  <span className="font-mono text-[11px] tabular-nums text-[#667085]">
-                    {tab === 'trash'
-                      ? `${t.media.deleted} ${formatDateShort(asset.deletedAt)}`
-                      : `${t.media.added} ${formatDateShort(asset.createdAt)}`}
-                  </span>
-                  {tab === 'active' ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleStatusChange(asset.id, 'soft_delete')}
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
+          {shown.map((asset) => {
+            const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
+            const providerLabel =
+              asset.externalProvider === 'youtube'
+                ? 'YouTube'
+                : asset.externalProvider === 'bilibili'
+                  ? 'Bilibili'
+                  : null;
+            const durationText = formatVideoDuration(asset.durationSec);
+
+            return (
+              <Surface key={asset.id} className="overflow-hidden flex flex-col">
+                <div className="relative h-44 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
+                  {isExternal && !asset.previewUrl ? (
+                    <div
+                      className={cn(
+                        'flex h-full w-full flex-col items-center justify-center gap-2',
+                        asset.externalProvider === 'bilibili'
+                          ? 'bg-gradient-to-br from-[#FCE7F3] to-[#DBEAFE] text-[#0F172A] dark:from-[#831843]/40 dark:to-[#1E3A8A]/40 dark:text-[#F8FAFC]'
+                          : 'bg-gradient-to-br from-[#FEE2E2] to-[#F1F5F9] text-[#0F172A] dark:from-[#7F1D1D]/40 dark:to-[#1E293B] dark:text-[#F8FAFC]'
+                      )}
                     >
-                      <Trash2 className="h-3 w-3" />
-                      {t.media.softDelete}
-                    </button>
+                      <Video className="h-7 w-7 opacity-80" />
+                      <span className="text-xs font-semibold tracking-wide">
+                        {providerLabel} · {t.media.externalBadge}
+                      </span>
+                    </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleStatusChange(asset.id, 'restore')}
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
+                    <SafeImage
+                      src={asset.previewUrl}
+                      alt={asset.originalFilename}
+                      fallbackLabel={
+                        isExternal
+                          ? `${providerLabel} · ${t.media.externalBadge}`
+                          : `${asset.mediaType.toUpperCase()} · ${formatBytes(asset.byteSize)}`
+                      }
+                      className="h-full w-full"
+                    />
+                  )}
+                  {providerLabel && (
+                    <span
+                      className={cn(
+                        'absolute left-2.5 top-2.5 rounded px-2 py-0.5 text-[11px] font-semibold text-white shadow-xs',
+                        asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                      )}
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      {t.media.restore}
-                    </button>
+                      {providerLabel}
+                    </span>
+                  )}
+                  {durationText && (
+                    <span className="absolute bottom-2.5 right-2.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white tabular-nums">
+                      {durationText}
+                    </span>
                   )}
                 </div>
-              </div>
-            </Surface>
-          ))}
+                <div className="flex flex-1 flex-col p-4">
+                  <div className="truncate text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+                    {asset.originalFilename}
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                    {isExternal
+                      ? `${t.media.externalBadge} · ${providerLabel}${durationText ? ` · ${durationText}` : ''}`
+                      : `${asset.mediaType.toUpperCase()} · ${formatBytes(asset.byteSize)}${isAdmin ? ` · ${asset.storageProvider.toUpperCase()}` : ''}`}
+                  </div>
+                  {isExternal && asset.externalUrl ? (
+                    <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
+                      {asset.externalUrl}
+                    </div>
+                  ) : (
+                    isAdmin && (
+                      <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
+                        {asset.objectKey}
+                      </div>
+                    )
+                  )}
+
+                  {isExternal && asset.externalUrl && tab === 'active' && (
+                    <div className="mt-3 flex items-center gap-2">
+                      <a
+                        href={asset.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        {t.media.openVideo}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await copyToClipboard(asset.externalUrl!);
+                          notify(t.media.linkCopied, 'success');
+                        }}
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                      >
+                        <ClipboardCopy className="h-3 w-3" />
+                        {t.media.copyLink}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="mt-auto flex items-center justify-between border-t border-[#E4E7EC] pt-3 mt-3 dark:border-[#1E293B]">
+                    <span className="font-mono text-[11px] tabular-nums text-[#667085]">
+                      {tab === 'trash'
+                        ? `${t.media.deleted} ${formatDateShort(asset.deletedAt)}`
+                        : `${t.media.added} ${formatDateShort(asset.createdAt)}`}
+                    </span>
+                    {tab === 'active' ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleStatusChange(asset.id, 'soft_delete')}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {t.media.softDelete}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleStatusChange(asset.id, 'restore')}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {t.media.restore}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </Surface>
+            );
+          })}
         </div>
       )}
+
+      <Modal
+        open={linkModalOpen}
+        onClose={() => {
+          setLinkModalOpen(false);
+          setVideoError(null);
+        }}
+        title={t.media.linkModalTitle}
+        description={t.media.linkModalDesc}
+      >
+        <form onSubmit={(e) => void handleSaveVideoLink(e)} className="space-y-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <a
+              href="https://studio.youtube.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#101828] hover:border-[#DC2626] hover:text-[#DC2626] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {t.media.uploadOnYoutube}
+            </a>
+            <a
+              href="https://member.bilibili.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#101828] hover:border-[#00A1D6] hover:text-[#00A1D6] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {t.media.uploadOnBilibili}
+            </a>
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+                {t.media.videoUrlLabel}
+              </label>
+              {detectedVideo && (
+                <span
+                  className={cn(
+                    'rounded px-1.5 py-0.5 text-[11px] font-semibold text-white',
+                    detectedVideo.provider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                  )}
+                >
+                  {detectedVideo.provider === 'youtube' ? 'YouTube' : 'Bilibili'}
+                </span>
+              )}
+            </div>
+            <Input
+              type="url"
+              required
+              value={videoUrlInput}
+              onChange={(e) => {
+                setVideoUrlInput(e.target.value);
+                if (videoError) setVideoError(null);
+              }}
+              placeholder={t.media.videoUrlPlaceholder}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              {t.media.videoTitleLabel}
+            </label>
+            <Input
+              value={videoTitleInput}
+              onChange={(e) => setVideoTitleInput(e.target.value)}
+              placeholder={t.media.videoTitlePlaceholder}
+              maxLength={120}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              {t.media.videoDurationLabel}
+            </label>
+            <Input
+              type="number"
+              min="0.1"
+              max="1440"
+              step="0.1"
+              value={videoMinutesInput}
+              onChange={(e) => setVideoMinutesInput(e.target.value)}
+              placeholder="12.5"
+            />
+          </div>
+
+          {videoError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]"
+            >
+              {videoError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setLinkModalOpen(false)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={savingLink}>
+              <Link2 className="h-3.5 w-3.5" />
+              {savingLink ? t.login.submitting : t.media.saveVideoLink}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

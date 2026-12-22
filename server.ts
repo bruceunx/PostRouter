@@ -56,6 +56,76 @@ function userWorkspaceId(userId: string): string {
   return `ws_${userId}`;
 }
 
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
+const BILIBILI_HOSTS = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const BILIBILI_ID_RE = /^(BV[0-9A-Za-z]{10}|av[0-9]+)$/i;
+
+function parseExternalVideoUrl(raw: unknown): {
+  provider: 'youtube' | 'bilibili';
+  videoId: string;
+  canonicalUrl: string;
+  thumbnailUrl: string | null;
+} | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (YOUTUBE_HOSTS.has(host)) {
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    } else if (parsed.pathname === '/watch') {
+      videoId = parsed.searchParams.get('v') || '';
+    } else {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length >= 2 && (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live')) {
+        videoId = segments[1];
+      }
+    }
+    if (!YOUTUBE_ID_RE.test(videoId)) return null;
+    return {
+      provider: 'youtube',
+      videoId,
+      canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    };
+  }
+  if (BILIBILI_HOSTS.has(host)) {
+    const match = /^\/video\/(BV[0-9A-Za-z]{10}|av[0-9]+)\/?/i.exec(parsed.pathname);
+    if (!match) return null;
+    const rawId = match[1];
+    const videoId = rawId.toLowerCase().startsWith('bv') ? `BV${rawId.slice(2)}` : rawId.toLowerCase();
+    if (!BILIBILI_ID_RE.test(videoId)) return null;
+    return {
+      provider: 'bilibili',
+      videoId,
+      canonicalUrl: `https://www.bilibili.com/video/${videoId}`,
+      thumbnailUrl: null,
+    };
+  }
+  return null;
+}
+
+function sanitizeVideoTitle(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120);
+  return cleaned || fallback;
+}
+
+function deriveExternalThumbnail(provider: string | null, externalUrl: string | null): string | null {
+  if (provider !== 'youtube' || !externalUrl) return null;
+  const parsed = parseExternalVideoUrl(externalUrl);
+  return parsed?.thumbnailUrl ?? null;
+}
+
 function mapMediaRow(row: {
   id: string;
   storage_provider: string;
@@ -66,14 +136,29 @@ function mapMediaRow(row: {
   byte_size: number;
   width: number | null;
   height: number | null;
+  duration_sec?: number | null;
   sha256: string | null;
+  external_provider?: string | null;
+  external_url?: string | null;
   deleted_at: string | null;
   storage_deleted_at: string | null;
   created_at: string;
 }) {
+  const externalProvider =
+    row.external_provider === 'youtube' || row.external_provider === 'bilibili'
+      ? row.external_provider
+      : null;
+  const externalUrl = row.external_url || null;
+  const previewUrl = row.storage_deleted_at
+    ? null
+    : externalUrl
+      ? deriveExternalThumbnail(externalProvider, externalUrl)
+      : row.media_type === 'image'
+        ? `/api/media/${row.id}/file`
+        : null;
   return {
     id: row.id,
-    storageProvider: row.storage_provider,
+    storageProvider: externalProvider || row.storage_provider,
     objectKey: row.object_key,
     originalFilename: row.original_filename,
     mimeType: row.mime_type,
@@ -81,8 +166,11 @@ function mapMediaRow(row: {
     byteSize: row.byte_size,
     width: row.width,
     height: row.height,
+    durationSec: row.duration_sec ?? null,
     sha256: row.sha256,
-    previewUrl: row.media_type === 'image' && !row.storage_deleted_at ? `/api/media/${row.id}/file` : null,
+    externalProvider,
+    externalUrl,
+    previewUrl,
     deletedAt: row.deleted_at,
     storageDeletedAt: row.storage_deleted_at,
     createdAt: row.created_at,
@@ -185,11 +273,21 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       height INTEGER,
       duration_sec REAL,
       sha256 TEXT,
+      external_provider TEXT CHECK (external_provider IS NULL OR external_provider IN ('youtube', 'bilibili')),
+      external_url TEXT,
       deleted_at TEXT,
       storage_deleted_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
   `);
+  const cols = sqlite.prepare('PRAGMA table_info("media_assets")').all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('external_provider')) {
+    sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_provider TEXT;');
+  }
+  if (!colNames.has('external_url')) {
+    sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_url TEXT;');
+  }
   const wsId = userWorkspaceId(user.id);
   sqlite
     .prepare(
@@ -650,7 +748,8 @@ async function startServer(): Promise<void> {
     const rows = sqlite
       .prepare(
         `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
-                byte_size, width, height, sha256, deleted_at, storage_deleted_at, created_at
+                byte_size, width, height, duration_sec, sha256, external_provider, external_url,
+                deleted_at, storage_deleted_at, created_at
          FROM media_assets
          WHERE workspace_id = ? AND storage_deleted_at IS NULL
          ORDER BY created_at DESC
@@ -666,12 +765,84 @@ async function startServer(): Promise<void> {
       byte_size: number;
       width: number | null;
       height: number | null;
+      duration_sec: number | null;
       sha256: string | null;
+      external_provider: string | null;
+      external_url: string | null;
       deleted_at: string | null;
       storage_deleted_at: string | null;
       created_at: string;
     }>;
     res.json({ assets: rows.map(mapMediaRow) });
+  });
+
+  // Register an external long-video link (YouTube or Bilibili)
+  app.post('/api/media/external', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = (req.body ?? {}) as { url?: unknown; title?: unknown; durationSec?: unknown };
+    const parsedVideo = parseExternalVideoUrl(body.url);
+    if (!parsedVideo) {
+      res.status(400).json({
+        error: 'Please paste a full YouTube (youtube.com / youtu.be) or Bilibili (bilibili.com/video/BV...) URL.',
+      });
+      return;
+    }
+    let durationSec: number | null = null;
+    if (body.durationSec !== undefined && body.durationSec !== null && body.durationSec !== '') {
+      const num = Number(body.durationSec);
+      if (!Number.isFinite(num) || num <= 0 || num > 86_400) {
+        res.status(400).json({ error: 'Duration must be between 1 second and 24 hours.' });
+        return;
+      }
+      durationSec = Math.round(num);
+    }
+    const defaultTitle =
+      parsedVideo.provider === 'youtube'
+        ? `YouTube Video (${parsedVideo.videoId})`
+        : `Bilibili Video (${parsedVideo.videoId})`;
+    const title = sanitizeVideoTitle(body.title, defaultTitle);
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const id = `med_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const objectKey = `external/${wsId}/${id}-${parsedVideo.provider}-${parsedVideo.videoId}`;
+    const now = new Date().toISOString();
+
+    sqlite
+      .prepare(
+        `INSERT INTO media_assets (
+          id, workspace_id, storage_provider, object_key, original_filename,
+          mime_type, media_type, byte_size, duration_sec, external_provider, external_url, created_at
+        ) VALUES (?, ?, 'r2', ?, ?, 'video/external', 'video', 0, ?, ?, ?, ?)`
+      )
+      .run(id, wsId, objectKey, title, durationSec, parsedVideo.provider, parsedVideo.canonicalUrl, now);
+
+    res.status(201).json({
+      asset: mapMediaRow({
+        id,
+        storage_provider: 'r2',
+        object_key: objectKey,
+        original_filename: title,
+        mime_type: 'video/external',
+        media_type: 'video',
+        byte_size: 0,
+        width: null,
+        height: null,
+        duration_sec: durationSec,
+        sha256: null,
+        external_provider: parsedVideo.provider,
+        external_url: parsedVideo.canonicalUrl,
+        deleted_at: null,
+        storage_deleted_at: null,
+        created_at: now,
+      }),
+    });
   });
 
   // Upload media asset (raw binary with Content-Type and X-File-Name)
@@ -779,7 +950,7 @@ async function startServer(): Promise<void> {
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     const row = sqlite
       .prepare(
-        `SELECT workspace_id, object_key, mime_type, original_filename, storage_deleted_at
+        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
          FROM media_assets WHERE id = ?`
       )
       .get(req.params.mediaId) as {
@@ -787,6 +958,7 @@ async function startServer(): Promise<void> {
       object_key: string;
       mime_type: string;
       original_filename: string;
+      external_url: string | null;
       storage_deleted_at: string | null;
     } | undefined;
     if (!row || row.storage_deleted_at) {
@@ -795,6 +967,10 @@ async function startServer(): Promise<void> {
     }
     if (row.workspace_id !== wsId && ctx.user.role !== 'admin') {
       res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    if (row.external_url) {
+      res.status(404).json({ error: 'External video links do not have a stored file.' });
       return;
     }
     const filePath = resolveSafeMediaPath(row.object_key);
@@ -860,19 +1036,21 @@ async function startServer(): Promise<void> {
     }
     const stale = sqlite
       .prepare(
-        `SELECT id, object_key FROM media_assets
+        `SELECT id, object_key, external_url FROM media_assets
          WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
          LIMIT 50`
       )
-      .all() as Array<{ id: string; object_key: string }>;
+      .all() as Array<{ id: string; object_key: string; external_url: string | null }>;
     const now = new Date().toISOString();
     for (const item of stale) {
-      const filePath = resolveSafeMediaPath(item.object_key);
-      if (filePath && fs.existsSync(filePath)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch {
-          // ignore
+      if (!item.external_url) {
+        const filePath = resolveSafeMediaPath(item.object_key);
+        if (filePath && fs.existsSync(filePath)) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {
+            // ignore
+          }
         }
       }
       sqlite.prepare('UPDATE media_assets SET storage_deleted_at = ? WHERE id = ?').run(now, item.id);

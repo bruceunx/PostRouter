@@ -10,7 +10,10 @@ export interface ServerMediaAsset {
   byteSize: number;
   width: number | null;
   height: number | null;
+  durationSec: number | null;
   sha256: string | null;
+  externalProvider: 'youtube' | 'bilibili' | null;
+  externalUrl: string | null;
   previewUrl: string | null;
   deletedAt: string | null;
   storageDeletedAt: string | null;
@@ -76,6 +79,35 @@ export async function uploadMediaFile(file: File): Promise<{
     return { ok: true, asset: data.asset };
   } catch {
     return { ok: false, error: 'Unable to upload file.' };
+  }
+}
+
+export async function createExternalVideoAsset(payload: {
+  url: string;
+  title?: string;
+  durationSec?: number | null;
+}): Promise<{
+  ok: boolean;
+  asset?: ServerMediaAsset;
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/media/external', {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildMediaHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      asset?: ServerMediaAsset;
+      error?: string;
+    };
+    if (!res.ok || !data.asset) {
+      return { ok: false, error: data.error || 'Could not save video link.' };
+    }
+    return { ok: true, asset: data.asset };
+  } catch {
+    return { ok: false, error: 'Unable to reach media server.' };
   }
 }
 

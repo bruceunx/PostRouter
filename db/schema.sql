@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS media_assets (
   height INTEGER,
   duration_sec REAL,
   sha256 TEXT,
+  external_provider TEXT CHECK (external_provider IS NULL OR external_provider IN ('youtube', 'bilibili')),
+  external_url TEXT,
   deleted_at TEXT,
   storage_deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))

@@ -9,9 +9,11 @@ import {
   ClipboardCopy,
   Code2,
   ExternalLink,
+  Link2,
   Plus,
   Send,
   Trash2,
+  Video,
 } from 'lucide-react';
 import {
   buildDirectIntentUrl,
@@ -27,6 +29,7 @@ import {
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
+import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, downloadTextFile, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
@@ -111,6 +114,19 @@ export function PostEditorPage({
   const [publishUrlInput, setPublishUrlInput] = useState('');
   const [addVariantOpen, setAddVariantOpen] = useState(false);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
+  const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void listMediaAssets().then((res) => {
+      if (active && res.ok) {
+        setServerMedia(res.assets);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (existingPost) {
@@ -358,7 +374,33 @@ export function PostEditorPage({
   const titleLen = activeVariant ? countChars(activeVariant.title) : 0;
   const titleOver = Boolean(spec?.titleLimit && titleLen > spec.titleLimit);
   const bodyOver = Boolean(spec && bodyLen > spec.bodyLimit);
-  const activeMediaLibrary = data.media.filter((m) => !m.deletedAt);
+  const activeMediaLibrary = (() => {
+    const serverActive = serverMedia
+      .filter((m) => !m.deletedAt && !m.storageDeletedAt)
+      .map((m) => ({
+        id: m.id,
+        originalFilename: m.originalFilename,
+        mediaType: m.mediaType,
+        previewUrl: m.previewUrl,
+        externalProvider: m.externalProvider,
+        externalUrl: m.externalUrl,
+      }));
+    const seen = new Set(serverActive.map((m) => m.id));
+    const localActive = data.media
+      .filter((m) => !m.deletedAt && !seen.has(m.id))
+      .map((m) => ({
+        id: m.id,
+        originalFilename: m.originalFilename,
+        mediaType: m.mediaType,
+        previewUrl: m.previewUrl,
+        externalProvider: null as 'youtube' | 'bilibili' | null,
+        externalUrl: null as string | null,
+      }));
+    return [...serverActive, ...localActive];
+  })();
+  const externalVideoAssets = activeMediaLibrary.filter(
+    (m) => Boolean(m.externalUrl && m.externalProvider)
+  );
   const unusedPlatforms = [...GLOBAL_PLATFORMS, ...CHINA_PLATFORMS].filter(
     (p) => !existingPost.variants.some((v) => v.platform === p)
   );
@@ -796,6 +838,77 @@ export function PostEditorPage({
                   </div>
                 </div>
 
+                {/* Long Video Links (YouTube / Bilibili) Quick Insert */}
+                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] dark:text-[#E2E8F0]">
+                      <Video className="h-3.5 w-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                      {t.editor.longVideosTitle}
+                    </div>
+                    <Link
+                      to="/media"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      {t.editor.addLongVideo}
+                    </Link>
+                  </div>
+                  {externalVideoAssets.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {externalVideoAssets.map((video) => {
+                        const alreadyInBody = Boolean(
+                          video.externalUrl && activeVariant.body.includes(video.externalUrl)
+                        );
+                        return (
+                          <button
+                            key={video.id}
+                            type="button"
+                            onClick={() => {
+                              if (!video.externalUrl) return;
+                              const label =
+                                video.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili';
+                              const line =
+                                lang === 'zh'
+                                  ? `完整视频（${label}）：${video.externalUrl}`
+                                  : `Watch full video (${label}): ${video.externalUrl}`;
+                              const nextBody = alreadyInBody
+                                ? activeVariant.body
+                                : activeVariant.body.trim()
+                                  ? `${activeVariant.body.trim()}\n\n${line}`
+                                  : line;
+                              const nextMediaIds = activeVariant.mediaAssetIds.includes(video.id)
+                                ? activeVariant.mediaAssetIds
+                                : [...activeVariant.mediaAssetIds, video.id];
+                              updateVariant(existingPost.id, activeVariant.id, {
+                                body: nextBody,
+                                targetUrl: activeVariant.targetUrl.trim()
+                                  ? activeVariant.targetUrl
+                                  : video.externalUrl,
+                                mediaAssetIds: nextMediaIds,
+                              });
+                              notify(t.editor.videoLinkInserted, 'success');
+                            }}
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1 text-xs text-[#101828] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:hover:bg-[#1E3A8A]/30"
+                          >
+                            <span
+                              className={cn(
+                                'shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold text-white',
+                                video.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                              )}
+                            >
+                              {video.externalProvider === 'youtube' ? 'YT' : 'BILI'}
+                            </span>
+                            <span className="truncate max-w-[180px]">{video.originalFilename}</span>
+                            <span className="shrink-0 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                              {alreadyInBody ? '✓' : `+ ${t.editor.insertLinkInCopy}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Attached Media Picker */}
                 <div>
                   <div className="mb-2 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
@@ -804,6 +917,7 @@ export function PostEditorPage({
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {activeMediaLibrary.map((asset) => {
                       const selected = activeVariant.mediaAssetIds.includes(asset.id);
+                      const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
                       return (
                         <button
                           key={asset.id}
@@ -821,13 +935,29 @@ export function PostEditorPage({
                               : 'border-[#E4E7EC] hover:border-[#98A2B3] dark:border-[#334155]'
                           )}
                         >
-                          <div className="h-20 w-full overflow-hidden">
+                          <div className="relative h-20 w-full overflow-hidden">
                             <SafeImage
                               src={asset.previewUrl}
                               alt={asset.originalFilename}
-                              fallbackLabel={asset.mediaType.toUpperCase()}
+                              fallbackLabel={
+                                isExternal
+                                  ? asset.externalProvider === 'youtube'
+                                    ? 'YOUTUBE'
+                                    : 'BILIBILI'
+                                  : asset.mediaType.toUpperCase()
+                              }
                               className="h-full w-full"
                             />
+                            {isExternal && (
+                              <span
+                                className={cn(
+                                  'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
+                                  asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                                )}
+                              >
+                                {asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili'}
+                              </span>
+                            )}
                           </div>
                           <div className="truncate px-2 py-1 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
                             {asset.originalFilename}

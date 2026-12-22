@@ -18,14 +18,27 @@
     return rects.length > 0;
   }
 
-  function queryFirst(selectors) {
-    if (!Array.isArray(selectors)) return null;
+  function stripDialogPrefix(sel) {
+    return sel
+      .replace(/^\s*div\[role=["']dialog["']\]\s*/i, '')
+      .replace(/^\s*\[role=["']dialog["']\]\s*/i, '')
+      .trim();
+  }
+
+  function queryFirst(selectors, root = document, options = {}) {
+    if (!Array.isArray(selectors) || !root) return null;
+    const { excludeInsideDialog = false } = options;
+    const isDialogRoot =
+      root !== document && typeof root.matches === 'function' && root.matches('[role="dialog"]');
     let firstMatch = null;
-    for (const sel of selectors) {
-      if (typeof sel !== 'string' || !sel.trim()) continue;
+    for (const rawSel of selectors) {
+      if (typeof rawSel !== 'string' || !rawSel.trim()) continue;
+      const sel = isDialogRoot ? stripDialogPrefix(rawSel) : rawSel;
+      if (!sel) continue;
       try {
-        const matches = document.querySelectorAll(sel);
+        const matches = root.querySelectorAll(sel);
         for (const el of matches) {
+          if (excludeInsideDialog && el.closest('[role="dialog"]')) continue;
           if (!firstMatch) firstMatch = el;
           if (isVisible(el)) return el;
         }
@@ -36,10 +49,10 @@
     return firstMatch;
   }
 
-  async function waitForSelector(selectors, timeoutMs = 15000) {
+  async function waitForSelector(selectors, timeoutMs = 15000, root = document, options = {}) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      const el = queryFirst(selectors);
+      const el = queryFirst(selectors, root, options);
       if (el) return el;
       await sleep(350);
     }
@@ -193,23 +206,66 @@
     return false;
   }
 
-  async function attachMediaFiles(editorEl, selectors, filePayloads) {
+  function isDialogComposerUrl(payload) {
+    const host = window.location.hostname.toLowerCase();
+    const path = window.location.pathname.toLowerCase();
+    return (
+      ((host === 'x.com' || host === 'twitter.com') && path.startsWith('/compose/')) ||
+      (payload?.platform === 'x' && path.startsWith('/compose/'))
+    );
+  }
+
+  function findScopedMediaInput(editorEl, composerRoot, mediaSelectors) {
+    // 1. If the editor lives inside a modal dialog, search strictly inside that dialog.
+    if (composerRoot && composerRoot !== document) {
+      return queryFirst(mediaSelectors, composerRoot);
+    }
+
+    // 2. Otherwise walk upward from the inline editor to find the nearest enclosing
+    //    composer container's <input type="file">, ignoring anything inside a dialog.
+    if (editorEl) {
+      let node = editorEl.parentElement;
+      while (node && node !== document.documentElement) {
+        const match = queryFirst(mediaSelectors, node, { excludeInsideDialog: true });
+        if (match) return match;
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    return queryFirst(mediaSelectors, document);
+  }
+
+  async function attachMediaFiles(editorEl, composerRoot, selectors, filePayloads) {
     if (!Array.isArray(filePayloads) || filePayloads.length === 0) {
       return { attached: 0, method: 'none' };
     }
 
     const fileObjects = filePayloads.map(base64ToFile);
     const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+    const isDialogRoot = Boolean(
+      composerRoot &&
+        composerRoot !== document &&
+        typeof composerRoot.matches === 'function' &&
+        composerRoot.matches('[role="dialog"]')
+    );
+    const buttonRoot = isDialogRoot ? composerRoot : document;
 
-    // 1. Check if a matching <input type="file"> already exists
-    let fileInput = queryFirst(mediaSelectors);
+    // 1. Look for a matching <input type="file"> inside the SAME composer as editorEl
+    let fileInput = findScopedMediaInput(editorEl, composerRoot, mediaSelectors);
 
     // 2. On LinkedIn / Facebook, click the "Add media" button if needed to mount <input type="file">
     if (!fileInput && Array.isArray(selectors?.mediaButtonSelectors)) {
-      const mediaBtn = queryFirst(selectors.mediaButtonSelectors);
+      const mediaBtn = queryFirst(selectors.mediaButtonSelectors, buttonRoot, {
+        excludeInsideDialog: Boolean(editorEl && !isDialogRoot),
+      });
       if (mediaBtn) {
         mediaBtn.click();
-        fileInput = await waitForSelector(mediaSelectors, 4000);
+        fileInput = isDialogRoot
+          ? await waitForSelector(mediaSelectors, 4000, composerRoot)
+          : await waitForSelector(mediaSelectors, 4000, document, {
+              excludeInsideDialog: Boolean(editorEl),
+            });
       }
     }
 
@@ -233,7 +289,7 @@
       }
     }
 
-    // 3. Fallback: dispatch ClipboardEvent('paste') with real File objects on the composer editor
+    // 3. Fallback: dispatch ClipboardEvent('paste') with real File objects on the SAME composer editor
     if (editorEl) {
       try {
         const dt = new DataTransfer();
@@ -381,29 +437,58 @@
       '[contenteditable="true"]',
       'textarea',
     ];
-    const bodySelectors = [
-      ...(Array.isArray(selectors?.fields?.body?.selectors) ? selectors.fields.body.selectors : []),
-      ...fallbackBodySelectors,
-    ];
+    const serverBodySelectors = Array.isArray(selectors?.fields?.body?.selectors)
+      ? selectors.fields.body.selectors
+      : [];
+    const bodySelectors = [...serverBodySelectors, ...fallbackBodySelectors];
+    const dialogBodySelectors = bodySelectors.filter((sel) => /role=["']dialog["']/i.test(sel));
+    const expectsDialogComposer = isDialogComposerUrl(payload);
 
-    // 1. Open composer modal only if no editor AND no dialog is already open on screen
-    let editorEl = resolveEditable(queryFirst(bodySelectors));
+    let editorEl = null;
+
+    // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
+    //    FIRST so we never latch onto the background inline feed composer during React hydration.
+    if (expectsDialogComposer && dialogBodySelectors.length > 0) {
+      editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
+    } else if (document.querySelector('[role="dialog"]') && dialogBodySelectors.length > 0) {
+      editorEl = resolveEditable(queryFirst(dialogBodySelectors));
+    }
+
+    // 2. Open composer modal only if no editor AND no dialog is already open on screen
     if (
       !editorEl &&
-      !document.querySelector('div[role="dialog"]') &&
+      !expectsDialogComposer &&
+      !document.querySelector('[role="dialog"]') &&
       Array.isArray(selectors?.openComposerButtonSelectors)
     ) {
-      const triggerBtn = await waitForSelector(selectors.openComposerButtonSelectors, 6000);
-      if (triggerBtn) {
-        triggerBtn.click();
-        await sleep(800);
+      editorEl = resolveEditable(queryFirst(bodySelectors));
+      if (!editorEl) {
+        const triggerBtn = await waitForSelector(selectors.openComposerButtonSelectors, 6000);
+        if (triggerBtn) {
+          triggerBtn.click();
+          await sleep(800);
+        }
       }
     }
 
-    // 2. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
+    // 3. Find main body copy editor (wait up to 15s for SPA hydration)
+    if (!editorEl) {
+      editorEl = resolveEditable(await waitForSelector(bodySelectors, 15000));
+    }
+
+    // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
+    // and media NEVER split across two separate composers on the page.
+    let composerRoot = editorEl?.closest('[role="dialog"]') || null;
+
+    // 4. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
     let titleFilled = true;
     if (payload.title && Array.isArray(selectors?.fields?.title?.selectors)) {
-      const titleEl = await waitForSelector(selectors.fields.title.selectors, 3000);
+      const titleEl = await waitForSelector(
+        selectors.fields.title.selectors,
+        3000,
+        composerRoot || document,
+        { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
+      );
       if (titleEl) {
         fillInputValue(titleEl, payload.title);
       } else {
@@ -411,10 +496,7 @@
       }
     }
 
-    // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    editorEl = resolveEditable(await waitForSelector(bodySelectors, 15000));
-
-    // 4. Fill main body copy
+    // 5. Fill main body copy
     let bodyFilled = false;
     if (editorEl) {
       if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
@@ -425,14 +507,16 @@
       }
     }
 
-    // 5. Attach real image / video files
-    const mediaResult = await attachMediaFiles(editorEl, selectors, files);
+    // 6. Attach real image / video files strictly inside the SAME composer as editorEl
+    const mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files);
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
-    // 6. If editor only appeared after media mount, try filling body copy once more
+    // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
     if (!bodyFilled) {
-      editorEl = resolveEditable(queryFirst(bodySelectors));
+      const retryRoot = composerRoot || document;
+      editorEl = resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
+        composerRoot = editorEl.closest('[role="dialog"]') || composerRoot;
         await sleep(300);
         if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
           fillInputValue(editorEl, fullText);

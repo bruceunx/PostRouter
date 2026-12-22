@@ -90,18 +90,31 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   x: {
     platform: 'x',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['x.com', 'twitter.com'],
+    openComposerButtonSelectors: [
+      'a[data-testid="SideNav_NewTweet_Button"]',
+      'a[href="/compose/post"]',
+    ],
     fields: {
       body: {
         selectors: [
+          'div[role="dialog"] div[data-testid="tweetTextarea_0"][contenteditable="true"]',
+          'div[role="dialog"] div[role="textbox"][contenteditable="true"]',
           'div[data-testid="tweetTextarea_0"][contenteditable="true"]',
           'div[role="textbox"][contenteditable="true"]',
+          'div[contenteditable="true"][aria-label*="Post text"]',
+          'div[contenteditable="true"][aria-label*="Tweet text"]',
+          'div[contenteditable="true"][aria-label*="发布帖子"]',
+          'div[contenteditable="true"][aria-label*="有什么新鲜事"]',
         ],
         mode: 'paste_event',
       },
       media: {
         selectors: [
+          'div[role="dialog"] input[data-testid="fileInput"]',
+          'div[role="dialog"] input[type="file"][accept*="image"]',
+          'div[role="dialog"] input[type="file"]',
           'input[data-testid="fileInput"]',
           'input[type="file"][accept*="image"]',
           'input[type="file"]',

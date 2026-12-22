@@ -11,21 +11,32 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function isVisible(el) {
+    if (!el) return false;
+    if (el.tagName === 'INPUT' && el.type === 'file') return true;
+    const rects = el.getClientRects();
+    return rects.length > 0;
+  }
+
   function queryFirst(selectors) {
     if (!Array.isArray(selectors)) return null;
+    let firstMatch = null;
     for (const sel of selectors) {
       if (typeof sel !== 'string' || !sel.trim()) continue;
       try {
-        const el = document.querySelector(sel);
-        if (el) return el;
+        const matches = document.querySelectorAll(sel);
+        for (const el of matches) {
+          if (!firstMatch) firstMatch = el;
+          if (isVisible(el)) return el;
+        }
       } catch {
         // Ignore invalid selector entries safely
       }
     }
-    return null;
+    return firstMatch;
   }
 
-  async function waitForSelector(selectors, timeoutMs = 10000) {
+  async function waitForSelector(selectors, timeoutMs = 15000) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       const el = queryFirst(selectors);
@@ -33,6 +44,27 @@
       await sleep(350);
     }
     return null;
+  }
+
+  function placeCaretInEditor(el) {
+    try {
+      el.click();
+    } catch {
+      // ignore
+    }
+    el.focus();
+    try {
+      const sel = window.getSelection();
+      if (!sel) return;
+      const range = document.createRange();
+      const target = el.querySelector('[data-text="true"], [data-block="true"], p') || el;
+      range.selectNodeContents(target);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {
+      // ignore
+    }
   }
 
   function buildFullText(payload) {
@@ -88,8 +120,11 @@
   }
 
   async function fillContentEditable(el, text) {
-    el.focus();
-    await sleep(120);
+    const getEditorText = () => (el.innerText || el.textContent || '').trim();
+    const minExpected = Math.min(6, text.trim().length);
+
+    placeCaretInEditor(el);
+    await sleep(200);
 
     // 1. Try ClipboardEvent paste (works cleanly with LinkedIn Quill, X Draft.js, ProseMirror, TipTap)
     try {
@@ -101,9 +136,9 @@
         cancelable: true,
       });
       const notCancelled = el.dispatchEvent(pasteEvent);
-      await sleep(250);
-      const current = (el.textContent || '').trim();
-      if (current.length >= Math.min(8, text.trim().length)) {
+      await sleep(350);
+      const current = getEditorText();
+      if (current.length >= minExpected) {
         return true;
       }
       if (!notCancelled && current.length > 0) {
@@ -113,13 +148,33 @@
       // Fallback below
     }
 
-    // 2. Try execCommand insertText (widely supported for contenteditable editors)
+    // 2. Try execCommand insertText (widely supported for contenteditable editors including X Draft.js)
     try {
-      el.focus();
-      document.execCommand('selectAll', false, null);
+      placeCaretInEditor(el);
+      await sleep(100);
       const ok = document.execCommand('insertText', false, text);
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      if (ok && (el.textContent || '').trim().length > 0) {
+      await sleep(250);
+      if (getEditorText().length >= minExpected || (ok && getEditorText().length > 0)) {
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    // 3. Try InputEvent beforeinput (Draft.js / Lexical / Slate react to this directly)
+    try {
+      placeCaretInEditor(el);
+      await sleep(100);
+      const ev = new InputEvent('beforeinput', {
+        inputType: 'insertText',
+        data: text,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(ev);
+      await sleep(250);
+      if (getEditorText().length >= minExpected) {
         return true;
       }
     } catch {
@@ -325,8 +380,8 @@
 
     // 3. Fill main body copy
     editorEl = await waitForSelector(
-      selectors?.fields?.body?.selectors || ['div[contenteditable="true"]', 'textarea'],
-      10000
+      selectors?.fields?.body?.selectors || ['div[role="dialog"] div[contenteditable="true"]', 'div[contenteditable="true"]', 'textarea'],
+      15000
     );
     let bodyFilled = false;
     if (editorEl) {
@@ -369,7 +424,8 @@
       });
     } else {
       const reasons = [];
-      if (!bodyFilled) reasons.push('text editor selector missed');
+      if (!editorEl) reasons.push('composer editor not found');
+      else if (!bodyFilled) reasons.push('editor rejected synthetic paste');
       if (!allMediaAttached) reasons.push(`attached ${mediaResult.attached}/${files.length} media files`);
       const note = `Fallback needed on ${payload.platform}: ${reasons.join(', ')}.`;
       showStatusBanner({

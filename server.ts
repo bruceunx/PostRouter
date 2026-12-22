@@ -300,7 +300,7 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       state_json TEXT NOT NULL,
       updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
-    CREATE TABLE IF NOT EXISTS extension_handoffs (
+    CREATE TABLE IF NOT EXISTS handoff_sessions (
       id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
       variant_id TEXT NOT NULL,
@@ -317,80 +317,16 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       consumed_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
-    CREATE TABLE IF NOT EXISTS publish_events (
+    CREATE TABLE IF NOT EXISTS handoff_events (
       id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      handoff_id TEXT NOT NULL,
       variant_id TEXT NOT NULL,
-      actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
       event_type TEXT NOT NULL,
       meta_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
   `);
-  const hoDdl = sqlite
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'extension_handoffs'")
-    .get() as { sql: string | null } | undefined;
-  if (hoDdl?.sql && /post_variants/i.test(hoDdl.sql)) {
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS extension_handoffs_v2 (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-        variant_id TEXT NOT NULL,
-        post_id TEXT,
-        platform TEXT,
-        token_hash TEXT NOT NULL UNIQUE,
-        payload_json TEXT NOT NULL DEFAULT '{}',
-        media_token_hash TEXT UNIQUE,
-        media_expires_at TEXT,
-        last_event_type TEXT,
-        last_event_note TEXT,
-        last_event_at TEXT,
-        expires_at TEXT NOT NULL,
-        consumed_at TEXT,
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      );
-      DROP TABLE extension_handoffs;
-      ALTER TABLE extension_handoffs_v2 RENAME TO extension_handoffs;
-    `);
-  } else {
-    const hoCols = sqlite.prepare('PRAGMA table_info("extension_handoffs")').all() as Array<{ name: string }>;
-    const hoColNames = new Set(hoCols.map((c) => c.name));
-    const hoMigrations: Array<[string, string]> = [
-      ['post_id', 'TEXT'],
-      ['platform', 'TEXT'],
-      ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
-      ['media_token_hash', 'TEXT'],
-      ['media_expires_at', 'TEXT'],
-      ['last_event_type', 'TEXT'],
-      ['last_event_note', 'TEXT'],
-      ['last_event_at', 'TEXT'],
-    ];
-    for (const [col, def] of hoMigrations) {
-      if (!hoColNames.has(col)) {
-        sqlite.exec(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def};`);
-      }
-    }
-  }
-  const peDdl = sqlite
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'publish_events'")
-    .get() as { sql: string | null } | undefined;
-  if (peDdl?.sql && /post_variants/i.test(peDdl.sql)) {
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS publish_events_v2 (
-        id TEXT PRIMARY KEY,
-        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-        variant_id TEXT NOT NULL,
-        actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
-        event_type TEXT NOT NULL,
-        meta_json TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      );
-      INSERT OR IGNORE INTO publish_events_v2 (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
-      SELECT id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at FROM publish_events;
-      DROP TABLE publish_events;
-      ALTER TABLE publish_events_v2 RENAME TO publish_events;
-    `);
-  }
   const wsId = userWorkspaceId(user.id);
   sqlite
     .prepare(
@@ -1442,7 +1378,7 @@ async function startServer(): Promise<void> {
     try {
       sqlite
         .prepare(
-          `INSERT INTO extension_handoffs (
+          `INSERT INTO handoff_sessions (
             id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
@@ -1497,7 +1433,7 @@ async function startServer(): Promise<void> {
     try {
       sqlite
         .prepare(
-          `UPDATE extension_handoffs
+          `UPDATE handoff_sessions
            SET consumed_at = ?, media_token_hash = ?, media_expires_at = ?
            WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`
         )
@@ -1510,7 +1446,7 @@ async function startServer(): Promise<void> {
     const row = sqlite
       .prepare(
         `SELECT id, workspace_id, platform, payload_json
-         FROM extension_handoffs
+         FROM handoff_sessions
          WHERE token_hash = ? AND media_token_hash = ?`
       )
       .get(tokenHash, mediaTokenHash) as
@@ -1551,7 +1487,7 @@ async function startServer(): Promise<void> {
     const nowIso = new Date().toISOString();
     const handoff = sqlite
       .prepare(
-        `SELECT workspace_id, payload_json FROM extension_handoffs
+        `SELECT workspace_id, payload_json FROM handoff_sessions
          WHERE media_token_hash = ? AND media_expires_at > ?`
       )
       .get(mediaTokenHash, nowIso) as { workspace_id: string; payload_json: string } | undefined;
@@ -1626,7 +1562,7 @@ async function startServer(): Promise<void> {
     const nowIso = new Date().toISOString();
     const handoff = sqlite
       .prepare(
-        `SELECT id, workspace_id, variant_id FROM extension_handoffs
+        `SELECT id, workspace_id, variant_id FROM handoff_sessions
          WHERE media_token_hash = ? AND media_expires_at > ?`
       )
       .get(mediaTokenHash, nowIso) as { id: string; workspace_id: string; variant_id: string } | undefined;
@@ -1636,22 +1572,23 @@ async function startServer(): Promise<void> {
     }
     sqlite
       .prepare(
-        `UPDATE extension_handoffs
+        `UPDATE handoff_sessions
          SET last_event_type = ?, last_event_note = ?, last_event_at = ?
          WHERE id = ?`
       )
       .run(eventType, note, nowIso, handoff.id);
     sqlite
       .prepare(
-        `INSERT INTO publish_events (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
-         VALUES (?, ?, ?, 'extension', ?, ?, ?)`
+        `INSERT INTO handoff_events (id, workspace_id, handoff_id, variant_id, event_type, meta_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         `evt_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
         handoff.workspace_id,
+        handoff.id,
         handoff.variant_id,
         eventType,
-        JSON.stringify({ note, handoffId: handoff.id }),
+        JSON.stringify({ note }),
         nowIso
       );
     res.json({ ok: true });
@@ -1668,7 +1605,7 @@ async function startServer(): Promise<void> {
     const row = sqlite
       .prepare(
         `SELECT id, workspace_id, consumed_at, last_event_type, last_event_note, last_event_at, expires_at
-         FROM extension_handoffs WHERE id = ?`
+         FROM handoff_sessions WHERE id = ?`
       )
       .get(req.params.handoffId) as
       | {

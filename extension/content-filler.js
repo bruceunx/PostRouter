@@ -46,7 +46,16 @@
     return null;
   }
 
-  function placeCaretInEditor(el) {
+  function resolveEditable(el) {
+    if (!el) return null;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el;
+    if (el.isContentEditable || el.hasAttribute('contenteditable')) return el;
+    return el.querySelector('[contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable]') || el;
+  }
+
+  function placeCaretInEditor(rawEl) {
+    const el = resolveEditable(rawEl);
+    if (!el) return;
     try {
       el.click();
     } catch {
@@ -357,9 +366,33 @@
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
-    // 1. Open composer modal if platform needs a click (e.g., LinkedIn "Start a post")
-    let editorEl = queryFirst(selectors?.fields?.body?.selectors || []);
-    if (!editorEl && Array.isArray(selectors?.openComposerButtonSelectors)) {
+    // Build combined selector list: server/KV declarative selectors + universal safe fallbacks
+    // (catches nested Draft.js / Lexical / ProseMirror contenteditable nodes even if DOM wrapper changes)
+    const fallbackBodySelectors = [
+      'div[role="dialog"] [data-testid="tweetTextarea_0"] [contenteditable="true"]',
+      'div[role="dialog"] [data-testid="tweetTextarea_0"][contenteditable="true"]',
+      'div[role="dialog"] div.public-DraftEditor-content[contenteditable="true"]',
+      'div[role="dialog"] [role="textbox"][contenteditable]',
+      'div[role="dialog"] [contenteditable="true"]',
+      'div[role="dialog"] [contenteditable="plaintext-only"]',
+      '[data-testid="tweetTextarea_0"] [contenteditable="true"]',
+      'div.public-DraftEditor-content[contenteditable="true"]',
+      'div[role="textbox"][contenteditable]',
+      '[contenteditable="true"]',
+      'textarea',
+    ];
+    const bodySelectors = [
+      ...(Array.isArray(selectors?.fields?.body?.selectors) ? selectors.fields.body.selectors : []),
+      ...fallbackBodySelectors,
+    ];
+
+    // 1. Open composer modal only if no editor AND no dialog is already open on screen
+    let editorEl = resolveEditable(queryFirst(bodySelectors));
+    if (
+      !editorEl &&
+      !document.querySelector('div[role="dialog"]') &&
+      Array.isArray(selectors?.openComposerButtonSelectors)
+    ) {
       const triggerBtn = await waitForSelector(selectors.openComposerButtonSelectors, 6000);
       if (triggerBtn) {
         triggerBtn.click();
@@ -378,11 +411,10 @@
       }
     }
 
-    // 3. Fill main body copy
-    editorEl = await waitForSelector(
-      selectors?.fields?.body?.selectors || ['div[role="dialog"] div[contenteditable="true"]', 'div[contenteditable="true"]', 'textarea'],
-      15000
-    );
+    // 3. Find main body copy editor (wait up to 15s for SPA hydration)
+    editorEl = resolveEditable(await waitForSelector(bodySelectors, 15000));
+
+    // 4. Fill main body copy
     let bodyFilled = false;
     if (editorEl) {
       if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
@@ -393,9 +425,23 @@
       }
     }
 
-    // 4. Attach real image / video files
+    // 5. Attach real image / video files
     const mediaResult = await attachMediaFiles(editorEl, selectors, files);
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
+
+    // 6. If editor only appeared after media mount, try filling body copy once more
+    if (!bodyFilled) {
+      editorEl = resolveEditable(queryFirst(bodySelectors));
+      if (editorEl) {
+        await sleep(300);
+        if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
+          fillInputValue(editorEl, fullText);
+          bodyFilled = true;
+        } else {
+          bodyFilled = await fillContentEditable(editorEl, fullText);
+        }
+      }
+    }
     const reminders = [...(selectors?.checklistReminders || [])];
     if (payload.aiDisclosureRequired) {
       reminders.unshift('Required: tick the AI-generated content disclosure box before posting.');

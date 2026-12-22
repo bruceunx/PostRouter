@@ -314,7 +314,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     copyPackNote: 'Formatted tweet text + hashtags + media download',
     officialApiStatus: 'Yes (capped)',
     officialApiCostNote: '$0.015/post · $0.20/URL post · $0.005/read — prefer intent/ext',
-    composerUrl: 'https://x.com/compose/post',
+    composerUrl: 'https://x.com/home',
     listUrl: 'https://x.com/home',
     aiChecklist: ['Add clear context note when sharing AI-generated visuals'],
   },

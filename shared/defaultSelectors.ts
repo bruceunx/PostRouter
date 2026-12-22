@@ -17,7 +17,7 @@ export const ALLOWED_PLATFORMS = [
 export type SupportedPlatform = (typeof ALLOWED_PLATFORMS)[number];
 
 export const PLATFORM_COMPOSER_URLS: Record<SupportedPlatform, string> = {
-  x: 'https://x.com/compose/post',
+  x: 'https://x.com/home',
   linkedin: 'https://www.linkedin.com/feed/?shareActive=true',
   facebook: 'https://www.facebook.com/',
   instagram: 'https://www.instagram.com/',
@@ -90,8 +90,12 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   x: {
     platform: 'x',
     surface: 'composer',
-    version: 3,
+    version: 4,
     matchHosts: ['x.com', 'twitter.com'],
+    openComposerButtonSelectors: [
+      'a[data-testid="SideNav_NewTweet_Button"]',
+      'a[href="/compose/post"]',
+    ],
     fields: {
       body: {
         selectors: [

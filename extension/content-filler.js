@@ -18,10 +18,14 @@
     return rects.length > 0;
   }
 
+  const DIALOG_ROOT_SELECTOR = '[role="dialog"], [aria-modal="true"]';
+
   function stripDialogPrefix(sel) {
     return sel
       .replace(/^\s*div\[role=["']dialog["']\]\s*/i, '')
       .replace(/^\s*\[role=["']dialog["']\]\s*/i, '')
+      .replace(/^\s*div\[aria-modal=["']true["']\]\s*/i, '')
+      .replace(/^\s*\[aria-modal=["']true["']\]\s*/i, '')
       .trim();
   }
 
@@ -29,7 +33,7 @@
     if (!Array.isArray(selectors) || !root) return null;
     const { excludeInsideDialog = false } = options;
     const isDialogRoot =
-      root !== document && typeof root.matches === 'function' && root.matches('[role="dialog"]');
+      root !== document && typeof root.matches === 'function' && root.matches(DIALOG_ROOT_SELECTOR);
     let firstMatch = null;
     for (const rawSel of selectors) {
       if (typeof rawSel !== 'string' || !rawSel.trim()) continue;
@@ -38,7 +42,7 @@
       try {
         const matches = root.querySelectorAll(sel);
         for (const el of matches) {
-          if (excludeInsideDialog && el.closest('[role="dialog"]')) continue;
+          if (excludeInsideDialog && el.closest(DIALOG_ROOT_SELECTOR)) continue;
           if (!firstMatch) firstMatch = el;
           if (isVisible(el)) return el;
         }
@@ -247,7 +251,7 @@
       composerRoot &&
         composerRoot !== document &&
         typeof composerRoot.matches === 'function' &&
-        composerRoot.matches('[role="dialog"]')
+        composerRoot.matches(DIALOG_ROOT_SELECTOR)
     );
     const buttonRoot = isDialogRoot ? composerRoot : document;
 
@@ -431,6 +435,10 @@
       'div[role="dialog"] [role="textbox"][contenteditable]',
       'div[role="dialog"] [contenteditable="true"]',
       'div[role="dialog"] [contenteditable="plaintext-only"]',
+      '[aria-modal="true"] [data-testid="tweetTextarea_0"] [contenteditable="true"]',
+      '[aria-modal="true"] div.public-DraftEditor-content[contenteditable="true"]',
+      '[aria-modal="true"] [role="textbox"][contenteditable]',
+      '[aria-modal="true"] [contenteditable="true"]',
       '[data-testid="tweetTextarea_0"] [contenteditable="true"]',
       'div.public-DraftEditor-content[contenteditable="true"]',
       'div[role="textbox"][contenteditable]',
@@ -441,8 +449,12 @@
       ? selectors.fields.body.selectors
       : [];
     const bodySelectors = [...serverBodySelectors, ...fallbackBodySelectors];
-    const dialogBodySelectors = bodySelectors.filter((sel) => /role=["']dialog["']/i.test(sel));
+    const dialogBodySelectors = bodySelectors.filter((sel) =>
+      /role=["']dialog["']|aria-modal=["']true["']/i.test(sel)
+    );
     const expectsDialogComposer = isDialogComposerUrl(payload);
+    const host = window.location.hostname.toLowerCase();
+    const isXHome = (host === 'x.com' || host === 'twitter.com') && !expectsDialogComposer;
 
     let editorEl = null;
 
@@ -450,15 +462,18 @@
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
     if (expectsDialogComposer && dialogBodySelectors.length > 0) {
       editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
-    } else if (document.querySelector('[role="dialog"]') && dialogBodySelectors.length > 0) {
+    } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
       editorEl = resolveEditable(queryFirst(dialogBodySelectors));
+    } else if (isXHome) {
+      // On x.com/home, wait for the single inline composer first so we don't unnecessarily open a modal.
+      editorEl = resolveEditable(await waitForSelector(bodySelectors, 8000));
     }
 
     // 2. Open composer modal only if no editor AND no dialog is already open on screen
     if (
       !editorEl &&
       !expectsDialogComposer &&
-      !document.querySelector('[role="dialog"]') &&
+      !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
     ) {
       editorEl = resolveEditable(queryFirst(bodySelectors));
@@ -478,7 +493,7 @@
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
     // and media NEVER split across two separate composers on the page.
-    let composerRoot = editorEl?.closest('[role="dialog"]') || null;
+    let composerRoot = editorEl?.closest(DIALOG_ROOT_SELECTOR) || null;
 
     // 4. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
     let titleFilled = true;
@@ -516,7 +531,7 @@
       const retryRoot = composerRoot || document;
       editorEl = resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
-        composerRoot = editorEl.closest('[role="dialog"]') || composerRoot;
+        composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
         if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
           fillInputValue(editorEl, fullText);

@@ -59,7 +59,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar HQ',
         handle: '@northstar_hq',
         profileUrl: 'https://x.com/northstar_hq',
-        creatorUrl: 'https://x.com/compose/post',
+        creatorUrl: 'https://x.com/home',
         lastSyncedAt: isoOffset(-1, 14, 20),
       },
       {

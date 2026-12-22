@@ -300,23 +300,50 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
-    const hoCols = await db
-      .prepare("SELECT name FROM pragma_table_info('extension_handoffs')")
-      .all<{ name: string }>();
-    const hoColNames = new Set(hoCols.results.map((c) => c.name));
-    const hoMigrations: Array<[string, string]> = [
-      ['post_id', 'TEXT'],
-      ['platform', 'TEXT'],
-      ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
-      ['media_token_hash', 'TEXT'],
-      ['media_expires_at', 'TEXT'],
-      ['last_event_type', 'TEXT'],
-      ['last_event_note', 'TEXT'],
-      ['last_event_at', 'TEXT'],
-    ];
-    for (const [col, def] of hoMigrations) {
-      if (!hoColNames.has(col)) {
-        await db.prepare(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def}`).run();
+    const hoDdl = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'extension_handoffs'")
+      .first<{ sql: string | null }>();
+    if (hoDdl?.sql && /post_variants/i.test(hoDdl.sql)) {
+      await db.prepare(
+        `CREATE TABLE IF NOT EXISTS extension_handoffs_v2 (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+          variant_id TEXT NOT NULL,
+          post_id TEXT,
+          platform TEXT,
+          token_hash TEXT NOT NULL UNIQUE,
+          payload_json TEXT NOT NULL DEFAULT '{}',
+          media_token_hash TEXT UNIQUE,
+          media_expires_at TEXT,
+          last_event_type TEXT,
+          last_event_note TEXT,
+          last_event_at TEXT,
+          expires_at TEXT NOT NULL,
+          consumed_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        )`
+      ).run();
+      await db.prepare('DROP TABLE extension_handoffs').run();
+      await db.prepare('ALTER TABLE extension_handoffs_v2 RENAME TO extension_handoffs').run();
+    } else {
+      const hoCols = await db
+        .prepare("SELECT name FROM pragma_table_info('extension_handoffs')")
+        .all<{ name: string }>();
+      const hoColNames = new Set(hoCols.results.map((c) => c.name));
+      const hoMigrations: Array<[string, string]> = [
+        ['post_id', 'TEXT'],
+        ['platform', 'TEXT'],
+        ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
+        ['media_token_hash', 'TEXT'],
+        ['media_expires_at', 'TEXT'],
+        ['last_event_type', 'TEXT'],
+        ['last_event_note', 'TEXT'],
+        ['last_event_at', 'TEXT'],
+      ];
+      for (const [col, def] of hoMigrations) {
+        if (!hoColNames.has(col)) {
+          await db.prepare(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def}`).run();
+        }
       }
     }
     await db.prepare(
@@ -330,6 +357,28 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
+    const peDdl = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'publish_events'")
+      .first<{ sql: string | null }>();
+    if (peDdl?.sql && /post_variants/i.test(peDdl.sql)) {
+      await db.prepare(
+        `CREATE TABLE IF NOT EXISTS publish_events_v2 (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+          variant_id TEXT NOT NULL,
+          actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
+          event_type TEXT NOT NULL,
+          meta_json TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        )`
+      ).run();
+      await db.prepare(
+        `INSERT OR IGNORE INTO publish_events_v2 (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
+         SELECT id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at FROM publish_events`
+      ).run();
+      await db.prepare('DROP TABLE publish_events').run();
+      await db.prepare('ALTER TABLE publish_events_v2 RENAME TO publish_events').run();
+    }
     mediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);
@@ -1708,23 +1757,28 @@ export default {
         media: normalizedMedia,
       };
 
-      await env.DB.prepare(
-        `INSERT INTO extension_handoffs (
-          id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
-      )
-        .bind(
-          handoffId,
-          wsId,
-          variantId,
-          postId || null,
-          platform,
-          tokenHash,
-          JSON.stringify(fillPayload),
-          expiresAt,
-          createdAt
+      try {
+        await env.DB.prepare(
+          `INSERT INTO extension_handoffs (
+            id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
+          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
         )
-        .run();
+          .bind(
+            handoffId,
+            wsId,
+            variantId,
+            postId || null,
+            platform,
+            tokenHash,
+            JSON.stringify(fillPayload),
+            expiresAt,
+            createdAt
+          )
+          .run();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Database insert failed.';
+        return jsonResponse({ error: `Could not persist handoff token: ${msg}` }, 500);
+      }
 
       return jsonResponse(
         {

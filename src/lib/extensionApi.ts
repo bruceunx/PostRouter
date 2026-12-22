@@ -67,7 +67,10 @@ export async function createServerHandoff(
       error?: string;
     };
     if (!res.ok || !data.handoff || !data.token) {
-      return { ok: false, error: data.error || 'Could not create handoff token.' };
+      return {
+        ok: false,
+        error: data.error || `Could not create handoff token (HTTP ${res.status}).`,
+      };
     }
     return {
       ok: true,

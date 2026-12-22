@@ -327,22 +327,69 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
   `);
-  const hoCols = sqlite.prepare('PRAGMA table_info("extension_handoffs")').all() as Array<{ name: string }>;
-  const hoColNames = new Set(hoCols.map((c) => c.name));
-  const hoMigrations: Array<[string, string]> = [
-    ['post_id', 'TEXT'],
-    ['platform', 'TEXT'],
-    ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
-    ['media_token_hash', 'TEXT'],
-    ['media_expires_at', 'TEXT'],
-    ['last_event_type', 'TEXT'],
-    ['last_event_note', 'TEXT'],
-    ['last_event_at', 'TEXT'],
-  ];
-  for (const [col, def] of hoMigrations) {
-    if (!hoColNames.has(col)) {
-      sqlite.exec(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def};`);
+  const hoDdl = sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'extension_handoffs'")
+    .get() as { sql: string | null } | undefined;
+  if (hoDdl?.sql && /post_variants/i.test(hoDdl.sql)) {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS extension_handoffs_v2 (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        variant_id TEXT NOT NULL,
+        post_id TEXT,
+        platform TEXT,
+        token_hash TEXT NOT NULL UNIQUE,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        media_token_hash TEXT UNIQUE,
+        media_expires_at TEXT,
+        last_event_type TEXT,
+        last_event_note TEXT,
+        last_event_at TEXT,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      DROP TABLE extension_handoffs;
+      ALTER TABLE extension_handoffs_v2 RENAME TO extension_handoffs;
+    `);
+  } else {
+    const hoCols = sqlite.prepare('PRAGMA table_info("extension_handoffs")').all() as Array<{ name: string }>;
+    const hoColNames = new Set(hoCols.map((c) => c.name));
+    const hoMigrations: Array<[string, string]> = [
+      ['post_id', 'TEXT'],
+      ['platform', 'TEXT'],
+      ['payload_json', "TEXT NOT NULL DEFAULT '{}'"],
+      ['media_token_hash', 'TEXT'],
+      ['media_expires_at', 'TEXT'],
+      ['last_event_type', 'TEXT'],
+      ['last_event_note', 'TEXT'],
+      ['last_event_at', 'TEXT'],
+    ];
+    for (const [col, def] of hoMigrations) {
+      if (!hoColNames.has(col)) {
+        sqlite.exec(`ALTER TABLE extension_handoffs ADD COLUMN ${col} ${def};`);
+      }
     }
+  }
+  const peDdl = sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'publish_events'")
+    .get() as { sql: string | null } | undefined;
+  if (peDdl?.sql && /post_variants/i.test(peDdl.sql)) {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS publish_events_v2 (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        variant_id TEXT NOT NULL,
+        actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'extension', 'system', 'api')),
+        event_type TEXT NOT NULL,
+        meta_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT OR IGNORE INTO publish_events_v2 (id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at)
+      SELECT id, workspace_id, variant_id, actor_type, event_type, meta_json, created_at FROM publish_events;
+      DROP TABLE publish_events;
+      ALTER TABLE publish_events_v2 RENAME TO publish_events;
+    `);
   }
   const wsId = userWorkspaceId(user.id);
   sqlite
@@ -1392,23 +1439,29 @@ async function startServer(): Promise<void> {
       media: normalizedMedia,
     };
 
-    sqlite
-      .prepare(
-        `INSERT INTO extension_handoffs (
-          id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        handoffId,
-        wsId,
-        variantId,
-        postId || null,
-        platform,
-        tokenHash,
-        JSON.stringify(fillPayload),
-        expiresAt,
-        createdAt
-      );
+    try {
+      sqlite
+        .prepare(
+          `INSERT INTO extension_handoffs (
+            id, workspace_id, variant_id, post_id, platform, token_hash, payload_json, expires_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          handoffId,
+          wsId,
+          variantId,
+          postId || null,
+          platform,
+          tokenHash,
+          JSON.stringify(fillPayload),
+          expiresAt,
+          createdAt
+        );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Database insert failed.';
+      res.status(500).json({ error: `Could not persist handoff token: ${msg}` });
+      return;
+    }
 
     res.status(201).json({
       handoff: {

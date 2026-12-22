@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   ArrowRight,
   ArrowUpRight,
+  Calendar,
   Check,
   Copy,
   ExternalLink,
@@ -20,9 +21,60 @@ import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 
+type OverviewTimeframe = '7d' | '30d' | 'month' | 'all';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function getYearMonthInTz(date: Date, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    if (year && month) return `${year}-${month}`;
+  } catch {
+    // fallback to UTC
+  }
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function isInTimeframe(
+  iso: string | null | undefined,
+  timeframe: OverviewTimeframe,
+  nowMs: number,
+  currentYearMonth: string,
+  timeZone: string,
+  allowFutureWindow: boolean
+): boolean {
+  if (timeframe === 'all') return true;
+  if (!iso) return false;
+  const parsed = new Date(iso);
+  const ts = parsed.getTime();
+  if (!Number.isFinite(ts)) return false;
+  if (timeframe === 'month') {
+    return getYearMonthInTz(parsed, timeZone) === currentYearMonth;
+  }
+  const spanDays = timeframe === '7d' ? 7 : 30;
+  const startMs = nowMs - spanDays * DAY_MS;
+  const endMs = allowFutureWindow ? nowMs + spanDays * DAY_MS : nowMs + DAY_MS;
+  return ts >= startMs && ts <= endMs;
+}
+
 export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
   const { lang, t } = useI18n();
+  const [timeframe, setTimeframe] = useState<OverviewTimeframe>('30d');
+
+  const { nowMs, currentYearMonth } = useMemo(() => {
+    const now = new Date();
+    return {
+      nowMs: now.getTime(),
+      currentYearMonth: getYearMonthInTz(now, data.timezone),
+    };
+  }, [data.timezone]);
 
   const allVariants = useMemo(
     () =>
@@ -32,47 +84,83 @@ export function OverviewPage() {
     [data.posts]
   );
 
-  const dueQueue = useMemo(() => {
-    return allVariants
+  const filteredVariants = useMemo(() => {
+    return allVariants.filter(({ post, variant }) => {
+      const refIso =
+        variant.status === 'published'
+          ? variant.publishedAt || variant.updatedAt || post.updatedAt
+          : variant.scheduledAt || variant.updatedAt || post.updatedAt;
+      const allowFuture = variant.status !== 'published';
+      return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, allowFuture);
+    });
+  }, [allVariants, currentYearMonth, data.timezone, nowMs, timeframe]);
+
+  const filteredSyncedPosts = useMemo(() => {
+    return data.syncedPosts
+      .filter((item) =>
+        isInTimeframe(
+          item.publishedAt || item.syncedAt,
+          timeframe,
+          nowMs,
+          currentYearMonth,
+          data.timezone,
+          false
+        )
+      )
+      .sort((a, b) => {
+        const ta = new Date(a.publishedAt || a.syncedAt).getTime() || 0;
+        const tb = new Date(b.publishedAt || b.syncedAt).getTime() || 0;
+        return tb - ta;
+      });
+  }, [currentYearMonth, data.syncedPosts, data.timezone, nowMs, timeframe]);
+
+  const filteredOpenTasks = useMemo(() => {
+    return data.tasks
+      .filter((task) => {
+        if (task.status === 'done') return false;
+        if (timeframe === 'all' || !task.dueAt) return true;
+        return isInTimeframe(task.dueAt, timeframe, nowMs, currentYearMonth, data.timezone, true);
+      })
+      .sort((a, b) => {
+        const prio = { high: 0, medium: 1, low: 2 };
+        return prio[a.priority] - prio[b.priority];
+      });
+  }, [currentYearMonth, data.tasks, data.timezone, nowMs, timeframe]);
+
+  const dueQueueAll = useMemo(() => {
+    return filteredVariants
       .filter(({ variant }) => ['ready', 'reminded', 'filled', 'opened'].includes(variant.status))
       .sort((a, b) => {
         const ta = a.variant.scheduledAt ? new Date(a.variant.scheduledAt).getTime() : Infinity;
         const tb = b.variant.scheduledAt ? new Date(b.variant.scheduledAt).getTime() : Infinity;
         return ta - tb;
-      })
-      .slice(0, 6);
-  }, [allVariants]);
+      });
+  }, [filteredVariants]);
 
-  const openTasks = useMemo(
-    () =>
-      data.tasks
-        .filter((t) => t.status !== 'done')
-        .sort((a, b) => {
-          const prio = { high: 0, medium: 1, low: 2 };
-          return prio[a.priority] - prio[b.priority];
-        })
-        .slice(0, 5),
-    [data.tasks]
-  );
+  const dueQueue = useMemo(() => dueQueueAll.slice(0, 6), [dueQueueAll]);
+
+  const openTasks = useMemo(() => filteredOpenTasks.slice(0, 5), [filteredOpenTasks]);
 
   const pendingAiChecks = useMemo(
     () =>
-      allVariants.filter(
+      filteredVariants.filter(
         ({ variant }) => variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed
       ).length,
-    [allVariants]
+    [filteredVariants]
   );
 
   const publishedCount = useMemo(
-    () => allVariants.filter(({ variant }) => variant.status === 'published').length + data.syncedPosts.length,
-    [allVariants, data.syncedPosts.length]
+    () =>
+      filteredVariants.filter(({ variant }) => variant.status === 'published').length +
+      filteredSyncedPosts.length,
+    [filteredSyncedPosts.length, filteredVariants]
   );
 
   const platformCoverage = useMemo(() => {
     return PLATFORM_VALUES.map((platform) => {
       const spec = PLATFORM_SPECS[platform];
       const account = data.accounts.find((a) => a.platform === platform);
-      const variants = allVariants.filter(({ variant }) => variant.platform === platform);
+      const variants = filteredVariants.filter(({ variant }) => variant.platform === platform);
       const needsAi = variants.filter(
         ({ variant }) => variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed
       ).length;
@@ -81,9 +169,9 @@ export function OverviewPage() {
       ).length;
       return { platform, spec, account, readyOrFilled, needsAi, total: variants.length };
     });
-  }, [allVariants, data.accounts]);
+  }, [data.accounts, filteredVariants]);
 
-  const recentSynced = useMemo(() => data.syncedPosts.slice(0, 3), [data.syncedPosts]);
+  const recentSynced = useMemo(() => filteredSyncedPosts.slice(0, 3), [filteredSyncedPosts]);
 
   const showMarketing = data.mode === 'unified' || data.mode === 'marketing';
   const showPersonal = data.mode === 'unified' || data.mode === 'personal';
@@ -99,6 +187,16 @@ export function OverviewPage() {
     data.mode === 'personal'
       ? `${t.overview.descPersonal} ${data.ownerName}`
       : t.overview.descMarketing;
+
+  const timeframeOptions: Array<{ value: OverviewTimeframe; label: string }> = [
+    { value: '7d', label: t.overview.filter7d },
+    { value: '30d', label: t.overview.filter30d },
+    { value: 'month', label: t.overview.filterMonth },
+    { value: 'all', label: t.overview.filterAll },
+  ];
+
+  const activeTimeframeLabel =
+    timeframeOptions.find((o) => o.value === timeframe)?.label ?? t.overview.filter30d;
 
   return (
     <div className="space-y-6">
@@ -122,6 +220,37 @@ export function OverviewPage() {
         }
       />
 
+      {/* Timeframe Filter Bar */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          {timeframeOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setTimeframe(opt.value)}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                timeframe === opt.value
+                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <Calendar className="h-3.5 w-3.5" />
+          <span>
+            {t.overview.showingLabel}:{' '}
+            <strong className="font-medium text-[#344054] dark:text-[#E2E8F0]">
+              {activeTimeframeLabel}
+            </strong>
+            {timeframe === 'month' ? ` (${currentYearMonth})` : ''}
+          </span>
+        </div>
+      </div>
+
       {/* Full-width 4-Column KPI Strip */}
       <Surface className="grid grid-cols-2 divide-y divide-[#E4E7EC] lg:grid-cols-4 lg:divide-x lg:divide-y-0 dark:divide-[#1E293B]">
         <div className="p-5">
@@ -129,7 +258,7 @@ export function OverviewPage() {
             {t.overview.kpiReady}
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
-            {dueQueue.length}
+            {dueQueueAll.length}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
             {t.overview.kpiReadySub}
@@ -169,10 +298,10 @@ export function OverviewPage() {
             {t.overview.kpiTasks}
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
-            {data.tasks.filter((tItem) => tItem.status !== 'done').length}
+            {filteredOpenTasks.length}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            {data.tasks.filter((tItem) => tItem.status !== 'done' && tItem.priority === 'high').length}{' '}
+            {filteredOpenTasks.filter((tItem) => tItem.priority === 'high').length}{' '}
             {t.overview.kpiHighPriority}
           </div>
         </div>
@@ -320,8 +449,13 @@ export function OverviewPage() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
-              <ul className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-                {openTasks.map((task) => (
+              {openTasks.length === 0 ? (
+                <div className="px-5 py-8 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+                  {t.overview.emptyTasks}
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+                  {openTasks.map((task) => (
                   <li
                     key={task.id}
                     className="flex items-start gap-3 px-5 py-3 hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
@@ -364,7 +498,8 @@ export function OverviewPage() {
                     </div>
                   </li>
                 ))}
-              </ul>
+                </ul>
+              )}
             </Surface>
           )}
         </div>
@@ -451,6 +586,11 @@ export function OverviewPage() {
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
+          {recentSynced.length === 0 ? (
+            <Surface className="px-5 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+              {t.overview.emptySynced}
+            </Surface>
+          ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {recentSynced.map((item) => (
               <Surface key={item.id} className="overflow-hidden flex flex-col">
@@ -482,6 +622,7 @@ export function OverviewPage() {
               </Surface>
             ))}
           </div>
+          )}
         </div>
       )}
     </div>

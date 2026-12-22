@@ -20,10 +20,29 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 
-type OverviewTimeframe = '7d' | '30d' | 'month' | 'all';
+type OverviewTimeframe = '7d' | '30d' | 'month' | 'all' | 'custom';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function getDateKeyInTz(date: Date, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (year && month && day) return `${year}-${month}-${day}`;
+  } catch {
+    // fallback to UTC
+  }
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
 
 function getYearMonthInTz(date: Date, timeZone: string): string {
   try {
@@ -47,13 +66,18 @@ function isInTimeframe(
   nowMs: number,
   currentYearMonth: string,
   timeZone: string,
-  allowFutureWindow: boolean
+  allowFutureWindow: boolean,
+  customRange: DateRangeValue
 ): boolean {
   if (timeframe === 'all') return true;
   if (!iso) return false;
   const parsed = new Date(iso);
   const ts = parsed.getTime();
   if (!Number.isFinite(ts)) return false;
+  if (timeframe === 'custom') {
+    const key = getDateKeyInTz(parsed, timeZone);
+    return key >= customRange.start && key <= customRange.end;
+  }
   if (timeframe === 'month') {
     return getYearMonthInTz(parsed, timeZone) === currentYearMonth;
   }
@@ -68,13 +92,20 @@ export function OverviewPage() {
   const { lang, t } = useI18n();
   const [timeframe, setTimeframe] = useState<OverviewTimeframe>('30d');
 
-  const { nowMs, currentYearMonth } = useMemo(() => {
+  const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
+    const start = new Date(now.getTime() - 29 * DAY_MS);
     return {
       nowMs: now.getTime(),
       currentYearMonth: getYearMonthInTz(now, data.timezone),
+      defaultCustomRange: {
+        start: getDateKeyInTz(start, data.timezone),
+        end: getDateKeyInTz(now, data.timezone),
+      },
     };
   }, [data.timezone]);
+
+  const [customRange, setCustomRange] = useState<DateRangeValue>(defaultCustomRange);
 
   const allVariants = useMemo(
     () =>
@@ -91,9 +122,9 @@ export function OverviewPage() {
           ? variant.publishedAt || variant.updatedAt || post.updatedAt
           : variant.scheduledAt || variant.updatedAt || post.updatedAt;
       const allowFuture = variant.status !== 'published';
-      return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, allowFuture);
+      return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, allowFuture, customRange);
     });
-  }, [allVariants, currentYearMonth, data.timezone, nowMs, timeframe]);
+  }, [allVariants, currentYearMonth, customRange, data.timezone, nowMs, timeframe]);
 
   const filteredSyncedPosts = useMemo(() => {
     return data.syncedPosts
@@ -104,7 +135,8 @@ export function OverviewPage() {
           nowMs,
           currentYearMonth,
           data.timezone,
-          false
+          false,
+          customRange
         )
       )
       .sort((a, b) => {
@@ -112,20 +144,20 @@ export function OverviewPage() {
         const tb = new Date(b.publishedAt || b.syncedAt).getTime() || 0;
         return tb - ta;
       });
-  }, [currentYearMonth, data.syncedPosts, data.timezone, nowMs, timeframe]);
+  }, [currentYearMonth, customRange, data.syncedPosts, data.timezone, nowMs, timeframe]);
 
   const filteredOpenTasks = useMemo(() => {
     return data.tasks
       .filter((task) => {
         if (task.status === 'done') return false;
         if (timeframe === 'all' || !task.dueAt) return true;
-        return isInTimeframe(task.dueAt, timeframe, nowMs, currentYearMonth, data.timezone, true);
+        return isInTimeframe(task.dueAt, timeframe, nowMs, currentYearMonth, data.timezone, true, customRange);
       })
       .sort((a, b) => {
         const prio = { high: 0, medium: 1, low: 2 };
         return prio[a.priority] - prio[b.priority];
       });
-  }, [currentYearMonth, data.tasks, data.timezone, nowMs, timeframe]);
+  }, [currentYearMonth, customRange, data.tasks, data.timezone, nowMs, timeframe]);
 
   const dueQueueAll = useMemo(() => {
     return filteredVariants
@@ -196,7 +228,9 @@ export function OverviewPage() {
   ];
 
   const activeTimeframeLabel =
-    timeframeOptions.find((o) => o.value === timeframe)?.label ?? t.overview.filter30d;
+    timeframe === 'custom'
+      ? `${customRange.start} – ${customRange.end}`
+      : timeframeOptions.find((o) => o.value === timeframe)?.label ?? t.overview.filter30d;
 
   return (
     <div className="space-y-6">
@@ -238,12 +272,20 @@ export function OverviewPage() {
               {opt.label}
             </button>
           ))}
+          <DateRangePicker
+            active={timeframe === 'custom'}
+            value={customRange}
+            onApply={(next) => {
+              setCustomRange(next);
+              setTimeframe('custom');
+            }}
+          />
         </div>
         <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
           <Calendar className="h-3.5 w-3.5" />
           <span>
             {t.overview.showingLabel}:{' '}
-            <strong className="font-medium text-[#344054] dark:text-[#E2E8F0]">
+            <strong className={cn('font-medium text-[#344054] dark:text-[#E2E8F0]', timeframe === 'custom' && 'font-mono tabular-nums')}>
               {activeTimeframeLabel}
             </strong>
             {timeframe === 'month' ? ` (${currentYearMonth})` : ''}

@@ -517,14 +517,18 @@ export function PostEditorPage({
     );
   };
 
-  const handleOpenAndFill = async () => {
-    if (!activeVariant || !spec || issuingHandoff) return;
-    setIssuingHandoff(true);
-    setActiveHandoffError(null);
+  const isMediaTransferable = (id: string) => {
+    const srv = serverMedia.find((m) => m.id === id && !m.deletedAt && !m.storageDeletedAt);
+    if (srv) return !srv.externalUrl && !srv.externalProvider;
+    const loc = data.media.find((m) => m.id === id && !m.deletedAt);
+    return Boolean(loc?.previewUrl && loc.previewUrl.startsWith('/src/assets/images/'));
+  };
 
+  const buildHandoffMedia = () => {
+    if (!activeVariant) return [];
     const serverMediaMap = new Map(serverMedia.map((m) => [m.id, m]));
     const localMediaMap = new Map(data.media.map((m) => [m.id, m]));
-    const handoffMedia = activeVariant.mediaAssetIds
+    return activeVariant.mediaAssetIds
       .map((id) => {
         const srv = serverMediaMap.get(id);
         if (srv && !srv.deletedAt && !srv.storageDeletedAt) {
@@ -561,6 +565,25 @@ export function PostEditorPage({
         return null;
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  };
+
+  const transferableMediaCount = activeVariant
+    ? activeVariant.mediaAssetIds.filter((id) => isMediaTransferable(id)).length
+    : 0;
+  const requiresMediaForFill = Boolean(
+    activeVariant &&
+      (activeVariant.platform === 'instagram' ||
+        activeVariant.platform === 'tiktok' ||
+        activeVariant.platform === 'xiaohongshu' ||
+        activeVariant.platform === 'douyin')
+  );
+
+  const handleOpenAndFill = async () => {
+    if (!activeVariant || !spec || issuingHandoff) return;
+    setIssuingHandoff(true);
+    setActiveHandoffError(null);
+
+    const handoffMedia = buildHandoffMedia();
 
     const res = await createServerHandoff({
       postId: existingPost.id,
@@ -1177,19 +1200,15 @@ export function PostEditorPage({
                     <span className="font-medium text-[#475467] dark:text-[#94A3B8]">
                       {t.editor.mediaAttachments} ({activeVariant.mediaAssetIds.length} {t.editor.selected})
                     </span>
-                    {activeVariant.mediaAssetIds.length === 0 &&
-                      (activeVariant.platform === 'instagram' ||
-                        activeVariant.platform === 'tiktok' ||
-                        activeVariant.platform === 'xiaohongshu' ||
-                        activeVariant.platform === 'douyin') && (
+                    {requiresMediaForFill && transferableMediaCount === 0 && (
                         <span className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
                           {activeVariant.platform === 'tiktok'
                             ? lang === 'zh'
-                              ? 'TikTok 网页发布需要至少选择 1 个视频文件'
-                              : 'Select at least 1 video file before Open & Fill'
+                              ? 'TikTok 网页发布需要至少选择 1 个已上传的视频文件'
+                              : 'Select at least 1 real video file before Open & Fill'
                             : lang === 'zh'
-                              ? `${spec.nativeName} 需至少选择 1 张图片或视频后才会显示正文输入框`
-                              : `${spec.name} requires at least 1 photo or video before Open & Fill`}
+                              ? `${spec.nativeName} 需至少选择 1 张真实图片或视频后才会显示正文输入框（占位视频不可传输）`
+                              : `${spec.name} requires at least 1 real photo or video file before Open & Fill`}
                         </span>
                       )}
                   </div>
@@ -1235,6 +1254,11 @@ export function PostEditorPage({
                                 )}
                               >
                                 {asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili'}
+                              </span>
+                            )}
+                            {!isExternal && !isMediaTransferable(asset.id) && (
+                              <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                {lang === 'zh' ? '无文件' : 'No file'}
                               </span>
                             )}
                           </div>
@@ -1348,6 +1372,13 @@ export function PostEditorPage({
                       <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
                         {spec.extensionFillNote}
                       </p>
+                      {requiresMediaForFill && transferableMediaCount === 0 && (
+                        <p className="mt-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[11px] font-medium text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
+                          {lang === 'zh'
+                            ? '当前没有可发送给扩展的真实图片/视频（0 个）。请先在上方选中真实图片或上传素材。'
+                            : '0 real media files will be sent. Select an actual image/video above before Open & Fill.'}
+                        </p>
+                      )}
                     </div>
                     <Button
                       variant="primary"
@@ -1666,7 +1697,8 @@ export function PostEditorPage({
                     title: activeVariant.title || undefined,
                     bodyLength: countChars(activeVariant.body),
                     hashtags: activeVariant.hashtags,
-                    mediaCount: activeVariant.mediaAssetIds.length,
+                    mediaCount: transferableMediaCount,
+                    selectedMediaIds: activeVariant.mediaAssetIds.length,
                     aiDisclosureRequired: activeVariant.aiDisclosureRequired,
                     composerUrl: spec.composerUrl,
                     autoClickPublish: false,

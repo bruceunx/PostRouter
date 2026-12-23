@@ -38,7 +38,7 @@
     return true;
   }
 
-  function dispatchRealClick(target) {
+  function singleClick(target) {
     if (!target) return;
     try {
       target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -46,48 +46,26 @@
       // ignore
     }
     try {
+      if (typeof target.click === 'function') {
+        // Use a single native click() so Meta Comet Pressability / toggle buttons
+        // never double-fire (pointerup opening the menu and click immediately closing it).
+        target.click();
+        return;
+      }
       const doc = target.ownerDocument || document;
       const win = doc.defaultView || window;
-      const rect = target.getBoundingClientRect ? target.getBoundingClientRect() : null;
-      const cx = rect ? rect.left + rect.width / 2 : 0;
-      const cy = rect ? rect.top + rect.height / 2 : 0;
-      const common = {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        view: win,
-        clientX: cx,
-        clientY: cy,
-        button: 0,
-        buttons: 1,
-      };
-      if (typeof win.PointerEvent === 'function') {
-        target.dispatchEvent(
-          new win.PointerEvent('pointerdown', {
-            ...common,
-            pointerId: 1,
-            pointerType: 'mouse',
-            isPrimary: true,
-          })
-        );
-      }
-      target.dispatchEvent(new win.MouseEvent('mousedown', common));
-      if (typeof win.PointerEvent === 'function') {
-        target.dispatchEvent(
-          new win.PointerEvent('pointerup', {
-            ...common,
-            pointerId: 1,
-            pointerType: 'mouse',
-            isPrimary: true,
-            buttons: 0,
-          })
-        );
-      }
-      target.dispatchEvent(new win.MouseEvent('mouseup', { ...common, buttons: 0 }));
+      target.dispatchEvent(
+        new win.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: win,
+          button: 0,
+        })
+      );
     } catch {
-      // fall through to target.click()
+      // ignore
     }
-    target.click();
   }
 
   const DIALOG_ROOT_SELECTOR = '[role="dialog"], [aria-modal="true"]';
@@ -1202,8 +1180,8 @@
   }
 
   function dismissInstagramBlockerDialog() {
-    const blockerPattern = /turn on notifications|save your login info|打开通知|保存你的登录信息/i;
-    const notNowPattern = /^(not now|以后再说|暂不|暂不保存)$/i;
+    const blockerPattern = /turn on notifications|save your login info|打开通知|保存你的登录信息|開啟通知|儲存你的登入資訊/i;
+    const notNowPattern = /^(not now|以后再说|暂不|暂不保存|稍後再說|暫不)$/i;
     for (const dialog of document.querySelectorAll(DIALOG_ROOT_SELECTOR)) {
       if (!isClickableVisible(dialog) || dialog.closest('#postrouter-fill-banner')) continue;
       if (dialog.querySelector('input[type="file"], div[contenteditable="true"]')) continue;
@@ -1214,7 +1192,7 @@
         const label = (btn.textContent || '').replace(/\s+/g, ' ').trim();
         if (!notNowPattern.test(label)) continue;
         try {
-          dispatchRealClick(btn);
+          singleClick(btn);
           return true;
         } catch {
           // try next
@@ -1224,86 +1202,166 @@
     return false;
   }
 
-  function collectInstagramCreateTriggers(triggerSelectors) {
+  function isInstagramElementOnScreen(el) {
+    if (!el) return false;
+    if (isClickableVisible(el)) return true;
+    // Some sidebar wrappers use display: contents or zero-size shells around a visible SVG/span
+    const inner = el.querySelector?.('svg, span');
+    return inner ? isClickableVisible(inner) : false;
+  }
+
+  function collectInstagramCreateTriggers(triggerSelectors, options = {}) {
+    const { relaxed = false } = options;
     const selectorCandidates = [
       ...(Array.isArray(triggerSelectors) ? triggerSelectors : []),
-      'svg[aria-label="New post"]',
-      'svg[aria-label="New Post"]',
-      'svg[aria-label="Create"]',
-      'svg[aria-label="Create post"]',
-      '[aria-label="New post"]',
-      '[aria-label="New Post"]',
-      '[aria-label="Create"]',
-      '[aria-label="Create post"]',
+      'svg[aria-label="New post" i]',
+      'svg[aria-label="Create" i]',
+      'svg[aria-label="Create post" i]',
+      'svg[aria-label="Create new post" i]',
+      'svg[aria-label="New story or post" i]',
+      '[aria-label="New post" i]',
+      '[aria-label="Create" i]',
+      '[aria-label="Create post" i]',
+      '[aria-label="Create new post" i]',
+      'svg[aria-label*="new post" i]',
+      'svg[aria-label*="create" i]',
       'svg[aria-label*="创建"]',
-      'svg[aria-label*="新建帖子"]',
+      'svg[aria-label*="新建"]',
+      'svg[aria-label*="新貼文"]',
+      'svg[aria-label*="建立"]',
+      'svg[aria-label*="新規投稿"]',
+      'svg[aria-label*="만들기"]',
+      'svg[aria-label*="crear" i]',
+      'svg[aria-label*="créer" i]',
+      'svg[aria-label*="erstellen" i]',
       '[aria-label*="新建帖子"]',
       '[aria-label*="创建"]',
+      '[aria-label*="新貼文"]',
       'a[href*="/create/"]',
+      'a[href*="create"]',
     ];
     const seen = new Set();
-    const targets = [];
+    const candidates = [];
+    const checkVisible = relaxed ? isVisible : isInstagramElementOnScreen;
+    const roots = collectDeepRoots(document);
 
-    const addClickable = (node) => {
-      if (!node || !isClickableVisible(node)) return;
-      if (
-        node.closest(DIALOG_ROOT_SELECTOR) ||
-        node.closest('footer') ||
-        node.closest('article') ||
-        node.closest('#postrouter-fill-banner')
-      ) {
-        return;
+    const isBlockedAncestor = (node) => {
+      if (!node) return true;
+      if (node.closest('#postrouter-fill-banner') || node.closest('footer') || node.closest('article')) {
+        return true;
       }
-      const clickable =
-        node.closest('a, div[role="button"], div[role="link"], button, [tabindex="0"]') || node;
-      if (!isClickableVisible(clickable) || seen.has(clickable)) return;
-      if (
-        clickable.closest(DIALOG_ROOT_SELECTOR) ||
-        clickable.closest('footer') ||
-        clickable.closest('article') ||
-        clickable.closest('#postrouter-fill-banner')
-      ) {
-        return;
+      if (!relaxed && (node.closest(DIALOG_ROOT_SELECTOR) || node.closest('form'))) {
+        return true;
       }
-      seen.add(clickable);
-      targets.push(clickable);
+      return false;
     };
 
-    for (const sel of selectorCandidates) {
-      if (typeof sel !== 'string' || !sel.trim()) continue;
-      try {
-        for (const node of document.querySelectorAll(sel)) {
-          addClickable(node);
+    const addClickable = (node, scoreBoost = 0) => {
+      if (!node || !checkVisible(node) || isBlockedAncestor(node)) return;
+      const clickable =
+        node.closest('a, div[role="button"], div[role="link"], div[role="menuitem"], button, [tabindex="0"]') ||
+        node;
+      if (!checkVisible(clickable) || seen.has(clickable) || isBlockedAncestor(clickable)) return;
+      const rect = clickable.getBoundingClientRect ? clickable.getBoundingClientRect() : null;
+      const inLeftSidebar = rect && rect.left >= 0 && rect.left < 320 ? 10 : 0;
+      seen.add(clickable);
+      candidates.push({ el: clickable, score: scoreBoost + inLeftSidebar, left: rect ? rect.left : 9999 });
+    };
+
+    for (const root of roots) {
+      for (const sel of selectorCandidates) {
+        if (typeof sel !== 'string' || !sel.trim()) continue;
+        const isStrong = /new post|create|新建|创建|新貼文|建立|新規投稿|만들기|crear|créer|erstellen/i.test(sel);
+        try {
+          for (const node of root.querySelectorAll(sel)) {
+            addClickable(node, isStrong ? 20 : 10);
+          }
+        } catch {
+          // ignore invalid selector (e.g. case-insensitive flag edge cases)
         }
-      } catch {
-        // ignore invalid selector
       }
     }
 
-    const pattern = /^(create|new post|create post|创建|新建|新建帖子|发帖)$/i;
-    for (const titleNode of document.querySelectorAll('svg title')) {
-      const text = (titleNode.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!pattern.test(text)) continue;
-      const svg = titleNode.closest('svg');
-      if (svg) addClickable(svg);
+    const exactPattern =
+      /^(create|new post|create post|create new post|add|plus|创建|新建|新建帖子|发帖|建立|新貼文|建立貼文|作成|新規投稿|만들기|새 게시물|crear|créer|erstellen)$/i;
+    const loosePattern = /(new post|create post|create new|新建帖子|新貼文|新規投稿)/i;
+
+    for (const root of roots) {
+      for (const titleNode of root.querySelectorAll('svg title')) {
+        const text = (titleNode.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!exactPattern.test(text) && !loosePattern.test(text)) continue;
+        const svg = titleNode.closest('svg');
+        if (svg) addClickable(svg, 18);
+      }
+
+      for (const el of root.querySelectorAll(
+        'a, div[role="button"], div[role="link"], div[role="menuitem"], button, span'
+      )) {
+        if (!checkVisible(el)) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 40) continue;
+        if (exactPattern.test(text) || (relaxed && loosePattern.test(text))) {
+          addClickable(el, exactPattern.test(text) ? 14 : 8);
+        }
+      }
     }
 
-    for (const el of document.querySelectorAll('a, div[role="button"], div[role="link"], button, span')) {
-      if (!isClickableVisible(el)) continue;
-      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!pattern.test(text)) continue;
-      addClickable(el);
+    candidates.sort((a, b) => b.score - a.score || a.left - b.left);
+    return candidates.map((c) => c.el);
+  }
+
+  function collectInstagramDomDiag() {
+    const svgLabels = [];
+    const seenSvg = new Set();
+    for (const svg of document.querySelectorAll('svg[aria-label], svg title')) {
+      const label =
+        svg.tagName.toLowerCase() === 'title'
+          ? (svg.textContent || '').replace(/\s+/g, ' ').trim()
+          : (svg.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      if (!label || seenSvg.has(label) || svgLabels.length >= 16) continue;
+      if (svg.closest('#postrouter-fill-banner') || svg.closest('article')) continue;
+      seenSvg.add(label);
+      svgLabels.push(label);
     }
 
-    return targets;
+    const navTexts = [];
+    const seenNav = new Set();
+    for (const el of document.querySelectorAll('a, div[role="link"], div[role="button"], button')) {
+      if (el.closest('#postrouter-fill-banner') || el.closest('footer') || el.closest('article')) continue;
+      const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (!rect || rect.width < 12 || rect.height < 12 || rect.left > 360) continue;
+      const txt = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || txt.length > 24 || seenNav.has(txt) || navTexts.length >= 12) continue;
+      seenNav.add(txt);
+      navTexts.push(txt);
+    }
+
+    let rawMatches = 0;
+    try {
+      rawMatches = document.querySelectorAll(
+        '[aria-label*="new" i], [aria-label*="create" i], [aria-label*="post" i], a[href*="create" i], svg[aria-label*="创建"], svg[aria-label*="新建"]'
+      ).length;
+    } catch {
+      rawMatches = -1;
+    }
+
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const hasLogin = Boolean(
+      document.querySelector('input[name="username"], input[name="password"]')
+    );
+    return `vw=${vw}x${vh}, login=${hasLogin}, raw=${rawMatches}, svgs=[${svgLabels.join('|')}], leftNav=[${navTexts.join('|')}]`;
   }
 
   function clickInstagramSidebarCreate(triggerSelectors, attemptIndex = 0) {
-    const targets = collectInstagramCreateTriggers(triggerSelectors);
+    let targets = collectInstagramCreateTriggers(triggerSelectors, { relaxed: false });
+    if (targets.length === 0) {
+      targets = collectInstagramCreateTriggers(triggerSelectors, { relaxed: true });
+    }
     if (targets.length === 0) return false;
     const picked = targets[attemptIndex % targets.length];
     try {
-      dispatchRealClick(picked);
+      singleClick(picked);
       return true;
     } catch {
       return false;
@@ -1311,12 +1369,19 @@
   }
 
   function clickInstagramSubmenuPost() {
-    const pattern = /^(post|create post|帖子|图文|发布帖子)$/i;
-    // NOTE: Meta Comet renders dropdown submenus (Post / Live video / Ad / AI) in portals
+    const pattern = /^(post|create post|帖子|图文|发布帖子|貼文|投稿|게시물)$/i;
+    // Meta Comet renders dropdown submenus (Post / Live video / Ad / AI) in portals
     // that often carry role="dialog" or role="menu". Only exclude actual upload/caption dialogs,
-    // feed articles, footers, and our own status banner.
+    // feed articles, forms (comment "Post" buttons), tablists, footers, and our own status banner.
     const isExcluded = (el) => {
-      if (!el || el.closest('#postrouter-fill-banner') || el.closest('footer') || el.closest('article')) {
+      if (
+        !el ||
+        el.closest('#postrouter-fill-banner') ||
+        el.closest('footer') ||
+        el.closest('article') ||
+        el.closest('form') ||
+        el.closest('[role="tablist"]')
+      ) {
         return true;
       }
       const dlg = el.closest(DIALOG_ROOT_SELECTOR);
@@ -1331,15 +1396,19 @@
       '[aria-label="Post"]',
       'svg[aria-label="帖子"]',
       '[aria-label="帖子"]',
+      'svg[aria-label="貼文"]',
+      '[aria-label="貼文"]',
+      'svg[aria-label="投稿"]',
+      '[aria-label="投稿"]',
     ]) {
       try {
         for (const node of document.querySelectorAll(sel)) {
-          if (!isClickableVisible(node) || isExcluded(node)) continue;
+          if (!isInstagramElementOnScreen(node) || isExcluded(node)) continue;
           const clickable =
             node.closest('a, div[role="button"], div[role="link"], div[role="menuitem"], button, [tabindex="0"]') ||
             node;
-          if (!isClickableVisible(clickable) || isExcluded(clickable)) continue;
-          dispatchRealClick(clickable);
+          if (!isInstagramElementOnScreen(clickable) || isExcluded(clickable)) continue;
+          singleClick(clickable);
           return true;
         }
       } catch {
@@ -1350,15 +1419,15 @@
     for (const el of document.querySelectorAll(
       'a, div[role="button"], div[role="link"], div[role="menuitem"], button, span, div[tabindex="0"]'
     )) {
-      if (!isClickableVisible(el) || isExcluded(el)) continue;
+      if (!isInstagramElementOnScreen(el) || isExcluded(el)) continue;
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!pattern.test(text)) continue;
       const clickable =
         el.closest('a, div[role="button"], div[role="link"], div[role="menuitem"], button, [tabindex="0"]') ||
         el;
-      if (!isClickableVisible(clickable) || isExcluded(clickable)) continue;
+      if (!isInstagramElementOnScreen(clickable) || isExcluded(clickable)) continue;
       try {
-        dispatchRealClick(clickable);
+        singleClick(clickable);
         return true;
       } catch {
         // ignore
@@ -1387,6 +1456,14 @@
       }
     }
     if (dialogOnly) return null;
+
+    // Fingerprint Instagram's unique Create-post file input (heic/quicktime or combined image+video)
+    for (const el of document.querySelectorAll('input[type="file"]')) {
+      const accept = String(el.getAttribute('accept') || '').toLowerCase();
+      if (accept.includes('heic') || accept.includes('quicktime') || (accept.includes('image') && accept.includes('video'))) {
+        return el;
+      }
+    }
 
     const fallbackCandidates = [
       ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
@@ -1418,7 +1495,7 @@
         const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
         if (!nextPattern.test(text)) continue;
         try {
-          dispatchRealClick(btn);
+          singleClick(btn);
           return true;
         } catch {
           // try next
@@ -1426,7 +1503,7 @@
       }
     }
     // Handle Instagram's occasional "Video posts are now shared as reels" -> OK interstitial
-    const okPattern = /^(ok|确定|知道了)$/i;
+    const okPattern = /^(ok|确定|知道了|確定)$/i;
     for (const dialog of dialogs) {
       if (!isClickableVisible(dialog) || dialog.closest('#postrouter-fill-banner')) continue;
       const dialogText = (dialog.textContent || '').toLowerCase();
@@ -1436,7 +1513,7 @@
         const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
         if (!okPattern.test(text)) continue;
         try {
-          dispatchRealClick(btn);
+          singleClick(btn);
           return true;
         } catch {
           // try next
@@ -1918,7 +1995,8 @@
         let lastCreateAttemptAt = 0;
 
         const hasFiles = Array.isArray(files) && files.length > 0;
-        const modalWaitMs = hasFiles ? 12000 : 4500;
+        const payloadMediaCount = Array.isArray(payload?.media) ? payload.media.length : 0;
+        const modalWaitMs = hasFiles ? 12000 : 10000;
         const navWaitStart = Date.now();
 
         while (Date.now() - navWaitStart < modalWaitMs) {
@@ -1942,7 +2020,7 @@
 
           if (createClicked > 0 && clickInstagramSubmenuPost()) {
             submenuClicked += 1;
-            await sleep(700);
+            await sleep(750);
             continue;
           }
 
@@ -1962,8 +2040,20 @@
         }
 
         if (!instagramNeedsLogin && !editorEl) {
+          const triggerCount = collectInstagramCreateTriggers(selectors?.openComposerButtonSelectors, {
+            relaxed: true,
+          }).length;
+          const modalState = igInput
+            ? 'modal=open'
+            : `modal=closed, triggers=${triggerCount}, clicks=${createClicked}, submenu=${submenuClicked}, path=${window.location.pathname}${triggerCount === 0 ? `, ${collectInstagramDomDiag()}` : ''}`;
           if (!hasFiles) {
             instagramNeedsMedia = true;
+            if (payloadMediaCount > 0) {
+              const warnText = Array.isArray(warnings) && warnings.length > 0 ? `; ${warnings.join('; ')}` : '';
+              instagramDiag = `draft had ${payloadMediaCount} media item(s) but 0 downloaded${warnText} (${modalState})`;
+            } else {
+              instagramDiag = `0 photos/videos sent from PostRouter — select an image/video under Media Attachments (${modalState})`;
+            }
           } else if (igInput) {
             const fileObjects = files.map(base64ToFile);
             try {
@@ -2000,7 +2090,7 @@
               mediaResult = { attached: 0, method: 'unavailable' };
             }
           } else {
-            instagramDiag = `Create post modal did not open (triggers=${collectInstagramCreateTriggers(selectors?.openComposerButtonSelectors).length}, clicks=${createClicked}, submenu=${submenuClicked}, path=${window.location.pathname})`;
+            instagramDiag = `Create post modal did not open (${modalState})`;
           }
         }
       }
@@ -2441,7 +2531,11 @@
       } else if (tiktokNeedsVideo) {
         reasons.push('TikTok web uploader requires a video file before the caption editor appears');
       } else if (instagramNeedsMedia) {
-        reasons.push('Instagram requires at least 1 photo or video before the caption editor appears');
+        reasons.push(
+          instagramDiag
+            ? `Instagram requires at least 1 photo or video before the caption editor appears — ${instagramDiag}`
+            : 'Instagram requires at least 1 photo or video before the caption editor appears'
+        );
       } else if (instagramDiag) {
         reasons.push(instagramDiag);
       } else if (douyinNeedsMedia) {

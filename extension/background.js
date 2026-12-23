@@ -62,6 +62,10 @@ async function fetchAttachedMediaFiles(apiOrigin, payload, mediaToken) {
       }
       const buf = await res.arrayBuffer();
       const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim() || item.mimeType || 'image/jpeg';
+      if (buf.byteLength === 0 || mimeType.toLowerCase().startsWith('text/html')) {
+        warnings.push(`Invalid media response for ${item.name} (${mimeType}, ${buf.byteLength} bytes)`);
+        continue;
+      }
       files.push({
         name: item.name || 'media',
         mimeType,

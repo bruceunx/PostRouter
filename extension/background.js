@@ -127,6 +127,9 @@ async function executeHandoff({ apiOrigin, token }) {
     throw new Error('Invalid handoff token format.');
   }
 
+  // Remember this server URL in extension settings so the popup stays in sync automatically
+  void chrome.storage.local.set({ postrouterOrigin: cleanOrigin });
+
   // 1. Exchange single-use token atomically for FillPayload + 2-min scoped mediaToken
   const exchangeRes = await fetch(`${cleanOrigin}/api/extension/handoffs/exchange`, {
     method: 'POST',

@@ -136,22 +136,39 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   facebook: {
     platform: 'facebook',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['www.facebook.com', 'facebook.com'],
     openComposerButtonSelectors: [
       'div[role="button"][aria-label*="Create a post"]',
+      'div[role="button"][aria-label*="Create post"]',
       'div[role="button"][aria-label*="What\'s on your mind"]',
+      'div[aria-label*="创建帖子"]',
+      'div[aria-label*="分享你的新鲜事"]',
+    ],
+    mediaButtonSelectors: [
+      'div[role="dialog"] div[role="button"][aria-label*="Photo/video"]',
+      'div[role="dialog"] div[aria-label*="Photo/video"]',
+      'div[role="dialog"] div[role="button"][aria-label*="照片/视频"]',
+      'div[role="dialog"] div[aria-label*="照片/视频"]',
     ],
     fields: {
       body: {
         selectors: [
+          'div[role="dialog"] div[data-lexical-editor="true"][contenteditable="true"]',
+          'div[role="dialog"] div[data-lexical-editor="true"]',
           'div[role="dialog"] div[contenteditable="true"][role="textbox"]',
-          'div[contenteditable="true"][role="textbox"]',
+          'div[role="dialog"] [aria-label*="What\'s on your mind"][contenteditable="true"]',
+          'div[role="dialog"] [aria-label*="分享你的新鲜事"][contenteditable="true"]',
+          'div[role="dialog"] [aria-label*="写点什么"][contenteditable="true"]',
+          'div[role="dialog"] [aria-label*="你在想什么"][contenteditable="true"]',
+          'div[role="dialog"] [contenteditable="true"]',
         ],
         mode: 'paste_event',
       },
       media: {
         selectors: [
+          'div[role="dialog"] input[type="file"][accept*="image"]',
+          'div[role="dialog"] input[type="file"][accept*="video"]',
           'div[role="dialog"] input[type="file"]',
           'input[type="file"][accept*="image"]',
         ],

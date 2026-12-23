@@ -826,6 +826,93 @@
     return null;
   }
 
+  function isFacebookPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'facebook' || host === 'www.facebook.com' || host === 'facebook.com';
+  }
+
+  function findFacebookBodyEditor(serverSelectors) {
+    const candidates = [
+      ...(Array.isArray(serverSelectors) ? serverSelectors : []),
+      'div[role="dialog"] div[data-lexical-editor="true"][contenteditable="true"]',
+      'div[role="dialog"] div[data-lexical-editor="true"]',
+      'div[role="dialog"] div[contenteditable="true"][role="textbox"]',
+      'div[role="dialog"] [aria-label*="What\'s on your mind"][contenteditable="true"]',
+      'div[role="dialog"] [aria-label*="Write something"][contenteditable="true"]',
+      'div[role="dialog"] [aria-label*="分享你的新鲜事"][contenteditable="true"]',
+      'div[role="dialog"] [aria-label*="写点什么"][contenteditable="true"]',
+      'div[role="dialog"] [aria-label*="你在想什么"][contenteditable="true"]',
+      'div[role="dialog"] [contenteditable="true"]',
+      '[aria-modal="true"] div[data-lexical-editor="true"][contenteditable="true"]',
+      '[aria-modal="true"] div[role="textbox"][contenteditable="true"]',
+    ];
+    for (const sel of candidates) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      if (!/role=["']dialog["']|aria-modal=["']true["']/i.test(sel)) continue;
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          if (!isVisible(el)) continue;
+          return resolveEditable(el);
+        }
+      } catch {
+        // ignore invalid selector
+      }
+    }
+    return null;
+  }
+
+  async function waitForFacebookBodyEditor(serverSelectors, timeoutMs = 12000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findFacebookBodyEditor(serverSelectors);
+      if (el) return el;
+      await sleep(300);
+    }
+    return null;
+  }
+
+  function clickFacebookComposerTrigger(triggerSelectors) {
+    // 1. Try declarative selectors first
+    const selectorMatch = queryFirst([
+      ...(Array.isArray(triggerSelectors) ? triggerSelectors : []),
+      'div[role="button"][aria-label*="Create a post"]',
+      'div[role="button"][aria-label*="Create post"]',
+      'div[role="button"][aria-label*="What\'s on your mind"]',
+      'div[aria-label*="创建帖子"]',
+      'div[aria-label*="分享你的新鲜事"]',
+    ]);
+    if (selectorMatch && isVisible(selectorMatch)) {
+      try {
+        selectorMatch.click();
+        return true;
+      } catch {
+        // fall through to text match
+      }
+    }
+
+    // 2. Match Facebook's home-feed inline trigger button by visible EN/ZH text
+    //    (Facebook often omits aria-label on the "What's on your mind, Name?" pill)
+    const pattern = /what['’]?s on your mind|write something|create a post|create post|分享你的新鲜事|你在想什么|写点什么|创建帖子/i;
+    const scope = document.querySelector('[role="main"]') || document;
+    const nodes = scope.querySelectorAll('div[role="button"], button, span');
+    for (const el of nodes) {
+      if (!isVisible(el)) continue;
+      if (el.closest('article')) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 80) continue;
+      if (!pattern.test(text)) continue;
+      const target = el.closest('div[role="button"], button') || el;
+      if (!isVisible(target)) continue;
+      try {
+        target.click();
+        return true;
+      } catch {
+        // try next match
+      }
+    }
+    return false;
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -863,12 +950,14 @@
     const isXHome = (host === 'x.com' || host === 'twitter.com') && !expectsDialogComposer;
     const isXhs = isXiaohongshuPlatform(payload);
     const isWechatMp = isWechatMpPlatform(payload);
+    const isFacebook = isFacebookPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
     let mediaAlreadyAttached = false;
     let xhsNeedsMedia = false;
     let wechatNeedsLogin = false;
+    let facebookNeedsLogin = false;
 
     // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
     if (isWechatMp) {
@@ -885,7 +974,38 @@
       }
     }
 
-    // 0b. Xiaohongshu requires uploading media FIRST before the title & body editors mount.
+    // 0b. Facebook: open the Create post modal even if unrelated dialogs exist on the page,
+    //     then wait strictly for the Lexical editor inside the Create post dialog.
+    if (isFacebook && !editorEl) {
+      editorEl = findFacebookBodyEditor(serverBodySelectors);
+      if (!editorEl) {
+        const hasLoginForm = Boolean(
+          document.querySelector('input[name="email"]') &&
+            document.querySelector('input[name="pass"]')
+        );
+        const start = Date.now();
+        let clicked = false;
+        while (Date.now() - start < 8000) {
+          editorEl = findFacebookBodyEditor(serverBodySelectors);
+          if (editorEl) break;
+          if (clickFacebookComposerTrigger(selectors?.openComposerButtonSelectors)) {
+            clicked = true;
+            break;
+          }
+          await sleep(400);
+        }
+        if (clicked) {
+          editorEl = await waitForFacebookBodyEditor(serverBodySelectors, 12000);
+          if (editorEl) {
+            await sleep(400);
+          }
+        } else if (!editorEl && hasLoginForm) {
+          facebookNeedsLogin = true;
+        }
+      }
+    }
+
+    // 0c. Xiaohongshu requires uploading media FIRST before the title & body editors mount.
     if (isXhs) {
       editorEl = resolveEditable(queryFirst(bodySelectors));
       if (!editorEl) {
@@ -927,7 +1047,7 @@
 
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin) {
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
       } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
@@ -943,6 +1063,7 @@
       !editorEl &&
       !xhsNeedsMedia &&
       !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -958,10 +1079,12 @@
     }
 
     // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin) {
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
       editorEl = isWechatMp
         ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
-        : resolveEditable(await waitForSelector(bodySelectors, 15000));
+        : isFacebook
+          ? await waitForFacebookBodyEditor(serverBodySelectors, 10000)
+          : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -993,7 +1116,7 @@
           ]
         : []),
     ];
-    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia && !wechatNeedsLogin) {
+    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
       const titleEl = await waitForSelector(
         titleSelectors,
         isXhs || isWechatMp ? 6000 : 3000,
@@ -1023,17 +1146,19 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin) {
+    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
       mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
     }
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
-    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin) {
+    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
       const retryRoot = composerRoot || document;
       editorEl = isWechatMp
         ? findWechatBodyEditor(serverBodySelectors)
-        : resolveEditable(queryFirst(bodySelectors, retryRoot));
+        : isFacebook
+          ? findFacebookBodyEditor(serverBodySelectors)
+          : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -1084,6 +1209,8 @@
       const reasons = [];
       if (wechatNeedsLogin) {
         reasons.push('please scan the QR code to sign in to WeChat Official Account, then click Open & Fill again');
+      } else if (facebookNeedsLogin) {
+        reasons.push('please sign in to Facebook first, then click Open & Fill again');
       } else if (xhsNeedsMedia) {
         reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
       } else if (!editorEl) {
@@ -1091,7 +1218,7 @@
       } else if (!bodyFilled) {
         reasons.push('editor rejected synthetic paste');
       }
-      if (!wechatNeedsLogin && !allMediaAttached) {
+      if (!wechatNeedsLogin && !facebookNeedsLogin && !allMediaAttached) {
         reasons.push(
           mediaResult.detail
             ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`

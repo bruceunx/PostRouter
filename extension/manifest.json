@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PostRouter Open & Fill",
-  "version": "1.0.8",
+  "version": "1.0.10",
   "description": "Draft-only social publisher bridge. Fills text and attaches real image/video files in your own browser session and stops before Publish.",
   "icons": {
     "16": "icons/icon-16.png",

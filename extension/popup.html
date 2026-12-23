@@ -6,7 +6,7 @@
     <title>PostRouter Open &amp; Fill</title>
     <style>
       body {
-        width: 300px;
+        width: 304px;
         margin: 0;
         padding: 14px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -36,11 +36,80 @@
         color: #475467;
         line-height: 1.4;
       }
+      .server-box {
+        padding: 8px 10px;
+        border: 1px solid #e4e7ec;
+        border-radius: 8px;
+        background: #f9fafb;
+        margin-bottom: 10px;
+      }
+      .server-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .server-meta {
+        min-width: 0;
+      }
+      .server-label {
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #667085;
+      }
+      .server-value {
+        margin-top: 2px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #101828;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .link-btn {
+        width: auto;
+        margin: 0;
+        padding: 4px 8px;
+        border: 1px solid #d0d5dd;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #344054;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .link-btn:hover {
+        background: #f2f4f7;
+      }
+      .settings-panel {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #e4e7ec;
+      }
+      .settings-panel[hidden] {
+        display: none;
+      }
+      .settings-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .settings-actions button {
+        margin-top: 0;
+        padding: 6px 8px;
+        font-size: 11px;
+      }
       label {
         display: block;
         font-weight: 600;
         margin: 8px 0 4px;
         color: #344054;
+      }
+      .settings-panel label {
+        margin-top: 0;
       }
       input {
         width: 100%;
@@ -61,6 +130,11 @@
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
+      }
+      button.secondary {
+        background: #ffffff;
+        color: #344054;
+        border: 1px solid #d0d5dd;
       }
       button:disabled {
         opacity: 0.6;
@@ -84,10 +158,27 @@
       <h1>PostRouter Open &amp; Fill</h1>
     </div>
     <p>Fills drafts and attaches real images/videos inside your own session. Always stops before Publish.</p>
+
+    <div class="server-box">
+      <div class="server-row">
+        <div class="server-meta">
+          <div class="server-label">Saved Server</div>
+          <div id="origin-display" class="server-value">https://postrouter.simplecoder.dev</div>
+        </div>
+        <button id="toggle-settings-btn" type="button" class="link-btn">Change</button>
+      </div>
+      <div id="settings-panel" class="settings-panel" hidden>
+        <label for="origin-input">PostRouter Server URL</label>
+        <input id="origin-input" type="url" placeholder="https://postrouter.simplecoder.dev" />
+        <div class="settings-actions">
+          <button id="save-origin-btn" type="button">Save URL</button>
+          <button id="cancel-origin-btn" type="button" class="secondary">Cancel</button>
+        </div>
+      </div>
+    </div>
+
     <form id="handoff-form">
-      <label for="origin">PostRouter URL</label>
-      <input id="origin" type="url" placeholder="https://postrouter.simplecoder.dev" required />
-      <label for="token">One-time handoff token</label>
+      <label for="token">One-time handoff token (manual fallback)</label>
       <input id="token" type="text" placeholder="pr_ho_..." autocomplete="off" required />
       <button id="submit-btn" type="submit">Open &amp; Fill Draft</button>
     </form>

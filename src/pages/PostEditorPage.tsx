@@ -1660,52 +1660,23 @@ export function PostEditorPage({
               </pre>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
               <div className="text-xs text-[#667085] dark:text-[#94A3B8]">
-                {t.editor.testOutcome}
+                {fillStep === 'filled'
+                  ? lang === 'zh'
+                    ? '扩展已返回填充成功状态。'
+                    : 'Extension confirmed the draft was filled.'
+                  : fillStep === 'fallback'
+                    ? lang === 'zh'
+                      ? '扩展已提示手动粘贴，可使用文案包复制。'
+                      : 'Extension requested manual paste — Copy Pack is ready.'
+                    : lang === 'zh'
+                      ? '扩展完成后会自动更新此状态，不会自动点击发布。'
+                      : 'Status updates automatically when the extension finishes. Never clicks Publish.'}
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    consumeHandoffToken(activeHandoff.id);
-                    recordPublishEvent({
-                      postId: existingPost.id,
-                      variantId: activeVariant.id,
-                      platform: activeVariant.platform,
-                      actorType: 'extension',
-                      eventType: 'fill_fallback',
-                      note: 'DOM selector missed — copied text to clipboard fallback overlay.',
-                      nextStatus: 'failed',
-                    });
-                    setFillStep('fallback');
-                    notify(lang === 'zh' ? '已记录选择器降级 — 请使用文案包复制' : 'Logged fill_fallback — Copy Pack ready', 'warning');
-                  }}
-                >
-                  {t.editor.simFallback}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    consumeHandoffToken(activeHandoff.id);
-                    recordPublishEvent({
-                      postId: existingPost.id,
-                      variantId: activeVariant.id,
-                      platform: activeVariant.platform,
-                      actorType: 'extension',
-                      eventType: 'fill_succeeded',
-                      note: `Draft filled on ${spec.name}. Stopped before Publish.`,
-                      nextStatus: 'filled',
-                    });
-                    setFillStep('filled');
-                    notify(lang === 'zh' ? '草稿预填完成 — 请人工核对后点击发布' : 'Draft filled — review & click Publish manually', 'success');
-                  }}
-                >
-                  {t.editor.simFilled}
-                </Button>
-              </div>
+              <Button variant="secondary" size="sm" onClick={() => setHandoffModalOpen(false)}>
+                {lang === 'zh' ? '关闭' : 'Close'}
+              </Button>
             </div>
 
             {fillStep === 'filled' && (

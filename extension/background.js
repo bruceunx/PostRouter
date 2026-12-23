@@ -159,6 +159,23 @@ async function executeHandoff({ apiOrigin, token }) {
     throw new Error('Invalid composer URL from server.');
   }
 
+  // On Reddit, apply preset community (/r/{sub}/submit or /user/{name}/submit) if configured
+  if (payload.platform === 'reddit' && typeof payload.subreddit === 'string' && payload.subreddit.trim()) {
+    const cleaned = payload.subreddit.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+    const userMatch =
+      /^(?:u|user)\/([a-zA-Z0-9_-]{2,50})$/i.exec(cleaned) ||
+      /^u_([a-zA-Z0-9_-]{2,50})$/i.exec(cleaned);
+    const subMatch = /^(?:r\/)?([a-zA-Z0-9_]{2,50})$/i.exec(cleaned);
+    const host = composerUrl.startsWith('https://old.reddit.com')
+      ? 'https://old.reddit.com'
+      : 'https://www.reddit.com';
+    if (userMatch) {
+      composerUrl = `${host}/user/${encodeURIComponent(userMatch[1])}/submit`;
+    } else if (subMatch) {
+      composerUrl = `${host}/r/${encodeURIComponent(subMatch[1])}/submit`;
+    }
+  }
+
   // On Bilibili, video/frame only shows an editor after uploading a video file.
   // For text-only or image drafts (no video attached), open Bilibili's Article/Image-Text editor instead.
   if (payload.platform === 'bilibili') {

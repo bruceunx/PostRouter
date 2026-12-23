@@ -1009,7 +1009,7 @@ export function PostEditorPage({
                         onChange={(e) =>
                           updateVariant(existingPost.id, activeVariant.id, { subreddit: e.target.value })
                         }
-                        placeholder="marketing"
+                        placeholder="e.g. SaaS, r/marketing, or u/username"
                       />
                     </div>
                     <label className="mt-5 flex items-center gap-2 text-xs font-medium text-[#344054] cursor-pointer dark:text-[#CBD5E1]">

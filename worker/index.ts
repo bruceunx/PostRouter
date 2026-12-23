@@ -3,6 +3,7 @@
 import { betterAuth } from 'better-auth';
 import { bearer } from 'better-auth/plugins';
 import {
+  buildRedditComposerUrl,
   DEFAULT_SELECTOR_CONFIGS,
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
@@ -1762,7 +1763,8 @@ export default {
         targetUrl,
         subreddit,
         aiDisclosureRequired,
-        composerUrl: PLATFORM_COMPOSER_URLS[platform],
+        composerUrl:
+          platform === 'reddit' ? buildRedditComposerUrl(subreddit) : PLATFORM_COMPOSER_URLS[platform],
         autoClickPublish: false,
         media: normalizedMedia,
       };

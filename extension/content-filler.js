@@ -125,7 +125,17 @@
     if (!el) return null;
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el;
     if (el.isContentEditable || el.hasAttribute('contenteditable')) return el;
-    return el.querySelector('[contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable]') || el;
+    if (el.shadowRoot) {
+      const shadowInner = el.shadowRoot.querySelector(
+        'textarea, input:not([type="hidden"]):not([type="file"]), [contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable]'
+      );
+      if (shadowInner) return shadowInner;
+    }
+    return (
+      el.querySelector(
+        '[contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable], textarea, input:not([type="hidden"]):not([type="file"])'
+      ) || el
+    );
   }
 
   function placeCaretInEditor(rawEl) {
@@ -206,8 +216,22 @@
     } else {
       el.value = value;
     }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+
+    const rootNode = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
+    const shadowHost = rootNode && rootNode.host ? rootNode.host : null;
+    if (shadowHost) {
+      try {
+        if ('value' in shadowHost) {
+          shadowHost.value = value;
+        }
+        shadowHost.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        shadowHost.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      } catch {
+        // ignore host assignment failures
+      }
+    }
   }
 
   async function fillContentEditable(el, text) {
@@ -300,7 +324,11 @@
 
   function setFileInputFiles(fileInput, fileObjects, events = ['input', 'change']) {
     const dt = buildDataTransfer(fileObjects);
-    const filesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')?.set;
+    const win = fileInput?.ownerDocument?.defaultView || window;
+    const filesSetter = Object.getOwnPropertyDescriptor(
+      (win.HTMLInputElement || HTMLInputElement).prototype,
+      'files'
+    )?.set;
     if (filesSetter) {
       filesSetter.call(fileInput, dt.files);
     } else {
@@ -1206,6 +1234,218 @@
     return false;
   }
 
+  function isDouyinPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'douyin' || host === 'creator.douyin.com' || host.endsWith('.douyin.com');
+  }
+
+  function isDouyinNonBodyField(el) {
+    if (!el) return true;
+    if (el.closest('#postrouter-fill-banner, nav, header, .semi-navigation')) return true;
+    const placeholder = String(
+      el.getAttribute('placeholder') ||
+        el.getAttribute('data-placeholder') ||
+        el.getAttribute('aria-placeholder') ||
+        el.getAttribute('aria-label') ||
+        ''
+    );
+    if (/标题|搜索/.test(placeholder)) return true;
+    if (el.closest('[class*="title"], [class*="search"]')) return true;
+    return false;
+  }
+
+  function findDouyinBodyEditor(serverSelectors) {
+    const candidates = [
+      ...(Array.isArray(serverSelectors) ? serverSelectors : []),
+      'div.zone-container[contenteditable="true"]',
+      'div[data-slate-editor="true"][contenteditable="true"]',
+      'div.editor-kit-container [contenteditable="true"]',
+      'div[aria-placeholder*="作品简介"][contenteditable="true"]',
+      'div[data-placeholder*="作品简介"][contenteditable="true"]',
+      'div[aria-placeholder*="添加作品描述"][contenteditable="true"]',
+      'div[data-placeholder*="添加作品描述"][contenteditable="true"]',
+      'div[role="textbox"][contenteditable="true"]',
+      'textarea[placeholder*="作品简介"]',
+      'textarea[placeholder*="添加描述"]',
+      'div[contenteditable="true"]',
+    ];
+    const match = queryDeepFirst(candidates, document, (el) => {
+      if (!isVisible(el)) return false;
+      if (isDouyinNonBodyField(el)) return false;
+      return true;
+    });
+    return resolveEditable(match);
+  }
+
+  async function waitForDouyinBodyEditor(serverSelectors, timeoutMs = 20000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findDouyinBodyEditor(serverSelectors);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
+  function clickDouyinTab(wantsVideo) {
+    const targets = wantsVideo
+      ? ['发布视频', '上传视频', '视频', 'Publish video', 'Video']
+      : ['发布图文', '上传图文', '图文', 'Publish image', 'Image'];
+    const roots = collectDeepRoots(document);
+    for (const targetText of targets) {
+      for (const root of roots) {
+        const candidates = root.querySelectorAll(
+          '[role="tab"], .semi-tabs-tab, .tab, button, span, div'
+        );
+        for (const el of candidates) {
+          if (!isVisible(el)) continue;
+          const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (
+            text !== targetText &&
+            !(text.startsWith(targetText) && text.length <= targetText.length + 6)
+          ) {
+            continue;
+          }
+          if (el.children.length > 2) continue;
+          const clickable = el.closest('[role="tab"], .semi-tabs-tab, button') || el;
+          try {
+            clickable.click();
+            return true;
+          } catch {
+            // try next match
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  async function findDouyinFileInput(wantsVideo, mediaSelectors) {
+    const orderedSelectors = wantsVideo
+      ? [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="mp4"]',
+          'input.upload-btn[type="file"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ]
+      : [
+          'input[type="file"][accept*="image"]',
+          'input[type="file"][accept*="png"]',
+          'input[type="file"][accept*="jpg"]',
+          'input.upload-btn[type="file"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ];
+
+    const findMatching = () =>
+      queryDeepFirst(orderedSelectors, document, (el) => inputAcceptMatches(el, wantsVideo));
+
+    // For image drafts on /creator-micro/content/upload, Douyin defaults to 发布视频,
+    // so proactively switch to 发布图文 before looking for an image input.
+    if (!wantsVideo) {
+      const switched = clickDouyinTab(false);
+      if (switched) {
+        await sleep(700);
+      }
+    }
+
+    let matched = findMatching();
+    if (matched) return matched;
+
+    clickDouyinTab(wantsVideo);
+    await sleep(700);
+
+    const start = Date.now();
+    while (Date.now() - start < 7000) {
+      matched = findMatching();
+      if (matched) return matched;
+      await sleep(350);
+    }
+    return queryDeepFirst(orderedSelectors, document);
+  }
+
+  function isDouyinLoginScreen() {
+    if (queryDeepFirst(['input[type="file"]'], document)) return false;
+    const path = window.location.pathname || '/';
+    if (path === '/' || path.includes('login')) return true;
+    if (
+      queryDeepFirst(
+        ['input[placeholder*="手机号"]', 'input[placeholder*="验证码"]', 'input[type="password"]'],
+        document
+      )
+    ) {
+      return true;
+    }
+    const loginTextPattern = /^(扫码登录|手机号登录|立即登录|请先登录|登录抖音)$/;
+    for (const root of collectDeepRoots(document)) {
+      for (const el of root.querySelectorAll('button, div, span, h1, h2')) {
+        if (!isVisible(el)) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (loginTextPattern.test(text)) return true;
+      }
+    }
+    return false;
+  }
+
+  function isRedditPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'reddit' || host === 'www.reddit.com' || host === 'old.reddit.com' || host === 'reddit.com';
+  }
+
+  function findRedditTitleInput(serverTitleSelectors) {
+    const candidates = [
+      'faceplate-textarea-input[name="title"]',
+      'shreddit-composer faceplate-textarea-input[name="title"]',
+      '[slot="title"] faceplate-textarea-input',
+      'textarea[name="title"]',
+      'input[name="title"]',
+      ...(Array.isArray(serverTitleSelectors) ? serverTitleSelectors : []),
+      'textarea#innerTextArea',
+      'textarea[placeholder*="Title"]',
+      'textarea[placeholder*="title"]',
+      'input[placeholder*="Title"]',
+      'textarea[aria-label*="Title"]',
+      'textarea[aria-label*="title"]',
+      'textarea[placeholder*="标题"]',
+    ];
+
+    const isUsableTitle = (el) => {
+      if (!el) return false;
+      const resolved = resolveEditable(el);
+      if (!resolved) return false;
+      if (resolved.type === 'hidden' || resolved.type === 'file' || resolved.type === 'search') return false;
+      const hint = String(
+        resolved.getAttribute?.('placeholder') ||
+          resolved.getAttribute?.('aria-label') ||
+          resolved.getAttribute?.('name') ||
+          ''
+      ).toLowerCase();
+      if (hint.includes('search') || hint.includes('community') || hint.includes('subreddit')) return false;
+      if (resolved.id === 'innerTextArea') {
+        const rootNode = typeof resolved.getRootNode === 'function' ? resolved.getRootNode() : null;
+        const host = rootNode && rootNode.host ? rootNode.host : null;
+        const hostName = host?.getAttribute?.('name') || '';
+        const hostPlaceholder = String(host?.getAttribute?.('placeholder') || '').toLowerCase();
+        if (hostName && hostName !== 'title' && !hostPlaceholder.includes('title')) return false;
+      }
+      return isVisible(el) || isVisible(resolved);
+    };
+
+    const match = queryDeepFirst(candidates, document, isUsableTitle);
+    return resolveEditable(match);
+  }
+
+  async function waitForRedditTitleInput(serverTitleSelectors, timeoutMs = 6000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findRedditTitleInput(serverTitleSelectors);
+      if (el) return el;
+      await sleep(300);
+    }
+    return null;
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -1246,6 +1486,8 @@
     const isFacebook = isFacebookPlatform(payload);
     const isBilibili = isBilibiliPlatform(payload);
     const isInstagram = isInstagramPlatform(payload);
+    const isDouyin = isDouyinPlatform(payload);
+    const isReddit = isRedditPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
@@ -1256,6 +1498,9 @@
     let bilibiliNeedsLogin = false;
     let instagramNeedsLogin = false;
     let instagramNeedsMedia = false;
+    let douyinNeedsLogin = false;
+    let douyinNeedsMedia = false;
+    let redditNeedsLogin = false;
 
     // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
     if (isWechatMp) {
@@ -1470,6 +1715,57 @@
       }
     }
 
+    // 0f. Douyin: detect login screen vs upload-first flow (switch to 发布图文 for images),
+    //     attach media FIRST, then wait for publish form (title + 作品简介 editor) to mount.
+    if (isDouyin && !editorEl) {
+      editorEl = findDouyinBodyEditor(serverBodySelectors);
+      if (!editorEl) {
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 4000) {
+          editorEl = findDouyinBodyEditor(serverBodySelectors);
+          if (editorEl || queryDeepFirst(['input[type="file"]'], document)) break;
+          await sleep(350);
+        }
+
+        if (!editorEl && isDouyinLoginScreen()) {
+          douyinNeedsLogin = true;
+        } else if (!editorEl) {
+          if (Array.isArray(files) && files.length > 0) {
+            const fileObjects = files.map(base64ToFile);
+            const wantsVideo = fileObjects.some((f) =>
+              String(f.type || '').toLowerCase().startsWith('video/')
+            );
+            const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+            const douyinInput = await findDouyinFileInput(wantsVideo, mediaSelectors);
+            if (douyinInput) {
+              try {
+                setFileInputFiles(douyinInput, fileObjects, ['input', 'change']);
+                mediaResult = { attached: fileObjects.length, method: 'file_input' };
+                mediaAlreadyAttached = true;
+              } catch {
+                mediaResult = { attached: 0, method: 'unavailable' };
+              }
+            }
+            // Wait up to 25s for Douyin to finish upload transition to /publish and mount editor
+            editorEl = await waitForDouyinBodyEditor(serverBodySelectors, 25000);
+            if (editorEl) {
+              await sleep(600);
+            }
+          } else {
+            editorEl = await waitForDouyinBodyEditor(serverBodySelectors, 3000);
+            if (!editorEl) {
+              douyinNeedsMedia = true;
+            }
+          }
+        }
+      }
+    }
+
+    // 0g. Reddit: detect /login redirect early so user gets a clear login prompt
+    if (isReddit && window.location.pathname.startsWith('/login')) {
+      redditNeedsLogin = true;
+    }
+
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
     if (
@@ -1479,7 +1775,10 @@
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
-      !instagramNeedsMedia
+      !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin
     ) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
@@ -1500,6 +1799,9 @@
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
       !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -1522,7 +1824,10 @@
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
-      !instagramNeedsMedia
+      !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin
     ) {
       editorEl = isWechatMp
         ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
@@ -1532,7 +1837,9 @@
             ? await waitForBilibiliBodyEditor(serverBodySelectors, 12000)
             : isInstagram
               ? findInstagramBodyEditor(serverBodySelectors)
-              : resolveEditable(await waitForSelector(bodySelectors, 15000));
+              : isDouyin
+                ? await waitForDouyinBodyEditor(serverBodySelectors, 15000)
+                : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -1574,30 +1881,46 @@
             '.title-container input',
           ]
         : []),
+      ...(isDouyin
+        ? [
+            'input[placeholder*="填写作品标题"]',
+            'input[placeholder*="好的标题"]',
+            'input[placeholder*="标题"]',
+            'textarea[placeholder*="标题"]',
+            'input.semi-input[maxlength="30"]',
+            'input[maxlength="30"]',
+          ]
+        : []),
     ];
     if (
       payload.title &&
-      titleSelectors.length > 0 &&
+      (titleSelectors.length > 0 || isReddit) &&
       !xhsNeedsMedia &&
       !wechatNeedsLogin &&
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
-      !instagramNeedsMedia
+      !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin
     ) {
-      const titleEl = isBilibili
-        ? await waitForDeepSelector(titleSelectors, 6000, document)
-        : await waitForSelector(
-            titleSelectors,
-            isXhs || isWechatMp ? 6000 : 3000,
-            composerRoot || document,
-            { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
-          );
+      const titleEl = isReddit
+        ? await waitForRedditTitleInput(selectors?.fields?.title?.selectors, 6000)
+        : isBilibili || isDouyin
+          ? await waitForDeepSelector(titleSelectors, 6000, document)
+          : await waitForSelector(
+              titleSelectors,
+              isXhs || isWechatMp ? 6000 : 3000,
+              composerRoot || document,
+              { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
+            );
       if (titleEl) {
-        if (titleEl.tagName === 'TEXTAREA' || titleEl.tagName === 'INPUT') {
-          fillInputValue(titleEl, payload.title);
+        const resolvedTitle = resolveEditable(titleEl);
+        if (resolvedTitle.tagName === 'TEXTAREA' || resolvedTitle.tagName === 'INPUT') {
+          fillInputValue(resolvedTitle, payload.title);
         } else {
-          titleFilled = await fillContentEditable(resolveEditable(titleEl), payload.title);
+          titleFilled = await fillContentEditable(resolvedTitle, payload.title);
         }
       } else {
         titleFilled = false;
@@ -1623,7 +1946,10 @@
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
-      !instagramNeedsMedia
+      !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin
     ) {
       if (isBilibili && Array.isArray(files) && files.length > 0) {
         const fileObjects = files.map(base64ToFile);
@@ -1674,7 +2000,10 @@
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
       !instagramNeedsLogin &&
-      !instagramNeedsMedia
+      !instagramNeedsMedia &&
+      !douyinNeedsLogin &&
+      !douyinNeedsMedia &&
+      !redditNeedsLogin
     ) {
       const retryRoot = composerRoot || document;
       editorEl = isWechatMp
@@ -1685,7 +2014,9 @@
             ? findBilibiliBodyEditor(serverBodySelectors)
             : isInstagram
               ? findInstagramBodyEditor(serverBodySelectors)
-              : resolveEditable(queryFirst(bodySelectors, retryRoot));
+              : isDouyin
+                ? findDouyinBodyEditor(serverBodySelectors)
+                : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -1742,8 +2073,14 @@
         reasons.push('please sign in to Bilibili first, then click Open & Fill again');
       } else if (instagramNeedsLogin) {
         reasons.push('please sign in to Instagram first, then click Open & Fill again');
+      } else if (douyinNeedsLogin) {
+        reasons.push('please sign in to Douyin Creator Studio first, then click Open & Fill again');
+      } else if (redditNeedsLogin) {
+        reasons.push('please sign in to Reddit first, then click Open & Fill again');
       } else if (instagramNeedsMedia) {
         reasons.push('Instagram requires at least 1 photo or video before the caption editor appears');
+      } else if (douyinNeedsMedia) {
+        reasons.push('Douyin requires at least 1 video or image before the title & caption editor appears');
       } else if (xhsNeedsMedia) {
         reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
       } else if (!editorEl) {
@@ -1751,7 +2088,15 @@
       } else if (!bodyFilled) {
         reasons.push('editor rejected synthetic paste');
       }
-      if (!wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin && !instagramNeedsLogin && !allMediaAttached) {
+      if (
+        !wechatNeedsLogin &&
+        !facebookNeedsLogin &&
+        !bilibiliNeedsLogin &&
+        !instagramNeedsLogin &&
+        !douyinNeedsLogin &&
+        !redditNeedsLogin &&
+        !allMediaAttached
+      ) {
         reasons.push(
           mediaResult.detail
             ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`

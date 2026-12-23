@@ -219,16 +219,26 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   reddit: {
     platform: 'reddit',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['www.reddit.com', 'old.reddit.com', 'reddit.com'],
     fields: {
       title: {
-        selectors: ['textarea[name="title"]', 'input[name="title"]'],
+        selectors: [
+          'faceplate-textarea-input[name="title"]',
+          'textarea[name="title"]',
+          'input[name="title"]',
+          'textarea#innerTextArea',
+          'textarea[placeholder*="Title"]',
+          'input[placeholder*="Title"]',
+          'textarea[aria-label*="Title"]',
+        ],
         mode: 'react_input',
       },
       body: {
         selectors: [
+          'shreddit-composer div[role="textbox"][contenteditable="true"]',
           'div[role="textbox"][contenteditable="true"]',
+          'div[name="body"] [contenteditable="true"]',
           'textarea[name="text"]',
         ],
         mode: 'text_area',
@@ -284,19 +294,43 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   douyin: {
     platform: 'douyin',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['creator.douyin.com'],
     fields: {
       title: {
-        selectors: ['input[placeholder*="标题"]', 'input[maxlength="30"]'],
+        selectors: [
+          'input[placeholder*="填写作品标题"]',
+          'input[placeholder*="好的标题"]',
+          'input[placeholder*="标题"]',
+          'textarea[placeholder*="标题"]',
+          'input.semi-input[maxlength="30"]',
+          'input[maxlength="30"]',
+        ],
         mode: 'react_input',
       },
       body: {
-        selectors: ['div.zone-container[contenteditable="true"]', 'div[contenteditable="true"]'],
+        selectors: [
+          'div.zone-container[contenteditable="true"]',
+          'div[data-slate-editor="true"][contenteditable="true"]',
+          'div.editor-kit-container [contenteditable="true"]',
+          'div[aria-placeholder*="作品简介"][contenteditable="true"]',
+          'div[data-placeholder*="作品简介"][contenteditable="true"]',
+          'div[aria-placeholder*="添加作品描述"][contenteditable="true"]',
+          'div[data-placeholder*="添加作品描述"][contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"]',
+          'textarea[placeholder*="作品简介"]',
+          'textarea[placeholder*="添加描述"]',
+          'div[contenteditable="true"]',
+        ],
         mode: 'paste_event',
       },
       media: {
-        selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'],
+        selectors: [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="image"]',
+          'input.upload-btn[type="file"]',
+          'input[type="file"]',
+        ],
         mode: 'file_transfer',
       },
     },
@@ -386,4 +420,23 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
 
 export function isSupportedPlatform(value: unknown): value is SupportedPlatform {
   return typeof value === 'string' && (ALLOWED_PLATFORMS as readonly string[]).includes(value);
+}
+
+export function buildRedditComposerUrl(subreddit?: string, useOldReddit = false): string {
+  const host = useOldReddit ? 'https://old.reddit.com' : 'https://www.reddit.com';
+  const raw = typeof subreddit === 'string' ? subreddit.trim() : '';
+  const cleaned = raw.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!cleaned) return `${host}/submit`;
+
+  const userMatch = /^(?:u|user)\/([a-zA-Z0-9_-]{2,50})$/i.exec(cleaned) || /^u_([a-zA-Z0-9_-]{2,50})$/i.exec(cleaned);
+  if (userMatch) {
+    return `${host}/user/${encodeURIComponent(userMatch[1])}/submit`;
+  }
+
+  const subMatch = /^(?:r\/)?([a-zA-Z0-9_]{2,50})$/i.exec(cleaned);
+  if (subMatch) {
+    return `${host}/r/${encodeURIComponent(subMatch[1])}/submit`;
+  }
+
+  return `${host}/submit`;
 }

@@ -287,19 +287,44 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   bilibili: {
     platform: 'bilibili',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['member.bilibili.com'],
+    mediaButtonSelectors: [
+      'button.ql-image',
+      '[title*="图片"]',
+      '[aria-label*="图片"]',
+      '[data-tooltip*="图片"]',
+    ],
     fields: {
       title: {
-        selectors: ['input[placeholder*="标题"]', 'input.input-val'],
+        selectors: [
+          'textarea[placeholder*="请输入标题"]',
+          'input[placeholder*="请输入标题"]',
+          'textarea[placeholder*="标题"]',
+          'input[placeholder*="标题"]',
+          'input.input-val',
+          '.title-container textarea',
+          '.title-container input',
+        ],
         mode: 'react_input',
       },
       body: {
-        selectors: ['div.ql-editor[contenteditable="true"]', 'textarea[placeholder*="简介"]'],
+        selectors: [
+          'div.ql-editor[contenteditable="true"]',
+          'div.ProseMirror[contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"]',
+          'textarea[placeholder*="简介"]',
+          'body[contenteditable="true"]',
+          'div[contenteditable="true"]',
+        ],
         mode: 'paste_event',
       },
       media: {
-        selectors: ['input[type="file"][accept*="video"]', 'input[type="file"]'],
+        selectors: [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="image"]',
+          'input[type="file"]',
+        ],
         mode: 'file_transfer',
       },
     },

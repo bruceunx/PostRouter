@@ -159,6 +159,17 @@ async function executeHandoff({ apiOrigin, token }) {
     throw new Error('Invalid composer URL from server.');
   }
 
+  // On Bilibili, video/frame only shows an editor after uploading a video file.
+  // For text-only or image drafts (no video attached), open Bilibili's Article/Image-Text editor instead.
+  if (payload.platform === 'bilibili') {
+    const hasVideo = files.some((f) =>
+      String(f.mimeType || '').toLowerCase().startsWith('video/')
+    );
+    if (!hasVideo) {
+      composerUrl = 'https://member.bilibili.com/platform/upload/text/edit';
+    }
+  }
+
   // 4. Open target platform composer tab and inject declarative filler
   const tab = await chrome.tabs.create({ url: composerUrl, active: true });
   const job = {
@@ -184,8 +195,39 @@ async function executeHandoff({ apiOrigin, token }) {
   });
 
   await waitForTabComplete(tab.id, 25000);
-  // Allow SPA frameworks (LinkedIn, X, Xiaohongshu, WeChat MP) a moment to hydrate/redirect
+  // Allow SPA frameworks (LinkedIn, X, Xiaohongshu, WeChat MP, Bilibili) a moment to hydrate/redirect
   await new Promise((r) => setTimeout(r, 1200));
+
+  // If Bilibili redirected to passport.bilibili.com, prompt the user to sign in first
+  if (payload.platform === 'bilibili') {
+    try {
+      const currentTab = await chrome.tabs.get(tab.id);
+      if (currentTab?.url && currentTab.url.includes('passport.bilibili.com')) {
+        const msg = 'Please sign in to Bilibili in the opened tab, then click Open & Fill again.';
+        await reportEvent(cleanOrigin, mediaToken, 'fill_fallback', msg);
+        await chrome.storage.session.set({
+          lastHandoff: {
+            handoffId,
+            platform: payload.platform,
+            mediaCount: files.length,
+            status: 'fallback',
+            note: msg,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        pendingJobs.delete(tab.id);
+        return {
+          ok: true,
+          handoffId,
+          platform: payload.platform,
+          mediaFetched: files.length,
+          warnings: [msg, ...warnings],
+        };
+      }
+    } catch {
+      // ignore tab inspect errors and proceed
+    }
+  }
 
   // WeChat Official Account lands on /cgi-bin/home?token=... (no editor on screen).
   // When signed in, jump directly to the new article editor in the same tab.

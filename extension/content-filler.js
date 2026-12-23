@@ -63,6 +63,64 @@
     return null;
   }
 
+  function collectDeepRoots(startRoot, out = [], visited = new Set()) {
+    if (!startRoot || visited.has(startRoot)) return out;
+    visited.add(startRoot);
+    out.push(startRoot);
+    try {
+      const elements = startRoot.querySelectorAll('*');
+      for (const node of elements) {
+        if (node.shadowRoot) {
+          collectDeepRoots(node.shadowRoot, out, visited);
+        }
+        if (node.tagName === 'IFRAME') {
+          try {
+            const doc = node.contentDocument;
+            if (doc && doc.documentElement) {
+              collectDeepRoots(doc, out, visited);
+            }
+          } catch {
+            // Cross-origin iframe — ignore safely
+          }
+        }
+      }
+    } catch {
+      // ignore traversal errors
+    }
+    return out;
+  }
+
+  function queryDeepFirst(selectors, startRoot = document, filterFn = null) {
+    if (!Array.isArray(selectors) || !startRoot) return null;
+    const roots = collectDeepRoots(startRoot);
+    let firstMatch = null;
+    for (const sel of selectors) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      for (const r of roots) {
+        try {
+          for (const el of r.querySelectorAll(sel)) {
+            if (filterFn && !filterFn(el)) continue;
+            if (!firstMatch) firstMatch = el;
+            if (isVisible(el)) return el;
+          }
+        } catch {
+          // ignore invalid selector
+        }
+      }
+    }
+    return firstMatch;
+  }
+
+  async function waitForDeepSelector(selectors, timeoutMs = 15000, startRoot = document, filterFn = null) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = queryDeepFirst(selectors, startRoot, filterFn);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
   function resolveEditable(el) {
     if (!el) return null;
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el;
@@ -73,6 +131,8 @@
   function placeCaretInEditor(rawEl) {
     const el = resolveEditable(rawEl);
     if (!el) return;
+    const doc = el.ownerDocument || document;
+    const win = doc.defaultView || window;
     try {
       el.click();
     } catch {
@@ -80,9 +140,9 @@
     }
     el.focus();
     try {
-      const sel = window.getSelection();
+      const sel = win.getSelection();
       if (!sel) return;
-      const range = document.createRange();
+      const range = doc.createRange();
       const target = el.querySelector('[data-text="true"], [data-block="true"], p') || el;
       range.selectNodeContents(target);
       range.collapse(true);
@@ -134,7 +194,12 @@
   }
 
   function fillInputValue(el, value) {
-    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const doc = el.ownerDocument || document;
+    const win = doc.defaultView || window;
+    const proto =
+      el.tagName === 'TEXTAREA'
+        ? (win.HTMLTextAreaElement || HTMLTextAreaElement).prototype
+        : (win.HTMLInputElement || HTMLInputElement).prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
     if (setter) {
       setter.call(el, value);
@@ -146,6 +211,7 @@
   }
 
   async function fillContentEditable(el, text) {
+    const doc = el.ownerDocument || document;
     const getEditorText = () => (el.innerText || el.textContent || '').trim();
     const minExpected = Math.min(6, text.trim().length);
 
@@ -174,11 +240,11 @@
       // Fallback below
     }
 
-    // 2. Try execCommand insertText (widely supported for contenteditable editors including X Draft.js)
+    // 2. Try execCommand insertText (widely supported for contenteditable editors including X Draft.js & Bilibili)
     try {
       placeCaretInEditor(el);
       await sleep(100);
-      const ok = document.execCommand('insertText', false, text);
+      const ok = doc.execCommand('insertText', false, text);
       el.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(250);
       if (getEditorText().length >= minExpected || (ok && getEditorText().length > 0)) {
@@ -913,6 +979,95 @@
     return false;
   }
 
+  function isBilibiliPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'bilibili' || host === 'member.bilibili.com' || host.endsWith('.bilibili.com');
+  }
+
+  function isBilibiliNonBodyField(el) {
+    if (!el) return true;
+    const placeholder = String(el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '');
+    if (placeholder.includes('标题')) return true;
+    if (el.closest('.title-container, .video-title, .article-title')) return true;
+    return false;
+  }
+
+  function findBilibiliBodyEditor(serverSelectors) {
+    const candidates = [
+      ...(Array.isArray(serverSelectors) ? serverSelectors : []),
+      'div.ql-editor[contenteditable="true"]',
+      'div.ProseMirror[contenteditable="true"]',
+      'div[role="textbox"][contenteditable="true"]',
+      'textarea[placeholder*="简介"]',
+      'body.view[contenteditable="true"]',
+      'body[contenteditable="true"]',
+      'div[contenteditable="true"]',
+    ];
+    const match = queryDeepFirst(candidates, document, (el) => {
+      if (!isVisible(el)) return false;
+      if (isBilibiliNonBodyField(el)) return false;
+      return true;
+    });
+    return resolveEditable(match);
+  }
+
+  async function waitForBilibiliBodyEditor(serverSelectors, timeoutMs = 15000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findBilibiliBodyEditor(serverSelectors);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
+  async function findBilibiliFileInput(wantsVideo, mediaSelectors, mediaButtonSelectors) {
+    const orderedSelectors = wantsVideo
+      ? [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="mp4"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ]
+      : [
+          'input[type="file"][accept*="image"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ];
+
+    const matchesDesired = (input) => {
+      const accept = String(input.getAttribute('accept') || '').toLowerCase();
+      if (!accept) return true;
+      return wantsVideo
+        ? accept.includes('video') || accept.includes('mp4') || accept.includes('mov')
+        : accept.includes('image') || accept.includes('png') || accept.includes('jpg') || accept.includes('jpeg');
+    };
+
+    let input = queryDeepFirst(orderedSelectors, document, matchesDesired);
+    if (input) return input;
+
+    if (!wantsVideo) {
+      const imgBtn = queryDeepFirst([
+        ...(Array.isArray(mediaButtonSelectors) ? mediaButtonSelectors : []),
+        'button.ql-image',
+        '[title*="图片"]',
+        '[aria-label*="图片"]',
+        '[data-tooltip*="图片"]',
+      ]);
+      if (imgBtn && isVisible(imgBtn)) {
+        try {
+          imgBtn.click();
+          input = await waitForDeepSelector(orderedSelectors, 4000, document, matchesDesired);
+          if (input) return input;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    return waitForDeepSelector(orderedSelectors, 3000, document, matchesDesired);
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -951,6 +1106,7 @@
     const isXhs = isXiaohongshuPlatform(payload);
     const isWechatMp = isWechatMpPlatform(payload);
     const isFacebook = isFacebookPlatform(payload);
+    const isBilibili = isBilibiliPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
@@ -958,6 +1114,7 @@
     let xhsNeedsMedia = false;
     let wechatNeedsLogin = false;
     let facebookNeedsLogin = false;
+    let bilibiliNeedsLogin = false;
 
     // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
     if (isWechatMp) {
@@ -1045,9 +1202,45 @@
       }
     }
 
+    // 0d. Bilibili: handles both Article/Image-Text (/upload/text/edit) and Video (/upload/video/frame),
+    //     piercing same-origin iframes and open Shadow DOM.
+    if (isBilibili && !editorEl) {
+      if (host.includes('passport.bilibili.com')) {
+        bilibiliNeedsLogin = true;
+      } else {
+        const fileObjects = Array.isArray(files) ? files.map(base64ToFile) : [];
+        const wantsVideo = fileObjects.some((f) =>
+          String(f.type || '').toLowerCase().startsWith('video/')
+        );
+        editorEl = await waitForBilibiliBodyEditor(serverBodySelectors, wantsVideo ? 4000 : 12000);
+
+        if (!editorEl && wantsVideo && fileObjects.length > 0) {
+          const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+          const videoInput = await findBilibiliFileInput(
+            true,
+            mediaSelectors,
+            selectors?.mediaButtonSelectors
+          );
+          if (videoInput) {
+            try {
+              setFileInputFiles(videoInput, fileObjects, ['input', 'change']);
+              mediaResult = { attached: fileObjects.length, method: 'file_input' };
+              mediaAlreadyAttached = true;
+            } catch {
+              mediaResult = { attached: 0, method: 'unavailable' };
+            }
+          }
+          editorEl = await waitForBilibiliBodyEditor(serverBodySelectors, 20000);
+          if (editorEl) {
+            await sleep(500);
+          }
+        }
+      }
+    }
+
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
       } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
@@ -1064,6 +1257,7 @@
       !xhsNeedsMedia &&
       !wechatNeedsLogin &&
       !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -1079,12 +1273,14 @@
     }
 
     // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
       editorEl = isWechatMp
         ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
         : isFacebook
           ? await waitForFacebookBodyEditor(serverBodySelectors, 10000)
-          : resolveEditable(await waitForSelector(bodySelectors, 15000));
+          : isBilibili
+            ? await waitForBilibiliBodyEditor(serverBodySelectors, 12000)
+            : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -1115,14 +1311,34 @@
             'input[placeholder*="标题"]',
           ]
         : []),
+      ...(isBilibili
+        ? [
+            'textarea[placeholder*="请输入标题"]',
+            'input[placeholder*="请输入标题"]',
+            'textarea[placeholder*="标题"]',
+            'input[placeholder*="标题"]',
+            'input.input-val',
+            '.title-container textarea',
+            '.title-container input',
+          ]
+        : []),
     ];
-    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
-      const titleEl = await waitForSelector(
-        titleSelectors,
-        isXhs || isWechatMp ? 6000 : 3000,
-        composerRoot || document,
-        { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
-      );
+    if (
+      payload.title &&
+      titleSelectors.length > 0 &&
+      !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin
+    ) {
+      const titleEl = isBilibili
+        ? await waitForDeepSelector(titleSelectors, 6000, document)
+        : await waitForSelector(
+            titleSelectors,
+            isXhs || isWechatMp ? 6000 : 3000,
+            composerRoot || document,
+            { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
+          );
       if (titleEl) {
         if (titleEl.tagName === 'TEXTAREA' || titleEl.tagName === 'INPUT') {
           fillInputValue(titleEl, payload.title);
@@ -1146,19 +1362,58 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
-      mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
+    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
+      if (isBilibili && Array.isArray(files) && files.length > 0) {
+        const fileObjects = files.map(base64ToFile);
+        const wantsVideo = fileObjects.some((f) =>
+          String(f.type || '').toLowerCase().startsWith('video/')
+        );
+        const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+        const biliInput = await findBilibiliFileInput(
+          wantsVideo,
+          mediaSelectors,
+          selectors?.mediaButtonSelectors
+        );
+        if (biliInput) {
+          try {
+            setFileInputFiles(biliInput, fileObjects, ['input', 'change']);
+            mediaResult = { attached: fileObjects.length, method: 'file_input' };
+          } catch {
+            // fallback to paste below
+          }
+        }
+        if (mediaResult.attached === 0 && editorEl) {
+          try {
+            const dt = buildDataTransfer(fileObjects);
+            editorEl.focus();
+            editorEl.dispatchEvent(
+              new ClipboardEvent('paste', {
+                clipboardData: dt,
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+            mediaResult = { attached: fileObjects.length, method: 'paste_event' };
+          } catch {
+            mediaResult = { attached: 0, method: 'unavailable' };
+          }
+        }
+      } else {
+        mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
+      }
     }
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
-    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin) {
+    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
       const retryRoot = composerRoot || document;
       editorEl = isWechatMp
         ? findWechatBodyEditor(serverBodySelectors)
         : isFacebook
           ? findFacebookBodyEditor(serverBodySelectors)
-          : resolveEditable(queryFirst(bodySelectors, retryRoot));
+          : isBilibili
+            ? findBilibiliBodyEditor(serverBodySelectors)
+            : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -1211,6 +1466,8 @@
         reasons.push('please scan the QR code to sign in to WeChat Official Account, then click Open & Fill again');
       } else if (facebookNeedsLogin) {
         reasons.push('please sign in to Facebook first, then click Open & Fill again');
+      } else if (bilibiliNeedsLogin) {
+        reasons.push('please sign in to Bilibili first, then click Open & Fill again');
       } else if (xhsNeedsMedia) {
         reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
       } else if (!editorEl) {
@@ -1218,7 +1475,7 @@
       } else if (!bodyFilled) {
         reasons.push('editor rejected synthetic paste');
       }
-      if (!wechatNeedsLogin && !facebookNeedsLogin && !allMediaAttached) {
+      if (!wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin && !allMediaAttached) {
         reasons.push(
           mediaResult.detail
             ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`

@@ -1141,8 +1141,9 @@
     for (const sel of selectorCandidates) {
       try {
         for (const node of document.querySelectorAll(sel)) {
-          if (!isVisible(node)) continue;
-          const clickable = node.closest('a, div[role="button"], button') || node;
+          if (!isVisible(node) || node.closest(DIALOG_ROOT_SELECTOR) || node.closest('footer')) continue;
+          const clickable =
+            node.closest('a, div[role="button"], div[role="link"], button, [tabindex="0"]') || node;
           if (!isVisible(clickable)) continue;
           clickable.click();
           return true;
@@ -1153,12 +1154,28 @@
     }
 
     const pattern = /^(create|new post|创建|新建|新建帖子)$/i;
-    const navScope = document.querySelector('nav') || document;
-    for (const el of navScope.querySelectorAll('a, div[role="button"], button, span')) {
+    for (const titleNode of document.querySelectorAll('svg title')) {
+      const text = (titleNode.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!pattern.test(text)) continue;
+      const svg = titleNode.closest('svg');
+      if (!svg || !isVisible(svg) || svg.closest(DIALOG_ROOT_SELECTOR)) continue;
+      const clickable =
+        svg.closest('a, div[role="button"], div[role="link"], button, [tabindex="0"]') || svg;
+      try {
+        clickable.click();
+        return true;
+      } catch {
+        // try next
+      }
+    }
+
+    for (const el of document.querySelectorAll('a, div[role="button"], div[role="link"], button, span')) {
       if (!isVisible(el)) continue;
+      if (el.closest(DIALOG_ROOT_SELECTOR) || el.closest('footer')) continue;
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!pattern.test(text)) continue;
-      const clickable = el.closest('a, div[role="button"], button') || el;
+      const clickable =
+        el.closest('a, div[role="button"], div[role="link"], button, [tabindex="0"]') || el;
       try {
         clickable.click();
         return true;
@@ -1170,13 +1187,17 @@
   }
 
   function clickInstagramSubmenuPost() {
-    const pattern = /^(post|帖子)$/i;
-    for (const el of document.querySelectorAll('a, div[role="button"], button, div[role="menuitem"], span')) {
+    const pattern = /^(post|create post|帖子|发布帖子)$/i;
+    for (const el of document.querySelectorAll(
+      'a, div[role="button"], div[role="link"], div[role="menuitem"], button, span, div[tabindex="0"]'
+    )) {
       if (!isVisible(el)) continue;
-      if (el.closest('div[role="dialog"]')) continue;
+      if (el.closest(DIALOG_ROOT_SELECTOR) || el.closest('footer')) continue;
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!pattern.test(text)) continue;
-      const clickable = el.closest('a, div[role="button"], button, div[role="menuitem"]') || el;
+      const clickable =
+        el.closest('a, div[role="button"], div[role="link"], div[role="menuitem"], button, [tabindex="0"]') ||
+        el;
       try {
         clickable.click();
         return true;
@@ -1187,26 +1208,39 @@
     return false;
   }
 
-  function findInstagramFileInput(mediaSelectors, dialogOnly = false) {
+  function findInstagramFileInput(mediaSelectors, dialogOnly = true) {
     const dialogCandidates = [
       'div[role="dialog"] input[type="file"][accept*="image"]',
+      'div[role="dialog"] input[type="file"][accept*="video"]',
       'div[role="dialog"] input[type="file"]',
       '[aria-modal="true"] input[type="file"][accept*="image"]',
       '[aria-modal="true"] input[type="file"]',
     ];
-    const ordered = dialogOnly
-      ? dialogCandidates
-      : [
-          ...dialogCandidates,
-          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
-          'input[type="file"][accept*="image"]',
-          'input[type="file"]',
-        ];
-    for (const sel of ordered) {
+    for (const sel of dialogCandidates) {
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          const dialog = el.closest(DIALOG_ROOT_SELECTOR);
+          if (dialog && !isVisible(dialog)) continue;
+          return el;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (dialogOnly) return null;
+
+    const fallbackCandidates = [
+      ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+      'input[type="file"][accept*="image"]',
+      'input[type="file"]',
+    ];
+    for (const sel of fallbackCandidates) {
       if (typeof sel !== 'string' || !sel.trim()) continue;
       try {
-        const el = document.querySelector(sel);
-        if (el) return el;
+        for (const el of document.querySelectorAll(sel)) {
+          const form = el.closest('form');
+          if (form && isVisible(form)) return el;
+        }
       } catch {
         // ignore
       }
@@ -1218,11 +1252,29 @@
     const nextPattern = /^(next|下一步|继续|繼續)$/i;
     const dialogs = document.querySelectorAll(DIALOG_ROOT_SELECTOR);
     for (const dialog of dialogs) {
-      if (!isVisible(dialog)) continue;
-      for (const btn of dialog.querySelectorAll('div[role="button"], button')) {
+      if (!isVisible(dialog) || dialog.closest('#postrouter-fill-banner')) continue;
+      for (const btn of dialog.querySelectorAll('div[role="button"], button, a[role="button"], div[tabindex="0"], [role="button"]')) {
         if (!isVisible(btn)) continue;
         const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
         if (!nextPattern.test(text)) continue;
+        try {
+          btn.click();
+          return true;
+        } catch {
+          // try next
+        }
+      }
+    }
+    // Handle Instagram's occasional "Video posts are now shared as reels" -> OK interstitial
+    const okPattern = /^(ok|确定|知道了)$/i;
+    for (const dialog of dialogs) {
+      if (!isVisible(dialog) || dialog.closest('#postrouter-fill-banner')) continue;
+      const dialogText = (dialog.textContent || '').toLowerCase();
+      if (!dialogText.includes('reel') && !dialogText.includes('video')) continue;
+      for (const btn of dialog.querySelectorAll('div[role="button"], button')) {
+        if (!isVisible(btn)) continue;
+        const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!okPattern.test(text)) continue;
         try {
           btn.click();
           return true;
@@ -1697,67 +1749,88 @@
     if (isInstagram && !editorEl) {
       editorEl = findInstagramBodyEditor(serverBodySelectors);
       if (!editorEl) {
-        const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
-        let igInput = findInstagramFileInput(mediaSelectors, true);
-
-        if (!igInput) {
-          const navWaitStart = Date.now();
-          let clickedCreate = false;
-          while (Date.now() - navWaitStart < 8000) {
+        if (!Array.isArray(files) || files.length === 0) {
+          // Give 1.5s in case user already has an open caption screen; otherwise prompt immediately
+          const quickStart = Date.now();
+          while (Date.now() - quickStart < 1500) {
             editorEl = findInstagramBodyEditor(serverBodySelectors);
-            igInput = findInstagramFileInput(mediaSelectors, true);
-            if (editorEl || igInput) break;
-            if (clickInstagramSidebarCreate(selectors?.openComposerButtonSelectors)) {
-              clickedCreate = true;
-              break;
+            if (editorEl) break;
+            await sleep(300);
+          }
+          if (!editorEl) {
+            if (
+              document.querySelector('input[name="username"]') &&
+              document.querySelector('input[name="password"]')
+            ) {
+              instagramNeedsLogin = true;
+            } else {
+              instagramNeedsMedia = true;
             }
-            await sleep(400);
+          }
+        } else {
+          const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+          let igInput = findInstagramFileInput(mediaSelectors, true);
+
+          if (!igInput) {
+            const navWaitStart = Date.now();
+            let clickedCreate = false;
+            while (Date.now() - navWaitStart < 8000) {
+              editorEl = findInstagramBodyEditor(serverBodySelectors);
+              igInput = findInstagramFileInput(mediaSelectors, true);
+              if (editorEl || igInput) break;
+              if (clickInstagramSidebarCreate(selectors?.openComposerButtonSelectors)) {
+                clickedCreate = true;
+                break;
+              }
+              await sleep(400);
+            }
+
+            if (clickedCreate) {
+              await sleep(750);
+              igInput = findInstagramFileInput(mediaSelectors, true);
+              if (!igInput) {
+                // Some Instagram layouts open a Create dropdown menu with "Post" / "帖子" first
+                if (clickInstagramSubmenuPost()) {
+                  await sleep(750);
+                }
+                const start = Date.now();
+                while (Date.now() - start < 7000) {
+                  igInput = findInstagramFileInput(mediaSelectors, true);
+                  editorEl = findInstagramBodyEditor(serverBodySelectors);
+                  if (igInput || editorEl) break;
+                  await sleep(350);
+                }
+                if (!igInput && !editorEl) {
+                  igInput = findInstagramFileInput(mediaSelectors, false);
+                }
+              }
+            } else if (
+              !editorEl &&
+              !igInput &&
+              document.querySelector('input[name="username"]') &&
+              document.querySelector('input[name="password"]')
+            ) {
+              instagramNeedsLogin = true;
+            }
           }
 
-          if (clickedCreate) {
-            await sleep(700);
-            igInput = findInstagramFileInput(mediaSelectors, false);
-            if (!igInput) {
-              // Some Instagram layouts open a Create dropdown menu with "Post" / "帖子" first
-              if (clickInstagramSubmenuPost()) {
-                await sleep(700);
-              }
-              const start = Date.now();
-              while (Date.now() - start < 7000) {
-                igInput = findInstagramFileInput(mediaSelectors, false);
-                editorEl = findInstagramBodyEditor(serverBodySelectors);
-                if (igInput || editorEl) break;
-                await sleep(350);
-              }
-            }
-          } else if (
-            !editorEl &&
-            !igInput &&
-            document.querySelector('input[name="username"]') &&
-            document.querySelector('input[name="password"]')
-          ) {
-            instagramNeedsLogin = true;
-          }
-        }
-
-        if (!instagramNeedsLogin && !editorEl) {
-          if (Array.isArray(files) && files.length > 0 && igInput) {
+          if (!instagramNeedsLogin && !editorEl && igInput) {
             const fileObjects = files.map(base64ToFile);
             try {
               setFileInputFiles(igInput, fileObjects, ['input', 'change']);
               mediaResult = { attached: fileObjects.length, method: 'file_input' };
               mediaAlreadyAttached = true;
 
-              // Advance up to 2 "Next" steps (Crop -> Edit/Filter -> Caption screen), stopping before Share
-              for (let step = 0; step < 2; step++) {
+              // Advance up to 3 "Next" (or Reels "OK") steps (Crop -> Edit/Filter -> Caption), never Share
+              for (let step = 0; step < 3; step++) {
                 const stepStart = Date.now();
                 let advanced = false;
-                while (Date.now() - stepStart < 6000) {
+                while (Date.now() - stepStart < 7000) {
                   editorEl = findInstagramBodyEditor(serverBodySelectors);
                   if (editorEl) break;
                   if (clickInstagramNextButton()) {
                     advanced = true;
-                    await sleep(900);
+                    await sleep(1100);
                     break;
                   }
                   await sleep(350);
@@ -1776,8 +1849,6 @@
             } catch {
               mediaResult = { attached: 0, method: 'unavailable' };
             }
-          } else if (!Array.isArray(files) || files.length === 0) {
-            instagramNeedsMedia = true;
           }
         }
       }

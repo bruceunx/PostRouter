@@ -1173,8 +1173,25 @@ export function PostEditorPage({
 
                 {/* Attached Media Picker */}
                 <div>
-                  <div className="mb-2 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    {t.editor.mediaAttachments} ({activeVariant.mediaAssetIds.length} {t.editor.selected})
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                      {t.editor.mediaAttachments} ({activeVariant.mediaAssetIds.length} {t.editor.selected})
+                    </span>
+                    {activeVariant.mediaAssetIds.length === 0 &&
+                      (activeVariant.platform === 'instagram' ||
+                        activeVariant.platform === 'tiktok' ||
+                        activeVariant.platform === 'xiaohongshu' ||
+                        activeVariant.platform === 'douyin') && (
+                        <span className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
+                          {activeVariant.platform === 'tiktok'
+                            ? lang === 'zh'
+                              ? 'TikTok 网页发布需要至少选择 1 个视频文件'
+                              : 'Select at least 1 video file before Open & Fill'
+                            : lang === 'zh'
+                              ? `${spec.nativeName} 需至少选择 1 张图片或视频后才会显示正文输入框`
+                              : `${spec.name} requires at least 1 photo or video before Open & Fill`}
+                        </span>
+                      )}
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {activeMediaLibrary.map((asset) => {

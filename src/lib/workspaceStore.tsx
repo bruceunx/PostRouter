@@ -311,6 +311,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const account = data.accounts.find((a) => a.platform === platform);
         const isChina = PLATFORM_SPECS[platform].region === 'china';
         const needsAi = isChina && Boolean(post?.aiGenerated);
+        const siblingWithMedia = post?.variants.find((v) => v.mediaAssetIds.length > 0);
         const variant: PostVariant = {
           id: uid('var'),
           postId,
@@ -323,8 +324,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           subreddit: platform === 'reddit' ? 'marketing' : '',
           useOldReddit: platform === 'reddit',
           platformMeta: {},
-          mediaAssetIds: [],
-          coverAssetId: null,
+          mediaAssetIds: siblingWithMedia ? [...siblingWithMedia.mediaAssetIds] : [],
+          coverAssetId: siblingWithMedia?.coverAssetId ?? null,
           aiDisclosureRequired: needsAi,
           aiDisclosureConfirmed: !needsAi,
           status: 'draft',

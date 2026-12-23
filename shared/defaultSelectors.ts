@@ -180,19 +180,37 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   instagram: {
     platform: 'instagram',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['www.instagram.com', 'instagram.com'],
+    openComposerButtonSelectors: [
+      'svg[aria-label="New post"]',
+      'svg[aria-label="New Post"]',
+      'svg[aria-label="Create"]',
+      'a[href="#"] svg[aria-label*="New post"]',
+      'svg[aria-label*="创建"]',
+      'svg[aria-label*="新建帖子"]',
+    ],
     fields: {
       body: {
         selectors: [
-          'div[aria-label="Write a caption..."][contenteditable="true"]',
+          'div[role="dialog"] div[aria-label="Write a caption..."][contenteditable="true"]',
+          'div[role="dialog"] div[aria-label*="Write a caption"][contenteditable="true"]',
+          'div[role="dialog"] div[aria-label*="添加说明"][contenteditable="true"]',
+          'div[role="dialog"] div[aria-label*="说明"][contenteditable="true"]',
+          'div[role="dialog"] div[data-lexical-editor="true"][contenteditable="true"]',
+          'div[role="dialog"] div[role="textbox"][contenteditable="true"]',
           'div[role="dialog"] div[contenteditable="true"]',
-          'textarea[aria-label*="caption"]',
+          'div[role="dialog"] textarea[aria-label*="caption"]',
         ],
         mode: 'paste_event',
       },
       media: {
-        selectors: ['input[type="file"][accept*="image"]', 'input[type="file"]'],
+        selectors: [
+          'div[role="dialog"] input[type="file"][accept*="image"]',
+          'div[role="dialog"] input[type="file"]',
+          'input[type="file"][accept*="image"]',
+          'input[type="file"]',
+        ],
         mode: 'file_transfer',
       },
     },

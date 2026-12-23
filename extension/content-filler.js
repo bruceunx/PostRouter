@@ -1068,6 +1068,144 @@
     return waitForDeepSelector(orderedSelectors, 3000, document, matchesDesired);
   }
 
+  function isInstagramPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'instagram' || host === 'www.instagram.com' || host === 'instagram.com';
+  }
+
+  function findInstagramBodyEditor(serverSelectors) {
+    const candidates = [
+      ...(Array.isArray(serverSelectors) ? serverSelectors : []),
+      'div[role="dialog"] div[aria-label="Write a caption..."][contenteditable="true"]',
+      'div[role="dialog"] div[aria-label*="Write a caption"][contenteditable="true"]',
+      'div[role="dialog"] div[aria-label*="添加说明"][contenteditable="true"]',
+      'div[role="dialog"] div[aria-label*="说明"][contenteditable="true"]',
+      'div[role="dialog"] div[data-lexical-editor="true"][contenteditable="true"]',
+      'div[role="dialog"] div[role="textbox"][contenteditable="true"]',
+      'div[role="dialog"] div[contenteditable="true"]',
+      'div[role="dialog"] textarea[aria-label*="caption"]',
+      '[aria-modal="true"] div[role="textbox"][contenteditable="true"]',
+    ];
+    for (const sel of candidates) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      if (!/role=["']dialog["']|aria-modal=["']true["']|caption|说明/i.test(sel)) continue;
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          if (!isVisible(el)) continue;
+          return resolveEditable(el);
+        }
+      } catch {
+        // ignore invalid selector
+      }
+    }
+    return null;
+  }
+
+  function clickInstagramSidebarCreate(triggerSelectors) {
+    const selectorCandidates = [
+      ...(Array.isArray(triggerSelectors) ? triggerSelectors : []),
+      'svg[aria-label="New post"]',
+      'svg[aria-label="New Post"]',
+      'svg[aria-label="Create"]',
+      'svg[aria-label*="创建"]',
+      'svg[aria-label*="新建帖子"]',
+    ];
+    for (const sel of selectorCandidates) {
+      try {
+        for (const node of document.querySelectorAll(sel)) {
+          if (!isVisible(node)) continue;
+          const clickable = node.closest('a, div[role="button"], button') || node;
+          if (!isVisible(clickable)) continue;
+          clickable.click();
+          return true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const pattern = /^(create|new post|创建|新建|新建帖子)$/i;
+    const navScope = document.querySelector('nav') || document;
+    for (const el of navScope.querySelectorAll('a, div[role="button"], button, span')) {
+      if (!isVisible(el)) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!pattern.test(text)) continue;
+      const clickable = el.closest('a, div[role="button"], button') || el;
+      try {
+        clickable.click();
+        return true;
+      } catch {
+        // try next
+      }
+    }
+    return false;
+  }
+
+  function clickInstagramSubmenuPost() {
+    const pattern = /^(post|帖子)$/i;
+    for (const el of document.querySelectorAll('a, div[role="button"], button, div[role="menuitem"], span')) {
+      if (!isVisible(el)) continue;
+      if (el.closest('div[role="dialog"]')) continue;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!pattern.test(text)) continue;
+      const clickable = el.closest('a, div[role="button"], button, div[role="menuitem"]') || el;
+      try {
+        clickable.click();
+        return true;
+      } catch {
+        // ignore
+      }
+    }
+    return false;
+  }
+
+  function findInstagramFileInput(mediaSelectors, dialogOnly = false) {
+    const dialogCandidates = [
+      'div[role="dialog"] input[type="file"][accept*="image"]',
+      'div[role="dialog"] input[type="file"]',
+      '[aria-modal="true"] input[type="file"][accept*="image"]',
+      '[aria-modal="true"] input[type="file"]',
+    ];
+    const ordered = dialogOnly
+      ? dialogCandidates
+      : [
+          ...dialogCandidates,
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"][accept*="image"]',
+          'input[type="file"]',
+        ];
+    for (const sel of ordered) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      try {
+        const el = document.querySelector(sel);
+        if (el) return el;
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  }
+
+  function clickInstagramNextButton() {
+    const nextPattern = /^(next|下一步|继续|繼續)$/i;
+    const dialogs = document.querySelectorAll(DIALOG_ROOT_SELECTOR);
+    for (const dialog of dialogs) {
+      if (!isVisible(dialog)) continue;
+      for (const btn of dialog.querySelectorAll('div[role="button"], button')) {
+        if (!isVisible(btn)) continue;
+        const text = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!nextPattern.test(text)) continue;
+        try {
+          btn.click();
+          return true;
+        } catch {
+          // try next
+        }
+      }
+    }
+    return false;
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -1107,6 +1245,7 @@
     const isWechatMp = isWechatMpPlatform(payload);
     const isFacebook = isFacebookPlatform(payload);
     const isBilibili = isBilibiliPlatform(payload);
+    const isInstagram = isInstagramPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
@@ -1115,6 +1254,8 @@
     let wechatNeedsLogin = false;
     let facebookNeedsLogin = false;
     let bilibiliNeedsLogin = false;
+    let instagramNeedsLogin = false;
+    let instagramNeedsMedia = false;
 
     // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
     if (isWechatMp) {
@@ -1238,9 +1379,108 @@
       }
     }
 
+    // 0e. Instagram: open Create modal, upload media FIRST, advance Crop -> Filter (Next x2, never Share),
+    //     then wait for "Write a caption..." editor.
+    if (isInstagram && !editorEl) {
+      editorEl = findInstagramBodyEditor(serverBodySelectors);
+      if (!editorEl) {
+        const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+        let igInput = findInstagramFileInput(mediaSelectors, true);
+
+        if (!igInput) {
+          const navWaitStart = Date.now();
+          let clickedCreate = false;
+          while (Date.now() - navWaitStart < 8000) {
+            editorEl = findInstagramBodyEditor(serverBodySelectors);
+            igInput = findInstagramFileInput(mediaSelectors, true);
+            if (editorEl || igInput) break;
+            if (clickInstagramSidebarCreate(selectors?.openComposerButtonSelectors)) {
+              clickedCreate = true;
+              break;
+            }
+            await sleep(400);
+          }
+
+          if (clickedCreate) {
+            await sleep(700);
+            igInput = findInstagramFileInput(mediaSelectors, false);
+            if (!igInput) {
+              // Some Instagram layouts open a Create dropdown menu with "Post" / "帖子" first
+              if (clickInstagramSubmenuPost()) {
+                await sleep(700);
+              }
+              const start = Date.now();
+              while (Date.now() - start < 7000) {
+                igInput = findInstagramFileInput(mediaSelectors, false);
+                editorEl = findInstagramBodyEditor(serverBodySelectors);
+                if (igInput || editorEl) break;
+                await sleep(350);
+              }
+            }
+          } else if (
+            !editorEl &&
+            !igInput &&
+            document.querySelector('input[name="username"]') &&
+            document.querySelector('input[name="password"]')
+          ) {
+            instagramNeedsLogin = true;
+          }
+        }
+
+        if (!instagramNeedsLogin && !editorEl) {
+          if (Array.isArray(files) && files.length > 0 && igInput) {
+            const fileObjects = files.map(base64ToFile);
+            try {
+              setFileInputFiles(igInput, fileObjects, ['input', 'change']);
+              mediaResult = { attached: fileObjects.length, method: 'file_input' };
+              mediaAlreadyAttached = true;
+
+              // Advance up to 2 "Next" steps (Crop -> Edit/Filter -> Caption screen), stopping before Share
+              for (let step = 0; step < 2; step++) {
+                const stepStart = Date.now();
+                let advanced = false;
+                while (Date.now() - stepStart < 6000) {
+                  editorEl = findInstagramBodyEditor(serverBodySelectors);
+                  if (editorEl) break;
+                  if (clickInstagramNextButton()) {
+                    advanced = true;
+                    await sleep(900);
+                    break;
+                  }
+                  await sleep(350);
+                }
+                if (editorEl || !advanced) break;
+              }
+
+              if (!editorEl) {
+                const capStart = Date.now();
+                while (Date.now() - capStart < 8000) {
+                  editorEl = findInstagramBodyEditor(serverBodySelectors);
+                  if (editorEl) break;
+                  await sleep(350);
+                }
+              }
+            } catch {
+              mediaResult = { attached: 0, method: 'unavailable' };
+            }
+          } else if (!Array.isArray(files) || files.length === 0) {
+            instagramNeedsMedia = true;
+          }
+        }
+      }
+    }
+
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
+    if (
+      !editorEl &&
+      !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia
+    ) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
       } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
@@ -1258,6 +1498,8 @@
       !wechatNeedsLogin &&
       !facebookNeedsLogin &&
       !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -1273,14 +1515,24 @@
     }
 
     // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
+    if (
+      !editorEl &&
+      !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia
+    ) {
       editorEl = isWechatMp
         ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
         : isFacebook
           ? await waitForFacebookBodyEditor(serverBodySelectors, 10000)
           : isBilibili
             ? await waitForBilibiliBodyEditor(serverBodySelectors, 12000)
-            : resolveEditable(await waitForSelector(bodySelectors, 15000));
+            : isInstagram
+              ? findInstagramBodyEditor(serverBodySelectors)
+              : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -1329,7 +1581,9 @@
       !xhsNeedsMedia &&
       !wechatNeedsLogin &&
       !facebookNeedsLogin &&
-      !bilibiliNeedsLogin
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia
     ) {
       const titleEl = isBilibili
         ? await waitForDeepSelector(titleSelectors, 6000, document)
@@ -1362,7 +1616,15 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
+    if (
+      !mediaAlreadyAttached &&
+      !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia
+    ) {
       if (isBilibili && Array.isArray(files) && files.length > 0) {
         const fileObjects = files.map(base64ToFile);
         const wantsVideo = fileObjects.some((f) =>
@@ -1405,7 +1667,15 @@
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
-    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin) {
+    if (
+      !bodyFilled &&
+      !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !instagramNeedsMedia
+    ) {
       const retryRoot = composerRoot || document;
       editorEl = isWechatMp
         ? findWechatBodyEditor(serverBodySelectors)
@@ -1413,7 +1683,9 @@
           ? findFacebookBodyEditor(serverBodySelectors)
           : isBilibili
             ? findBilibiliBodyEditor(serverBodySelectors)
-            : resolveEditable(queryFirst(bodySelectors, retryRoot));
+            : isInstagram
+              ? findInstagramBodyEditor(serverBodySelectors)
+              : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -1468,6 +1740,10 @@
         reasons.push('please sign in to Facebook first, then click Open & Fill again');
       } else if (bilibiliNeedsLogin) {
         reasons.push('please sign in to Bilibili first, then click Open & Fill again');
+      } else if (instagramNeedsLogin) {
+        reasons.push('please sign in to Instagram first, then click Open & Fill again');
+      } else if (instagramNeedsMedia) {
+        reasons.push('Instagram requires at least 1 photo or video before the caption editor appears');
       } else if (xhsNeedsMedia) {
         reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
       } else if (!editorEl) {
@@ -1475,7 +1751,7 @@
       } else if (!bodyFilled) {
         reasons.push('editor rejected synthetic paste');
       }
-      if (!wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin && !allMediaAttached) {
+      if (!wechatNeedsLogin && !facebookNeedsLogin && !bilibiliNeedsLogin && !instagramNeedsLogin && !allMediaAttached) {
         reasons.push(
           mediaResult.detail
             ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`

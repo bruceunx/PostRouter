@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS workspace_members (
 CREATE TABLE IF NOT EXISTS workspace_entitlements (
   workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
   plan TEXT NOT NULL DEFAULT 'free',
-  max_accounts INTEGER NOT NULL DEFAULT 9,
+  max_accounts INTEGER NOT NULL DEFAULT 10,
   max_storage_mb INTEGER NOT NULL DEFAULT 5120,
   api_access_enabled INTEGER NOT NULL DEFAULT 0 CHECK (api_access_enabled IN (0, 1)),
   stripe_customer_id TEXT,
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS social_accounts (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   platform TEXT NOT NULL CHECK (platform IN (
-    'x', 'linkedin', 'facebook', 'instagram', 'reddit',
+    'x', 'linkedin', 'facebook', 'instagram', 'tiktok', 'reddit',
     'xiaohongshu', 'douyin', 'bilibili', 'wechat_mp'
   )),
   account_type TEXT NOT NULL DEFAULT 'personal' CHECK (account_type IN (
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS post_variants (
   post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   social_account_id TEXT REFERENCES social_accounts(id) ON DELETE SET NULL,
   platform TEXT NOT NULL CHECK (platform IN (
-    'x', 'linkedin', 'facebook', 'instagram', 'reddit',
+    'x', 'linkedin', 'facebook', 'instagram', 'tiktok', 'reddit',
     'xiaohongshu', 'douyin', 'bilibili', 'wechat_mp'
   )),
   title TEXT,

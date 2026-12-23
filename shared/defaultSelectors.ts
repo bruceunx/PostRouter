@@ -7,6 +7,7 @@ export const ALLOWED_PLATFORMS = [
   'linkedin',
   'facebook',
   'instagram',
+  'tiktok',
   'reddit',
   'xiaohongshu',
   'douyin',
@@ -21,6 +22,7 @@ export const PLATFORM_COMPOSER_URLS: Record<SupportedPlatform, string> = {
   linkedin: 'https://www.linkedin.com/feed/?shareActive=true',
   facebook: 'https://www.facebook.com/',
   instagram: 'https://www.instagram.com/',
+  tiktok: 'https://www.tiktok.com/tiktokstudio/upload?from=webapp',
   reddit: 'https://www.reddit.com/submit',
   xiaohongshu: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=image',
   douyin: 'https://creator.douyin.com/creator-micro/content/upload',
@@ -215,6 +217,38 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
       },
     },
     checklistReminders: ['Links in Instagram captions are not clickable — reference link in bio.'],
+  },
+  tiktok: {
+    platform: 'tiktok',
+    surface: 'composer',
+    version: 1,
+    matchHosts: ['www.tiktok.com', 'tiktok.com'],
+    fields: {
+      body: {
+        selectors: [
+          'div.public-DraftEditor-content[contenteditable="true"]',
+          'div[data-contents="true"][contenteditable="true"]',
+          'div.notranslate[contenteditable="true"]',
+          'div[contenteditable="true"][role="combobox"]',
+          'div[contenteditable="true"][aria-label*="Caption"]',
+          'div[contenteditable="true"][aria-label*="caption"]',
+          'div[contenteditable="true"]',
+        ],
+        mode: 'paste_event',
+      },
+      media: {
+        selectors: [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="mp4"]',
+          'input[type="file"]',
+        ],
+        mode: 'file_transfer',
+      },
+    },
+    checklistReminders: [
+      'Review video preview, cover thumbnail, and Who can watch setting before clicking Post.',
+      'Enable TikTok "AI-generated content" disclosure switch if AI created or edited the clip.',
+    ],
   },
   reddit: {
     platform: 'reddit',

@@ -1446,6 +1446,71 @@
     return null;
   }
 
+  function isTikTokPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'tiktok' || host === 'www.tiktok.com' || host === 'tiktok.com' || host.endsWith('.tiktok.com');
+  }
+
+  function isTikTokNonBodyField(el) {
+    if (!el) return true;
+    if (el.closest('#postrouter-fill-banner, nav, header')) return true;
+    if (el.tagName === 'INPUT') return true;
+    const hint = String(
+      el.getAttribute('placeholder') ||
+        el.getAttribute('data-placeholder') ||
+        el.getAttribute('aria-label') ||
+        ''
+    ).toLowerCase();
+    if (hint.includes('search') || hint.includes('搜索') || hint.includes('cover')) return true;
+    if (el.closest('[class*="search"], [data-e2e*="search"]')) return true;
+    return false;
+  }
+
+  function findTikTokBodyEditor(serverSelectors) {
+    const candidates = [
+      ...(Array.isArray(serverSelectors) ? serverSelectors : []),
+      'div.public-DraftEditor-content[contenteditable="true"]',
+      'div[data-contents="true"][contenteditable="true"]',
+      'div.notranslate[contenteditable="true"]',
+      'div[contenteditable="true"][role="combobox"]',
+      'div[contenteditable="true"][aria-label*="Caption"]',
+      'div[contenteditable="true"][aria-label*="caption"]',
+      'div[contenteditable="true"]',
+    ];
+    const match = queryDeepFirst(candidates, document, (el) => {
+      if (!isVisible(el)) return false;
+      if (isTikTokNonBodyField(el)) return false;
+      return true;
+    });
+    return resolveEditable(match);
+  }
+
+  async function waitForTikTokBodyEditor(serverSelectors, timeoutMs = 25000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findTikTokBodyEditor(serverSelectors);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
+  function isTikTokLoginScreen() {
+    if (queryDeepFirst(['input[type="file"]'], document)) return false;
+    const path = window.location.pathname || '/';
+    if (path.startsWith('/login')) return true;
+    if (queryDeepFirst(['input[name="username"]', 'input[type="password"]'], document)) return true;
+    const loginText = /^(log in|sign in|log in to tiktok|登录|扫码登录)$/i;
+    for (const root of collectDeepRoots(document)) {
+      for (const el of root.querySelectorAll('h1, h2, button, a')) {
+        if (!isVisible(el)) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (loginText.test(text)) return true;
+      }
+    }
+    return false;
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -1488,6 +1553,7 @@
     const isInstagram = isInstagramPlatform(payload);
     const isDouyin = isDouyinPlatform(payload);
     const isReddit = isRedditPlatform(payload);
+    const isTikTok = isTikTokPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
@@ -1501,6 +1567,8 @@
     let douyinNeedsLogin = false;
     let douyinNeedsMedia = false;
     let redditNeedsLogin = false;
+    let tiktokNeedsLogin = false;
+    let tiktokNeedsVideo = false;
 
     // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
     if (isWechatMp) {
@@ -1766,6 +1834,58 @@
       redditNeedsLogin = true;
     }
 
+    // 0h. TikTok Studio: upload-first video workflow (caption editor mounts only after video attaches)
+    if (isTikTok && !editorEl) {
+      editorEl = findTikTokBodyEditor(serverBodySelectors);
+      if (!editorEl) {
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 4500) {
+          editorEl = findTikTokBodyEditor(serverBodySelectors);
+          if (editorEl || queryDeepFirst(['input[type="file"]'], document)) break;
+          await sleep(350);
+        }
+
+        if (!editorEl && isTikTokLoginScreen()) {
+          tiktokNeedsLogin = true;
+        } else if (!editorEl) {
+          const fileObjects = Array.isArray(files) ? files.map(base64ToFile) : [];
+          const videoFiles = fileObjects.filter((f) =>
+            String(f.type || '').toLowerCase().startsWith('video/')
+          );
+          if (videoFiles.length > 0) {
+            const mediaSelectors = selectors?.fields?.media?.selectors || [
+              'input[type="file"][accept*="video"]',
+              'input[type="file"]',
+            ];
+            const ttInput = await waitForDeepSelector(
+              mediaSelectors,
+              5000,
+              document,
+              (el) => inputAcceptMatches(el, true)
+            ) || queryDeepFirst(['input[type="file"]'], document);
+            if (ttInput) {
+              try {
+                setFileInputFiles(ttInput, videoFiles, ['input', 'change']);
+                mediaResult = { attached: videoFiles.length, method: 'file_input' };
+                mediaAlreadyAttached = true;
+              } catch {
+                mediaResult = { attached: 0, method: 'unavailable' };
+              }
+            }
+            editorEl = await waitForTikTokBodyEditor(serverBodySelectors, 25000);
+            if (editorEl) {
+              await sleep(600);
+            }
+          } else {
+            editorEl = await waitForTikTokBodyEditor(serverBodySelectors, 3000);
+            if (!editorEl) {
+              tiktokNeedsVideo = true;
+            }
+          }
+        }
+      }
+    }
+
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
     if (
@@ -1778,7 +1898,9 @@
       !instagramNeedsMedia &&
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
-      !redditNeedsLogin
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo
     ) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
@@ -1802,6 +1924,8 @@
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
       !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -1827,7 +1951,9 @@
       !instagramNeedsMedia &&
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
-      !redditNeedsLogin
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo
     ) {
       editorEl = isWechatMp
         ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
@@ -1839,7 +1965,9 @@
               ? findInstagramBodyEditor(serverBodySelectors)
               : isDouyin
                 ? await waitForDouyinBodyEditor(serverBodySelectors, 15000)
-                : resolveEditable(await waitForSelector(bodySelectors, 15000));
+                : isTikTok
+                  ? await waitForTikTokBodyEditor(serverBodySelectors, 15000)
+                  : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -1903,7 +2031,9 @@
       !instagramNeedsMedia &&
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
-      !redditNeedsLogin
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo
     ) {
       const titleEl = isReddit
         ? await waitForRedditTitleInput(selectors?.fields?.title?.selectors, 6000)
@@ -1949,7 +2079,9 @@
       !instagramNeedsMedia &&
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
-      !redditNeedsLogin
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo
     ) {
       if (isBilibili && Array.isArray(files) && files.length > 0) {
         const fileObjects = files.map(base64ToFile);
@@ -2003,7 +2135,9 @@
       !instagramNeedsMedia &&
       !douyinNeedsLogin &&
       !douyinNeedsMedia &&
-      !redditNeedsLogin
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin &&
+      !tiktokNeedsVideo
     ) {
       const retryRoot = composerRoot || document;
       editorEl = isWechatMp
@@ -2016,7 +2150,9 @@
               ? findInstagramBodyEditor(serverBodySelectors)
               : isDouyin
                 ? findDouyinBodyEditor(serverBodySelectors)
-                : resolveEditable(queryFirst(bodySelectors, retryRoot));
+                : isTikTok
+                  ? findTikTokBodyEditor(serverBodySelectors)
+                  : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -2077,6 +2213,10 @@
         reasons.push('please sign in to Douyin Creator Studio first, then click Open & Fill again');
       } else if (redditNeedsLogin) {
         reasons.push('please sign in to Reddit first, then click Open & Fill again');
+      } else if (tiktokNeedsLogin) {
+        reasons.push('please sign in to TikTok first, then click Open & Fill again');
+      } else if (tiktokNeedsVideo) {
+        reasons.push('TikTok web uploader requires a video file before the caption editor appears');
       } else if (instagramNeedsMedia) {
         reasons.push('Instagram requires at least 1 photo or video before the caption editor appears');
       } else if (douyinNeedsMedia) {
@@ -2095,6 +2235,7 @@
         !instagramNeedsLogin &&
         !douyinNeedsLogin &&
         !redditNeedsLogin &&
+        !tiktokNeedsLogin &&
         !allMediaAttached
       ) {
         reasons.push(

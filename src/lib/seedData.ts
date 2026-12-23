@@ -96,6 +96,17 @@ export function createSeedWorkspace(): WorkspaceState {
         lastSyncedAt: isoOffset(-1, 18, 0),
       },
       {
+        id: 'acc_tt',
+        platform: 'tiktok',
+        accountType: 'creator',
+        authMode: 'extension',
+        displayName: 'Northstar Studio TikTok',
+        handle: '@northstar_studio',
+        profileUrl: 'https://www.tiktok.com/@northstar_studio',
+        creatorUrl: 'https://www.tiktok.com/tiktokstudio/upload?from=webapp',
+        lastSyncedAt: isoOffset(-1, 20, 15),
+      },
+      {
         id: 'acc_rd',
         platform: 'reddit',
         accountType: 'personal',

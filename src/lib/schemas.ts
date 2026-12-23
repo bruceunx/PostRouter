@@ -6,6 +6,7 @@ export const PLATFORM_VALUES = [
   'linkedin',
   'facebook',
   'instagram',
+  'tiktok',
   'reddit',
   'xiaohongshu',
   'douyin',
@@ -374,6 +375,25 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     aiChecklist: ['Toggle Meta "Made with AI" label if synthetic media is attached'],
     warningNote: 'Links in Instagram captions are not clickable — reference link in bio.',
   },
+  tiktok: {
+    key: 'tiktok',
+    name: 'TikTok',
+    shortName: 'TikTok',
+    nativeName: 'TikTok',
+    region: 'global',
+    titleLimit: null,
+    bodyLimit: 2200,
+    supportsDirectUrl: false,
+    directUrlNote: 'No desktop web intent URL',
+    extensionFillNote: 'Video upload + caption + hashtags in TikTok Studio',
+    copyPackNote: 'Hook caption + hashtags + video file pack',
+    officialApiStatus: 'Content Posting API',
+    officialApiCostNote: 'OAuth video.publish (unaudited apps post private-only)',
+    composerUrl: 'https://www.tiktok.com/tiktokstudio/upload?from=webapp',
+    listUrl: 'https://www.tiktok.com/tiktokstudio/content',
+    aiChecklist: ['Toggle TikTok "AI-generated content" disclosure switch if AI-created'],
+    warningNote: 'TikTok web uploader requires a video file (multi-photo carousels require the mobile app).',
+  },
   reddit: {
     key: 'reddit',
     name: 'Reddit',
@@ -480,7 +500,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
   },
 };
 
-export const GLOBAL_PLATFORMS: Platform[] = ['x', 'linkedin', 'facebook', 'instagram', 'reddit'];
+export const GLOBAL_PLATFORMS: Platform[] = ['x', 'linkedin', 'facebook', 'instagram', 'tiktok', 'reddit'];
 export const CHINA_PLATFORMS: Platform[] = ['xiaohongshu', 'douyin', 'bilibili', 'wechat_mp'];
 
 export function buildDirectIntentUrl(variant: PostVariant): string | null {

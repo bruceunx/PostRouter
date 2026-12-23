@@ -245,6 +245,27 @@
     }
   }
 
+  function findXComposerCard(editorEl) {
+    if (!editorEl) return null;
+    const dialog = editorEl.closest(DIALOG_ROOT_SELECTOR);
+    if (dialog) return dialog;
+    let node = editorEl.parentElement;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (node.querySelector('article[data-testid="tweet"]')) {
+        break;
+      }
+      if (
+        node.querySelector('[data-testid="toolBar"]') ||
+        node.querySelector('[data-testid="tweetButtonInline"]') ||
+        node.querySelector('[data-testid="tweetButton"]')
+      ) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return editorEl.closest('form') || null;
+  }
+
   function countXMediaPreviews(root, excludeInsideDialog = false) {
     if (!root) return 0;
     const seen = new Set();
@@ -267,6 +288,8 @@
       try {
         for (const el of root.querySelectorAll(sel)) {
           if (excludeInsideDialog && el.closest(DIALOG_ROOT_SELECTOR)) continue;
+          if (el.closest('article[data-testid="tweet"]')) continue;
+          if (!isVisible(el)) continue;
           seen.add(el);
         }
       } catch {
@@ -384,54 +407,58 @@
         composerRoot.matches(DIALOG_ROOT_SELECTOR)
     );
     const excludeInsideDialog = Boolean(editorEl && !isDialogRoot);
-    const previewRoot = isDialogRoot
-      ? composerRoot
-      : editorEl?.closest('[data-testid="primaryColumn"]') ||
-        editorEl?.closest('main') ||
-        document;
+    const composerCard = isDialogRoot ? composerRoot : findXComposerCard(editorEl);
+    const previewRoot = composerCard || (isDialogRoot ? composerRoot : editorEl?.parentElement?.parentElement || document);
     const beforeCount = countXMediaPreviews(previewRoot, excludeInsideDialog);
 
-    const candidates = collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors);
+    const cardInputs = composerCard
+      ? collectScopedMediaInputs(null, composerCard, mediaSelectors)
+      : [];
+    const fallbackInputs = cardInputs.length === 0
+      ? collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors)
+      : [];
+    const candidates = cardInputs.length > 0 ? cardInputs : fallbackInputs;
     const tried = new Set();
+    let filesCleared = false;
 
-    // Pass 1: try each scoped file input candidate and verify a real preview mounts
-    for (const input of candidates) {
+    const tryInput = async (input, events, waitMs) => {
       tried.add(input);
       try {
-        setFileInputFiles(input, fileObjects, ['input', 'change']);
-        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1800)) {
-          return { attached: fileObjects.length, method: 'file_input' };
+        setFileInputFiles(input, fileObjects, events);
+        const found = await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, waitMs);
+        if (!input.files || input.files.length === 0) {
+          filesCleared = true;
         }
+        return found;
       } catch {
-        // continue to next candidate
+        return false;
+      }
+    };
+
+    // Pass 1: try each scoped file input candidate inside the composer card and verify a visible preview mounts
+    for (const input of candidates) {
+      if (await tryInput(input, ['input', 'change'], 1800)) {
+        return { attached: fileObjects.length, method: 'file_input' };
       }
     }
 
     // Pass 2: re-query after short delay in case X re-mounted the composer toolbar after text entry
     await sleep(350);
-    const retryCandidates = collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors);
+    const freshCard = isDialogRoot ? composerRoot : findXComposerCard(editorEl);
+    const retryCandidates = freshCard
+      ? collectScopedMediaInputs(null, freshCard, mediaSelectors)
+      : collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors);
     for (const input of retryCandidates) {
       if (tried.has(input)) continue;
-      tried.add(input);
-      try {
-        setFileInputFiles(input, fileObjects, ['change']);
-        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1500)) {
-          return { attached: fileObjects.length, method: 'file_input_retry' };
-        }
-      } catch {
-        // continue
+      if (await tryInput(input, ['change'], 1500)) {
+        return { attached: fileObjects.length, method: 'file_input_retry' };
       }
     }
 
     // Retry first candidate with change-only event in case prior input event reset it
     if (retryCandidates[0]) {
-      try {
-        setFileInputFiles(retryCandidates[0], fileObjects, ['change']);
-        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1200)) {
-          return { attached: fileObjects.length, method: 'file_input_change' };
-        }
-      } catch {
-        // continue
+      if (await tryInput(retryCandidates[0], ['change'], 1200)) {
+        return { attached: fileObjects.length, method: 'file_input_change' };
       }
     }
 
@@ -455,10 +482,11 @@
       }
     }
 
-    // Pass 4: DragEvent drop directly onto the matched editor
-    if (editorEl) {
+    // Pass 4: DragEvent drop directly onto the matched editor and composer card
+    const dropTargets = [editorEl, freshCard || composerCard].filter(Boolean);
+    for (const target of dropTargets) {
       try {
-        dispatchDropFiles(editorEl, fileObjects);
+        dispatchDropFiles(target, fileObjects);
         if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1500)) {
           return { attached: fileObjects.length, method: 'drop_event' };
         }
@@ -467,10 +495,11 @@
       }
     }
 
+    const path = window.location.pathname || '/';
     return {
       attached: 0,
       method: 'preview_not_detected',
-      detail: `no media preview appeared (tried ${tried.size} file input${tried.size === 1 ? '' : 's'}, paste, drop)`,
+      detail: `no media preview in composer (card=${Boolean(freshCard || composerCard)}, inputs=${tried.size}, cleared=${filesCleared}, path=${path})`,
     };
   }
 
@@ -774,6 +803,15 @@
       reminders.push(...warnings);
     }
 
+    const extVersion = (() => {
+      try {
+        return chrome.runtime.getManifest().version || '';
+      } catch {
+        return '';
+      }
+    })();
+    const titlePrefix = extVersion ? `PostRouter v${extVersion}` : 'PostRouter';
+
     if (bodyFilled && allMediaAttached) {
       const mediaNote =
         files.length > 0
@@ -781,7 +819,7 @@
           : 'No media attached.';
       const note = `Draft filled on ${payload.platform}. ${mediaNote} Stopped before Publish.`;
       showStatusBanner({
-        title: 'PostRouter — Draft Ready',
+        title: `${titlePrefix} — Draft Ready`,
         message: `${mediaNote} Review your post and click Publish manually.`,
         tone: 'success',
         copyText: titleFilled ? null : fullText,
@@ -805,7 +843,7 @@
       }
       const note = `Fallback needed on ${payload.platform}: ${reasons.join(', ')}.`;
       showStatusBanner({
-        title: 'PostRouter — Manual Paste Needed',
+        title: `${titlePrefix} — Manual Paste Needed`,
         message: `Could not auto-fill everything (${reasons.join(', ')}). Use Copy Text Fallback and press Ctrl/Cmd+V.`,
         tone: 'warning',
         copyText: fullText,

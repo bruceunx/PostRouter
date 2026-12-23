@@ -291,15 +291,28 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   wechat_mp: {
     platform: 'wechat_mp',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['mp.weixin.qq.com'],
     fields: {
       title: {
-        selectors: ['input#title', 'textarea#title', 'input[placeholder*="标题"]'],
+        selectors: [
+          'textarea#title',
+          'input#title',
+          'div#title[contenteditable="true"]',
+          'textarea[placeholder*="请在这里输入标题"]',
+          'input[placeholder*="请在这里输入标题"]',
+          'textarea[placeholder*="标题"]',
+          'input[placeholder*="标题"]',
+        ],
         mode: 'react_input',
       },
       body: {
-        selectors: ['div.ProseMirror[contenteditable="true"]', 'div[contenteditable="true"]'],
+        selectors: [
+          'div.ProseMirror[contenteditable="true"]',
+          'div.edui-body-container[contenteditable="true"]',
+          'div.rich_media_content[contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"]',
+        ],
         mode: 'rich_html',
       },
       media: {

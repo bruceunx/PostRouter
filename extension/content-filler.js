@@ -776,6 +776,56 @@
     return queryFirst(orderedSelectors);
   }
 
+  function isWechatMpPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'wechat_mp' || host === 'mp.weixin.qq.com';
+  }
+
+  function isWechatNonBodyField(el) {
+    if (!el) return true;
+    if (el.id === 'title' || el.id === 'author') return true;
+    if (el.closest('#title, #author, .title_editor, .appmsg_title, .js_title_main, .js_author_main')) {
+      return true;
+    }
+    const placeholder = String(el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '');
+    if (placeholder.includes('标题') || placeholder.includes('作者')) return true;
+    return false;
+  }
+
+  function findWechatBodyEditor(selectors) {
+    const candidates = [
+      ...(Array.isArray(selectors) ? selectors : []),
+      'div.ProseMirror[contenteditable="true"]',
+      'div.edui-body-container[contenteditable="true"]',
+      'div.rich_media_content[contenteditable="true"]',
+      'div[role="textbox"][contenteditable="true"]',
+      'div[contenteditable="true"]',
+    ];
+    for (const sel of candidates) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          if (!isVisible(el)) continue;
+          if (isWechatNonBodyField(el)) continue;
+          return resolveEditable(el);
+        }
+      } catch {
+        // ignore invalid selector
+      }
+    }
+    return null;
+  }
+
+  async function waitForWechatBodyEditor(selectors, timeoutMs = 18000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findWechatBodyEditor(selectors);
+      if (el) return el;
+      await sleep(350);
+    }
+    return null;
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -812,13 +862,30 @@
     const host = window.location.hostname.toLowerCase();
     const isXHome = (host === 'x.com' || host === 'twitter.com') && !expectsDialogComposer;
     const isXhs = isXiaohongshuPlatform(payload);
+    const isWechatMp = isWechatMpPlatform(payload);
 
     let editorEl = null;
     let mediaResult = { attached: 0, method: 'none' };
     let mediaAlreadyAttached = false;
     let xhsNeedsMedia = false;
+    let wechatNeedsLogin = false;
 
-    // 0. Xiaohongshu requires uploading media FIRST before the title & body editors mount.
+    // 0a. WeChat Official Account: handle QR login page vs appmsg_edit_v2 editor
+    if (isWechatMp) {
+      const params = new URLSearchParams(window.location.search);
+      const hasToken = /^\d+$/.test(params.get('token') || '');
+      const onEditorPage = window.location.pathname.startsWith('/cgi-bin/appmsg');
+      if (!onEditorPage && !hasToken) {
+        wechatNeedsLogin = true;
+      } else {
+        editorEl = await waitForWechatBodyEditor(serverBodySelectors, 18000);
+        if (editorEl) {
+          await sleep(400);
+        }
+      }
+    }
+
+    // 0b. Xiaohongshu requires uploading media FIRST before the title & body editors mount.
     if (isXhs) {
       editorEl = resolveEditable(queryFirst(bodySelectors));
       if (!editorEl) {
@@ -860,7 +927,7 @@
 
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
-    if (!editorEl && !xhsNeedsMedia) {
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin) {
       if (expectsDialogComposer && dialogBodySelectors.length > 0) {
         editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
       } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
@@ -875,6 +942,7 @@
     if (
       !editorEl &&
       !xhsNeedsMedia &&
+      !wechatNeedsLogin &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -890,8 +958,10 @@
     }
 
     // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    if (!editorEl && !xhsNeedsMedia) {
-      editorEl = resolveEditable(await waitForSelector(bodySelectors, 15000));
+    if (!editorEl && !xhsNeedsMedia && !wechatNeedsLogin) {
+      editorEl = isWechatMp
+        ? await waitForWechatBodyEditor(serverBodySelectors, 15000)
+        : resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
     // Lock composerRoot to the exact modal dialog containing editorEl (if any) so title, body,
@@ -911,16 +981,31 @@
             'input[maxlength="20"]',
           ]
         : []),
+      ...(isWechatMp
+        ? [
+            'textarea#title',
+            'input#title',
+            'div#title[contenteditable="true"]',
+            'textarea[placeholder*="请在这里输入标题"]',
+            'input[placeholder*="请在这里输入标题"]',
+            'textarea[placeholder*="标题"]',
+            'input[placeholder*="标题"]',
+          ]
+        : []),
     ];
-    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia) {
+    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia && !wechatNeedsLogin) {
       const titleEl = await waitForSelector(
         titleSelectors,
-        isXhs ? 6000 : 3000,
+        isXhs || isWechatMp ? 6000 : 3000,
         composerRoot || document,
         { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
       );
       if (titleEl) {
-        fillInputValue(titleEl, payload.title);
+        if (titleEl.tagName === 'TEXTAREA' || titleEl.tagName === 'INPUT') {
+          fillInputValue(titleEl, payload.title);
+        } else {
+          titleFilled = await fillContentEditable(resolveEditable(titleEl), payload.title);
+        }
       } else {
         titleFilled = false;
       }
@@ -938,15 +1023,17 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    if (!mediaAlreadyAttached && !xhsNeedsMedia) {
+    if (!mediaAlreadyAttached && !xhsNeedsMedia && !wechatNeedsLogin) {
       mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
     }
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
-    if (!bodyFilled && !xhsNeedsMedia) {
+    if (!bodyFilled && !xhsNeedsMedia && !wechatNeedsLogin) {
       const retryRoot = composerRoot || document;
-      editorEl = resolveEditable(queryFirst(bodySelectors, retryRoot));
+      editorEl = isWechatMp
+        ? findWechatBodyEditor(serverBodySelectors)
+        : resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
@@ -995,14 +1082,16 @@
       });
     } else {
       const reasons = [];
-      if (xhsNeedsMedia) {
+      if (wechatNeedsLogin) {
+        reasons.push('please scan the QR code to sign in to WeChat Official Account, then click Open & Fill again');
+      } else if (xhsNeedsMedia) {
         reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
       } else if (!editorEl) {
         reasons.push('composer editor not found');
       } else if (!bodyFilled) {
         reasons.push('editor rejected synthetic paste');
       }
-      if (!allMediaAttached) {
+      if (!wechatNeedsLogin && !allMediaAttached) {
         reasons.push(
           mediaResult.detail
             ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`

@@ -181,8 +181,41 @@ async function executeHandoff({ apiOrigin, token }) {
   });
 
   await waitForTabComplete(tab.id, 25000);
-  // Allow SPA frameworks (LinkedIn, X, Xiaohongshu) a moment to hydrate composer
+  // Allow SPA frameworks (LinkedIn, X, Xiaohongshu, WeChat MP) a moment to hydrate/redirect
   await new Promise((r) => setTimeout(r, 1200));
+
+  // WeChat Official Account lands on /cgi-bin/home?token=... (no editor on screen).
+  // When signed in, jump directly to the new article editor in the same tab.
+  if (payload.platform === 'wechat_mp') {
+    const start = Date.now();
+    let editorUrl = null;
+    while (Date.now() - start < 4500) {
+      try {
+        const currentTab = await chrome.tabs.get(tab.id);
+        if (currentTab?.url) {
+          const currentUrl = new URL(currentTab.url);
+          if (currentUrl.hostname === 'mp.weixin.qq.com') {
+            if (currentUrl.pathname.startsWith('/cgi-bin/appmsg')) {
+              break;
+            }
+            const token = currentUrl.searchParams.get('token');
+            if (token && /^\d+$/.test(token)) {
+              editorUrl = `https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2&action=edit&isNew=1&type=77&createType=0&token=${encodeURIComponent(token)}&lang=zh_CN`;
+              break;
+            }
+          }
+        }
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    if (editorUrl) {
+      await chrome.tabs.update(tab.id, { url: editorUrl });
+      await waitForTabComplete(tab.id, 25000);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
 
   try {
     await chrome.scripting.executeScript({

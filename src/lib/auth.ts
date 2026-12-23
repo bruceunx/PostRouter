@@ -46,6 +46,7 @@ interface AuthResult {
 interface AuthConfigResponse {
   provider: string;
   demoLoginEnabled: boolean;
+  signupEnabled?: boolean;
   demoEmail: string | null;
   demoName: string | null;
 }
@@ -144,6 +145,7 @@ export async function fetchAuthConfig(): Promise<AuthConfigResponse> {
       return {
         provider: 'better-auth',
         demoLoginEnabled: false,
+        signupEnabled: false,
         demoEmail: null,
         demoName: null,
       };
@@ -153,6 +155,7 @@ export async function fetchAuthConfig(): Promise<AuthConfigResponse> {
     return {
       provider: 'better-auth',
       demoLoginEnabled: false,
+      signupEnabled: false,
       demoEmail: null,
       demoName: null,
     };
@@ -335,6 +338,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   loading: boolean;
   demoEnabled: boolean;
+  signupEnabled: boolean;
   demoEmail: string | null;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signUp: (name: string, email: string, password: string) => Promise<AuthResult>;
@@ -350,6 +354,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [demoEnabled, setDemoEnabled] = useState(false);
+  const [signupEnabled, setSignupEnabled] = useState(false);
   const [demoEmail, setDemoEmail] = useState<string | null>(null);
 
   const refreshSession = useCallback(async () => {
@@ -367,6 +372,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       setUser(sessionUser);
       setDemoEnabled(config.demoLoginEnabled);
+      setSignupEnabled(Boolean(config.signupEnabled));
       setDemoEmail(config.demoEmail);
       setLoading(false);
     })();
@@ -420,6 +426,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin,
       loading,
       demoEnabled,
+      signupEnabled,
       demoEmail,
       signIn,
       signUp,
@@ -428,7 +435,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut,
       refreshSession,
     }),
-    [user, isAdmin, loading, demoEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession]
+    [user, isAdmin, loading, demoEnabled, signupEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession]
   );
 
   return createElement(AuthContext.Provider, { value }, children);

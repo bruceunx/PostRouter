@@ -22,7 +22,7 @@ export const PLATFORM_COMPOSER_URLS: Record<SupportedPlatform, string> = {
   facebook: 'https://www.facebook.com/',
   instagram: 'https://www.instagram.com/',
   reddit: 'https://www.reddit.com/submit',
-  xiaohongshu: 'https://creator.xiaohongshu.com/publish/publish',
+  xiaohongshu: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=image',
   douyin: 'https://creator.douyin.com/creator-micro/content/upload',
   bilibili: 'https://member.bilibili.com/platform/upload/video/frame',
   wechat_mp: 'https://mp.weixin.qq.com/',
@@ -208,13 +208,15 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   xiaohongshu: {
     platform: 'xiaohongshu',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['creator.xiaohongshu.com', 'creator.rednote.com'],
     fields: {
       title: {
         selectors: [
+          'div.d-input input',
           'input.d-text[placeholder*="标题"]',
           'input[placeholder*="填写标题"]',
+          'input[placeholder*="标题"]',
           'input[maxlength="20"]',
         ],
         mode: 'react_input',
@@ -222,13 +224,20 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
       body: {
         selectors: [
           'div.tiptap.ProseMirror[contenteditable="true"]',
+          'div.ProseMirror[contenteditable="true"]',
           'div#post-textarea[contenteditable="true"]',
+          'div[role="textbox"][contenteditable="true"]',
           'div[contenteditable="true"]',
         ],
         mode: 'paste_event',
       },
       media: {
-        selectors: ['input.upload-input[type="file"]', 'input[type="file"]'],
+        selectors: [
+          'input.upload-input[type="file"]',
+          'input[type="file"][accept*="image"]',
+          'input[type="file"][accept*="video"]',
+          'input[type="file"]',
+        ],
         mode: 'file_transfer',
       },
     },

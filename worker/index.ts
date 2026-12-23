@@ -56,6 +56,7 @@ export interface Env {
   BETTER_AUTH_SECRET?: string;
   APP_URL?: string;
   DEMO_LOGIN_ENABLED?: string;
+  DISABLE_SIGNUP?: string;
   ADMIN_EMAILS?: string;
 }
 
@@ -452,6 +453,27 @@ function isDemoEnabled(value?: string): boolean {
   return value?.trim().toLowerCase() === 'true';
 }
 
+function isSignupDisabled(value?: string): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
+function isBlockedSignupPath(rawPathname: string): boolean {
+  let decoded = rawPathname;
+  try {
+    decoded = decodeURIComponent(rawPathname);
+  } catch {
+    decoded = rawPathname;
+  }
+  const normalized = decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return (
+    normalized === '/api/auth/sign-up' ||
+    normalized.startsWith('/api/auth/sign-up/') ||
+    normalized === '/api/auth/register' ||
+    normalized.startsWith('/api/auth/register/')
+  );
+}
+
 function normalizeOrigin(raw?: string): string | null {
   if (!raw) return null;
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -784,14 +806,23 @@ export default {
     // Better Auth routes backed by Cloudflare D1
     if (url.pathname.startsWith('/api/auth/')) {
       const demoLoginEnabled = isDemoEnabled(env.DEMO_LOGIN_ENABLED);
+      const signupEnabled = !isSignupDisabled(env.DISABLE_SIGNUP);
 
       if (url.pathname === '/api/auth/config') {
         return jsonResponse({
           provider: 'better-auth',
           demoLoginEnabled,
+          signupEnabled,
           demoEmail: demoLoginEnabled ? DEMO_EMAIL : null,
           demoName: demoLoginEnabled ? DEMO_NAME : null,
         });
+      }
+
+      if (!signupEnabled && isBlockedSignupPath(url.pathname)) {
+        return jsonResponse(
+          { error: 'Public registration is disabled in this environment.' },
+          403
+        );
       }
 
       if (!env.DB || !env.BETTER_AUTH_SECRET) {

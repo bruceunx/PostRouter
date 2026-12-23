@@ -14,8 +14,20 @@
         background: #ffffff;
         font-size: 12px;
       }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 6px;
+      }
+      .brand img {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        flex-shrink: 0;
+      }
       h1 {
-        margin: 0 0 4px;
+        margin: 0;
         font-size: 14px;
         font-weight: 700;
       }
@@ -67,7 +79,10 @@
     </style>
   </head>
   <body>
-    <h1>PostRouter Open &amp; Fill</h1>
+    <div class="brand">
+      <img src="icons/icon-48.png" alt="PostRouter" width="24" height="24" />
+      <h1>PostRouter Open &amp; Fill</h1>
+    </div>
     <p>Fills drafts and attaches real images/videos inside your own session. Always stops before Publish.</p>
     <form id="handoff-form">
       <label for="origin">PostRouter URL</label>

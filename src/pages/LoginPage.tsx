@@ -12,10 +12,11 @@ type AuthTab = 'signin' | 'signup';
 export function LoginPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: '/login' });
-  const { signIn, signUp, signInDemo, demoEnabled, demoEmail } = useAuth();
+  const { signIn, signUp, signInDemo, demoEnabled, signupEnabled, demoEmail } = useAuth();
   const { lang, toggleLang, t } = useI18n();
 
   const [tab, setTab] = useState<AuthTab>('signin');
+  const effectiveTab: AuthTab = signupEnabled ? tab : 'signin';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,7 +38,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const result =
-        tab === 'signin'
+        effectiveTab === 'signin'
           ? await signIn(email, password)
           : await signUp(name, email, password);
       if (!result.ok) {
@@ -85,29 +86,31 @@ export function LoginPage() {
           </button>
         </div>
 
-        <div className="mb-5 grid grid-cols-2 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
-          {(['signin', 'signup'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => {
-                setTab(mode);
-                setError(null);
-              }}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                tab === mode
-                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                  : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
-              )}
-            >
-              {mode === 'signin' ? t.login.tabSignIn : t.login.tabSignUp}
-            </button>
-          ))}
-        </div>
+        {signupEnabled && (
+          <div className="mb-5 grid grid-cols-2 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
+            {(['signin', 'signup'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setTab(mode);
+                  setError(null);
+                }}
+                className={cn(
+                  'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                  effectiveTab === mode
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                )}
+              >
+                {mode === 'signin' ? t.login.tabSignIn : t.login.tabSignUp}
+              </button>
+            ))}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          {tab === 'signup' && (
+          {effectiveTab === 'signup' && (
             <div>
               <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
                 {t.login.nameLabel}
@@ -143,7 +146,7 @@ export function LoginPage() {
             </label>
             <Input
               type="password"
-              autoComplete={tab === 'signin' ? 'current-password' : 'new-password'}
+              autoComplete={effectiveTab === 'signin' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t.login.passwordPlaceholder}
@@ -169,7 +172,7 @@ export function LoginPage() {
           >
             {submitting
               ? t.login.submitting
-              : tab === 'signin'
+              : effectiveTab === 'signin'
                 ? t.login.signInCta
                 : t.login.signUpCta}
             <ArrowRight className="h-4 w-4" />

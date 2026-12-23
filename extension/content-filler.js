@@ -677,6 +677,105 @@
     document.body.appendChild(card);
   }
 
+  function isXiaohongshuPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return (
+      payload?.platform === 'xiaohongshu' ||
+      host.includes('xiaohongshu.com') ||
+      host.includes('rednote.com')
+    );
+  }
+
+  function clickXiaohongshuTab(wantsVideo) {
+    const targets = wantsVideo
+      ? ['上传视频', 'Upload video', 'Video']
+      : ['上传图文', '图文', 'Upload image', 'Image'];
+    const candidates = document.querySelectorAll(
+      '[role="tab"], .creator-tab, .tab, .header span, .header div, button, span, div'
+    );
+    for (const targetText of targets) {
+      for (const el of candidates) {
+        if (!isVisible(el)) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (text !== targetText) continue;
+        if (el.children.length > 2) continue;
+        try {
+          el.click();
+          return true;
+        } catch {
+          // try next match
+        }
+      }
+    }
+    return false;
+  }
+
+  function inputAcceptMatches(input, wantsVideo) {
+    if (!input) return false;
+    const accept = String(input.getAttribute('accept') || '').toLowerCase();
+    if (!accept) return true;
+    if (wantsVideo) {
+      return accept.includes('video') || accept.includes('.mp4') || accept.includes('.mov');
+    }
+    return (
+      accept.includes('image') ||
+      accept.includes('.png') ||
+      accept.includes('.jpg') ||
+      accept.includes('.jpeg') ||
+      accept.includes('.webp')
+    );
+  }
+
+  async function findXiaohongshuFileInput(wantsVideo, mediaSelectors) {
+    const orderedSelectors = wantsVideo
+      ? [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="mp4"]',
+          'input.upload-input[type="file"]',
+          ...mediaSelectors,
+          'input[type="file"]',
+        ]
+      : [
+          'input[type="file"][accept*="image"]',
+          'input[type="file"][accept*="png"]',
+          'input[type="file"][accept*="jpg"]',
+          'input.upload-input[type="file"]',
+          ...mediaSelectors,
+          'input[type="file"]',
+        ];
+
+    const findMatching = () => {
+      for (const sel of orderedSelectors) {
+        if (typeof sel !== 'string' || !sel.trim()) continue;
+        try {
+          for (const el of document.querySelectorAll(sel)) {
+            if (inputAcceptMatches(el, wantsVideo)) return el;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    };
+
+    let matched = findMatching();
+    if (matched) return matched;
+
+    // Switch tab to match the draft's media type (上传图文 vs 上传视频)
+    const clicked = clickXiaohongshuTab(wantsVideo);
+    if (clicked) {
+      await sleep(700);
+    }
+
+    const start = Date.now();
+    while (Date.now() - start < 6000) {
+      matched = findMatching();
+      if (matched) return matched;
+      await sleep(300);
+    }
+    return queryFirst(orderedSelectors);
+  }
+
   async function runFill({ payload, selectors, files, warnings }) {
     const fullText = buildFullText(payload);
 
@@ -695,6 +794,9 @@
       '[aria-modal="true"] [contenteditable="true"]',
       '[data-testid="tweetTextarea_0"] [contenteditable="true"]',
       'div.public-DraftEditor-content[contenteditable="true"]',
+      'div.tiptap.ProseMirror[contenteditable="true"]',
+      'div.ProseMirror[contenteditable="true"]',
+      'div#post-textarea[contenteditable="true"]',
       'div[role="textbox"][contenteditable]',
       '[contenteditable="true"]',
       'textarea',
@@ -709,23 +811,70 @@
     const expectsDialogComposer = isDialogComposerUrl(payload);
     const host = window.location.hostname.toLowerCase();
     const isXHome = (host === 'x.com' || host === 'twitter.com') && !expectsDialogComposer;
+    const isXhs = isXiaohongshuPlatform(payload);
 
     let editorEl = null;
+    let mediaResult = { attached: 0, method: 'none' };
+    let mediaAlreadyAttached = false;
+    let xhsNeedsMedia = false;
+
+    // 0. Xiaohongshu requires uploading media FIRST before the title & body editors mount.
+    if (isXhs) {
+      editorEl = resolveEditable(queryFirst(bodySelectors));
+      if (!editorEl) {
+        if (Array.isArray(files) && files.length > 0) {
+          const fileObjects = files.map(base64ToFile);
+          const wantsVideo = fileObjects.some((f) =>
+            String(f.type || '').toLowerCase().startsWith('video/')
+          );
+          // Ensure we're on the matching tab when the page first loads (e.g. if video draft opened target=image)
+          if (wantsVideo) {
+            clickXiaohongshuTab(true);
+            await sleep(700);
+          }
+          const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+          const xhsInput = await findXiaohongshuFileInput(wantsVideo, mediaSelectors);
+          if (xhsInput) {
+            try {
+              setFileInputFiles(xhsInput, fileObjects, ['input', 'change']);
+              mediaResult = { attached: fileObjects.length, method: 'file_input' };
+              mediaAlreadyAttached = true;
+            } catch {
+              mediaResult = { attached: 0, method: 'unavailable' };
+            }
+          }
+          // Wait up to 20s for Xiaohongshu to finish processing upload and mount Tiptap/ProseMirror
+          editorEl = resolveEditable(await waitForSelector(bodySelectors, 20000));
+          if (editorEl) {
+            await sleep(500);
+          }
+        } else {
+          // Wait briefly in case user already has an editor open
+          editorEl = resolveEditable(await waitForSelector(bodySelectors, 5000));
+          if (!editorEl) {
+            xhsNeedsMedia = true;
+          }
+        }
+      }
+    }
 
     // 1. On routes that open a compose modal (e.g. x.com/compose/post), wait for the modal dialog
     //    FIRST so we never latch onto the background inline feed composer during React hydration.
-    if (expectsDialogComposer && dialogBodySelectors.length > 0) {
-      editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
-    } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
-      editorEl = resolveEditable(queryFirst(dialogBodySelectors));
-    } else if (isXHome) {
-      // On x.com/home, wait for the single inline composer first so we don't unnecessarily open a modal.
-      editorEl = resolveEditable(await waitForSelector(bodySelectors, 8000));
+    if (!editorEl && !xhsNeedsMedia) {
+      if (expectsDialogComposer && dialogBodySelectors.length > 0) {
+        editorEl = resolveEditable(await waitForSelector(dialogBodySelectors, 10000));
+      } else if (document.querySelector(DIALOG_ROOT_SELECTOR) && dialogBodySelectors.length > 0) {
+        editorEl = resolveEditable(queryFirst(dialogBodySelectors));
+      } else if (isXHome) {
+        // On x.com/home, wait for the single inline composer first so we don't unnecessarily open a modal.
+        editorEl = resolveEditable(await waitForSelector(bodySelectors, 8000));
+      }
     }
 
     // 2. Open composer modal only if no editor AND no dialog is already open on screen
     if (
       !editorEl &&
+      !xhsNeedsMedia &&
       !expectsDialogComposer &&
       !document.querySelector(DIALOG_ROOT_SELECTOR) &&
       Array.isArray(selectors?.openComposerButtonSelectors)
@@ -741,7 +890,7 @@
     }
 
     // 3. Find main body copy editor (wait up to 15s for SPA hydration)
-    if (!editorEl) {
+    if (!editorEl && !xhsNeedsMedia) {
       editorEl = resolveEditable(await waitForSelector(bodySelectors, 15000));
     }
 
@@ -751,10 +900,22 @@
 
     // 4. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
     let titleFilled = true;
-    if (payload.title && Array.isArray(selectors?.fields?.title?.selectors)) {
+    const titleSelectors = [
+      ...(Array.isArray(selectors?.fields?.title?.selectors) ? selectors.fields.title.selectors : []),
+      ...(isXhs
+        ? [
+            'div.d-input input',
+            'input.d-text[placeholder*="标题"]',
+            'input[placeholder*="填写标题"]',
+            'input[placeholder*="标题"]',
+            'input[maxlength="20"]',
+          ]
+        : []),
+    ];
+    if (payload.title && titleSelectors.length > 0 && !xhsNeedsMedia) {
       const titleEl = await waitForSelector(
-        selectors.fields.title.selectors,
-        3000,
+        titleSelectors,
+        isXhs ? 6000 : 3000,
         composerRoot || document,
         { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
       );
@@ -777,11 +938,13 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    const mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
+    if (!mediaAlreadyAttached && !xhsNeedsMedia) {
+      mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
+    }
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
-    if (!bodyFilled) {
+    if (!bodyFilled && !xhsNeedsMedia) {
       const retryRoot = composerRoot || document;
       editorEl = resolveEditable(queryFirst(bodySelectors, retryRoot));
       if (editorEl) {
@@ -832,8 +995,13 @@
       });
     } else {
       const reasons = [];
-      if (!editorEl) reasons.push('composer editor not found');
-      else if (!bodyFilled) reasons.push('editor rejected synthetic paste');
+      if (xhsNeedsMedia) {
+        reasons.push('Xiaohongshu requires at least 1 image or video before the text editor appears');
+      } else if (!editorEl) {
+        reasons.push('composer editor not found');
+      } else if (!bodyFilled) {
+        reasons.push('editor rejected synthetic paste');
+      }
       if (!allMediaAttached) {
         reasons.push(
           mediaResult.detail

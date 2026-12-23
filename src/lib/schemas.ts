@@ -406,7 +406,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     extensionFillNote: 'Supports creator.xiaohongshu.com & creator.rednote.com',
     copyPackNote: 'Title (<=20 chars) + body + topic tags + vertical cover',
     officialApiStatus: 'No official API',
-    composerUrl: 'https://creator.xiaohongshu.com/publish/publish',
+    composerUrl: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=image',
     listUrl: 'https://creator.xiaohongshu.com/new/note-manager',
     aiChecklist: [
       'Check the "AI-synthesized content" (人工智能生成合成内容) box if AI created or edited this note',

@@ -20,6 +20,26 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const APP_URL = process.env.APP_URL?.trim();
 const IS_HTTPS = Boolean(APP_URL && APP_URL.startsWith('https://'));
 const DEMO_LOGIN_ENABLED = process.env.DEMO_LOGIN_ENABLED !== 'false';
+function isSignupDisabled(value?: string): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+function isBlockedSignupPath(rawPathname: string): boolean {
+  let decoded = rawPathname;
+  try {
+    decoded = decodeURIComponent(rawPathname);
+  } catch {
+    decoded = rawPathname;
+  }
+  const normalized = decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return (
+    normalized === '/api/auth/sign-up' ||
+    normalized.startsWith('/api/auth/sign-up/') ||
+    normalized === '/api/auth/register' ||
+    normalized.startsWith('/api/auth/register/')
+  );
+}
+const SIGNUP_ENABLED = !isSignupDisabled(process.env.DISABLE_SIGNUP);
 const DEMO_EMAIL = 'demo@postrouter.app';
 const DEMO_NAME = 'Lin Chen (Demo)';
 const MAX_AVATAR_BYTES = 150 * 1024;
@@ -555,6 +575,7 @@ async function startServer(): Promise<void> {
     res.json({
       provider: 'better-auth',
       demoLoginEnabled: DEMO_LOGIN_ENABLED,
+      signupEnabled: SIGNUP_ENABLED,
       demoEmail: DEMO_LOGIN_ENABLED ? DEMO_EMAIL : null,
       demoName: DEMO_LOGIN_ENABLED ? DEMO_NAME : null,
     });
@@ -607,6 +628,10 @@ async function startServer(): Promise<void> {
   // Mount Better Auth handler BEFORE global express.json() so it receives the raw request stream.
   const authHandler = toNodeHandler(auth);
   app.all('/api/auth/*', (req, res) => {
+    if (!SIGNUP_ENABLED && isBlockedSignupPath(req.path)) {
+      res.status(403).json({ error: 'Public registration is disabled in this environment.' });
+      return;
+    }
     return authHandler(req, res);
   });
 

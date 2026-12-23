@@ -90,7 +90,7 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   x: {
     platform: 'x',
     surface: 'composer',
-    version: 4,
+    version: 5,
     matchHosts: ['x.com', 'twitter.com'],
     openComposerButtonSelectors: [
       'a[data-testid="SideNav_NewTweet_Button"]',
@@ -122,7 +122,9 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
           'div[role="dialog"] input[data-testid="fileInput"]',
           'div[role="dialog"] input[type="file"][accept*="image"]',
           'div[role="dialog"] input[type="file"]',
+          'div[data-testid="primaryColumn"] input[data-testid="fileInput"]',
           'input[data-testid="fileInput"]',
+          'div[data-testid="primaryColumn"] input[type="file"][accept*="image"]',
           'input[type="file"][accept*="image"]',
           'input[type="file"]',
         ],

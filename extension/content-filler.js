@@ -219,6 +219,134 @@
     );
   }
 
+  function isXPlatform(payload) {
+    const host = window.location.hostname.toLowerCase();
+    return payload?.platform === 'x' || host === 'x.com' || host === 'twitter.com';
+  }
+
+  function buildDataTransfer(fileObjects) {
+    const dt = new DataTransfer();
+    for (const f of fileObjects) {
+      dt.items.add(f);
+    }
+    return dt;
+  }
+
+  function setFileInputFiles(fileInput, fileObjects, events = ['input', 'change']) {
+    const dt = buildDataTransfer(fileObjects);
+    const filesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')?.set;
+    if (filesSetter) {
+      filesSetter.call(fileInput, dt.files);
+    } else {
+      fileInput.files = dt.files;
+    }
+    for (const eventName of events) {
+      fileInput.dispatchEvent(new Event(eventName, { bubbles: true }));
+    }
+  }
+
+  function countXMediaPreviews(root, excludeInsideDialog = false) {
+    if (!root) return 0;
+    const seen = new Set();
+    const previewSelectors = [
+      '[data-testid="attachments"] img',
+      '[data-testid="attachments"] video',
+      '[data-testid="attachments"]',
+      '[data-testid="carousel"] img',
+      '[data-testid="carousel"] video',
+      'img[src^="blob:"]',
+      'video[src^="blob:"]',
+      '[aria-label*="Remove media"]',
+      '[aria-label*="Edit media"]',
+      '[aria-label*="移除媒体"]',
+      '[aria-label*="编辑媒体"]',
+      '[aria-label*="Add description"]',
+      '[aria-label*="添加说明"]',
+    ];
+    for (const sel of previewSelectors) {
+      try {
+        for (const el of root.querySelectorAll(sel)) {
+          if (excludeInsideDialog && el.closest(DIALOG_ROOT_SELECTOR)) continue;
+          seen.add(el);
+        }
+      } catch {
+        // ignore invalid selector
+      }
+    }
+    return seen.size;
+  }
+
+  async function waitForXMediaPreview(root, beforeCount, excludeInsideDialog, timeoutMs = 1800) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (countXMediaPreviews(root, excludeInsideDialog) > beforeCount) {
+        return true;
+      }
+      await sleep(150);
+    }
+    return false;
+  }
+
+  function collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors) {
+    const ordered = [];
+    const seen = new Set();
+    const addMatches = (root, selectorList, options = {}) => {
+      if (!root) return;
+      const { excludeInsideDialog = false } = options;
+      const isDialogRoot =
+        root !== document && typeof root.matches === 'function' && root.matches(DIALOG_ROOT_SELECTOR);
+      for (const rawSel of selectorList) {
+        if (typeof rawSel !== 'string' || !rawSel.trim()) continue;
+        const sel = isDialogRoot ? stripDialogPrefix(rawSel) : rawSel;
+        if (!sel) continue;
+        try {
+          for (const el of root.querySelectorAll(sel)) {
+            if (excludeInsideDialog && el.closest(DIALOG_ROOT_SELECTOR)) continue;
+            if (!seen.has(el)) {
+              seen.add(el);
+              ordered.push(el);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const prioritizedSelectors = [
+      'input[data-testid="fileInput"]',
+      ...mediaSelectors,
+    ];
+
+    if (composerRoot && composerRoot !== document) {
+      addMatches(composerRoot, prioritizedSelectors);
+      return ordered;
+    }
+
+    if (editorEl) {
+      const boundary =
+        editorEl.closest('[data-testid="primaryColumn"]') ||
+        editorEl.closest('main') ||
+        document.body;
+      let node = editorEl.parentElement;
+      while (node && node !== document.documentElement) {
+        addMatches(node, ['input[data-testid="fileInput"]'], { excludeInsideDialog: true });
+        if (node === boundary) break;
+        node = node.parentElement;
+      }
+      node = editorEl.parentElement;
+      while (node && node !== document.documentElement) {
+        addMatches(node, prioritizedSelectors, { excludeInsideDialog: true });
+        if (node === boundary) break;
+        node = node.parentElement;
+      }
+      return ordered;
+    }
+
+    addMatches(document, prioritizedSelectors);
+    return ordered;
+  }
+
   function findScopedMediaInput(editorEl, composerRoot, mediaSelectors) {
     // 1. If the editor lives inside a modal dialog, search strictly inside that dialog.
     if (composerRoot && composerRoot !== document) {
@@ -240,13 +368,124 @@
     return queryFirst(mediaSelectors, document);
   }
 
-  async function attachMediaFiles(editorEl, composerRoot, selectors, filePayloads) {
+  function dispatchDropFiles(target, fileObjects) {
+    const dt = buildDataTransfer(fileObjects);
+    const baseInit = { bubbles: true, cancelable: true, dataTransfer: dt };
+    target.dispatchEvent(new DragEvent('dragenter', baseInit));
+    target.dispatchEvent(new DragEvent('dragover', baseInit));
+    target.dispatchEvent(new DragEvent('drop', baseInit));
+  }
+
+  async function attachMediaFilesForX(editorEl, composerRoot, mediaSelectors, fileObjects) {
+    const isDialogRoot = Boolean(
+      composerRoot &&
+        composerRoot !== document &&
+        typeof composerRoot.matches === 'function' &&
+        composerRoot.matches(DIALOG_ROOT_SELECTOR)
+    );
+    const excludeInsideDialog = Boolean(editorEl && !isDialogRoot);
+    const previewRoot = isDialogRoot
+      ? composerRoot
+      : editorEl?.closest('[data-testid="primaryColumn"]') ||
+        editorEl?.closest('main') ||
+        document;
+    const beforeCount = countXMediaPreviews(previewRoot, excludeInsideDialog);
+
+    const candidates = collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors);
+    const tried = new Set();
+
+    // Pass 1: try each scoped file input candidate and verify a real preview mounts
+    for (const input of candidates) {
+      tried.add(input);
+      try {
+        setFileInputFiles(input, fileObjects, ['input', 'change']);
+        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1800)) {
+          return { attached: fileObjects.length, method: 'file_input' };
+        }
+      } catch {
+        // continue to next candidate
+      }
+    }
+
+    // Pass 2: re-query after short delay in case X re-mounted the composer toolbar after text entry
+    await sleep(350);
+    const retryCandidates = collectScopedMediaInputs(editorEl, composerRoot, mediaSelectors);
+    for (const input of retryCandidates) {
+      if (tried.has(input)) continue;
+      tried.add(input);
+      try {
+        setFileInputFiles(input, fileObjects, ['change']);
+        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1500)) {
+          return { attached: fileObjects.length, method: 'file_input_retry' };
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    // Retry first candidate with change-only event in case prior input event reset it
+    if (retryCandidates[0]) {
+      try {
+        setFileInputFiles(retryCandidates[0], fileObjects, ['change']);
+        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1200)) {
+          return { attached: fileObjects.length, method: 'file_input_change' };
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    // Pass 3: ClipboardEvent paste directly onto the matched editor
+    if (editorEl) {
+      try {
+        const dt = buildDataTransfer(fileObjects);
+        editorEl.focus();
+        editorEl.dispatchEvent(
+          new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1500)) {
+          return { attached: fileObjects.length, method: 'paste_event' };
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    // Pass 4: DragEvent drop directly onto the matched editor
+    if (editorEl) {
+      try {
+        dispatchDropFiles(editorEl, fileObjects);
+        if (await waitForXMediaPreview(previewRoot, beforeCount, excludeInsideDialog, 1500)) {
+          return { attached: fileObjects.length, method: 'drop_event' };
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    return {
+      attached: 0,
+      method: 'preview_not_detected',
+      detail: `no media preview appeared (tried ${tried.size} file input${tried.size === 1 ? '' : 's'}, paste, drop)`,
+    };
+  }
+
+  async function attachMediaFiles(editorEl, composerRoot, selectors, filePayloads, payload) {
     if (!Array.isArray(filePayloads) || filePayloads.length === 0) {
       return { attached: 0, method: 'none' };
     }
 
     const fileObjects = filePayloads.map(base64ToFile);
     const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
+
+    if (isXPlatform(payload)) {
+      return attachMediaFilesForX(editorEl, composerRoot, mediaSelectors, fileObjects);
+    }
+
     const isDialogRoot = Boolean(
       composerRoot &&
         composerRoot !== document &&
@@ -275,18 +514,7 @@
 
     if (fileInput) {
       try {
-        const dt = new DataTransfer();
-        for (const f of fileObjects) {
-          dt.items.add(f);
-        }
-        const filesSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')?.set;
-        if (filesSetter) {
-          filesSetter.call(fileInput, dt.files);
-        } else {
-          fileInput.files = dt.files;
-        }
-        fileInput.dispatchEvent(new Event('input', { bubbles: true }));
-        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        setFileInputFiles(fileInput, fileObjects, ['input', 'change']);
         return { attached: fileObjects.length, method: 'file_input' };
       } catch {
         // Fall through to ClipboardEvent paste
@@ -296,10 +524,7 @@
     // 3. Fallback: dispatch ClipboardEvent('paste') with real File objects on the SAME composer editor
     if (editorEl) {
       try {
-        const dt = new DataTransfer();
-        for (const f of fileObjects) {
-          dt.items.add(f);
-        }
+        const dt = buildDataTransfer(fileObjects);
         editorEl.focus();
         editorEl.dispatchEvent(
           new ClipboardEvent('paste', {
@@ -523,7 +748,7 @@
     }
 
     // 6. Attach real image / video files strictly inside the SAME composer as editorEl
-    const mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files);
+    const mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
     const allMediaAttached = !files.length || mediaResult.attached >= files.length;
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
@@ -571,7 +796,13 @@
       const reasons = [];
       if (!editorEl) reasons.push('composer editor not found');
       else if (!bodyFilled) reasons.push('editor rejected synthetic paste');
-      if (!allMediaAttached) reasons.push(`attached ${mediaResult.attached}/${files.length} media files`);
+      if (!allMediaAttached) {
+        reasons.push(
+          mediaResult.detail
+            ? `attached ${mediaResult.attached}/${files.length} media files (${mediaResult.detail})`
+            : `attached ${mediaResult.attached}/${files.length} media files`
+        );
+      }
       const note = `Fallback needed on ${payload.platform}: ${reasons.join(', ')}.`;
       showStatusBanner({
         title: 'PostRouter — Manual Paste Needed',

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import {
   PLATFORM_SPECS,
+  PLATFORM_VALUES,
   type ApiKeyRecord,
   type DeclarativeSelectorConfig,
   type HandoffTokenRecord,
@@ -157,6 +158,8 @@ interface WorkspaceContextValue {
   consumeHandoffToken: (handoffId: string) => void;
   addPendingCapture: (entry: PendingCapture) => void;
   removePendingCapture: (handoffId: string) => void;
+  extVersion: string | null;
+  requestExtensionSyncPull: () => void;
   addTask: (task: Omit<WorkTask, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateTask: (taskId: string, patch: Partial<WorkTask>) => void;
   deleteTask: (taskId: string) => void;
@@ -212,9 +215,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return 'light';
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [extVersion, setExtVersion] = useState<string | null>(null);
   const [pendingCaptures, setPendingCaptures] = useState<PendingCapture[]>(() =>
     typeof window === 'undefined' ? [] : readPendingCaptures()
   );
+
+  const requestExtensionSyncPull = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    window.postMessage({ type: 'POSTROUTER_PULL_SYNC', manual: true }, window.location.origin);
+  }, []);
 
   const addPendingCapture = useCallback((entry: PendingCapture) => {
     setPendingCaptures((prev) => {
@@ -608,23 +617,64 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       importSyncedPosts: (candidates) => {
         const now = new Date().toISOString();
+        const normalizeUrl = (raw?: string | null): string => {
+          if (!raw) return '';
+          try {
+            const parsed = new URL(raw);
+            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+            if (parsed.searchParams.has('story_fbid')) return parsed.toString();
+            return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+          } catch {
+            return raw.trim().replace(/\/+$/, '');
+          }
+        };
         let inserted = 0;
         let updated = 0;
         commit((prev) => {
           const nextList = [...prev.syncedPosts];
+          const touchedAccountIds = new Set<string>();
           for (const cand of candidates) {
-            const idx = nextList.findIndex(
-              (p) => p.socialAccountId === cand.socialAccountId && p.externalKey === cand.externalKey
-            );
+            const candNormUrl = normalizeUrl(cand.externalUrl);
+            const idx = nextList.findIndex((p) => {
+              if (p.socialAccountId === cand.socialAccountId && p.externalKey === cand.externalKey) {
+                return true;
+              }
+              if (p.platform === cand.platform && candNormUrl && normalizeUrl(p.externalUrl) === candNormUrl) {
+                return true;
+              }
+              return false;
+            });
             if (idx >= 0) {
-              nextList[idx] = { ...nextList[idx], ...cand, syncedAt: now };
+              const existing = nextList[idx];
+              nextList[idx] = {
+                ...existing,
+                externalUrl: cand.externalUrl || existing.externalUrl,
+                externalId: cand.externalId || existing.externalId,
+                title: cand.title?.trim() ? cand.title : existing.title,
+                excerpt: cand.excerpt?.trim() ? cand.excerpt : existing.excerpt,
+                thumbnailUrl: existing.thumbnailUrl || cand.thumbnailUrl,
+                linkedVariantId: existing.linkedVariantId ?? cand.linkedVariantId ?? null,
+                source:
+                  existing.source === 'extension_publish_capture' || existing.source === 'manual'
+                    ? existing.source
+                    : cand.source,
+                platformStatus: cand.platformStatus || existing.platformStatus,
+                metrics: {
+                  views: cand.metrics.views > 0 ? cand.metrics.views : existing.metrics.views,
+                  likes: cand.metrics.likes > 0 ? cand.metrics.likes : existing.metrics.likes,
+                  comments: cand.metrics.comments > 0 ? cand.metrics.comments : existing.metrics.comments,
+                  shares: cand.metrics.shares > 0 ? cand.metrics.shares : existing.metrics.shares,
+                },
+                syncedAt: now,
+              };
+              touchedAccountIds.add(existing.socialAccountId);
               updated += 1;
             } else {
               nextList.unshift({ ...cand, id: uid('sync'), syncedAt: now });
+              touchedAccountIds.add(cand.socialAccountId);
               inserted += 1;
             }
           }
-          const touchedAccountIds = new Set(candidates.map((c) => c.socialAccountId));
           const accounts = prev.accounts.map((a) =>
             touchedAccountIds.has(a.id) ? { ...a, lastSyncedAt: now } : a
           );
@@ -745,6 +795,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       addPendingCapture,
       removePendingCapture,
+      extVersion,
+      requestExtensionSyncPull,
       resetWorkspace: () => {
         if (!userId) return;
         const capturedUserId = userId;
@@ -767,11 +819,128 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [addPendingCapture, commit, dismissToast, emptyFallback, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, removePendingCapture, theme, toggleTheme, toasts, user, userId]);
+  }, [addPendingCapture, commit, dismissToast, emptyFallback, extVersion, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, removePendingCapture, requestExtensionSyncPull, theme, toggleTheme, toasts, user, userId]);
 
   const recordPublishEventRef = useRef(value.recordPublishEvent);
   recordPublishEventRef.current = value.recordPublishEvent;
+  const importSyncedPostsRef = useRef(value.importSyncedPosts);
+  importSyncedPostsRef.current = value.importSyncedPosts;
+  const accountsRef = useRef(value.data.accounts);
+  accountsRef.current = value.data.accounts;
   const hasWorkspaceData = Boolean(query.data);
+
+  // Global listener for extension readiness and read-only single-page sync batches
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const validPlatforms = new Set<string>(PLATFORM_VALUES);
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'POSTROUTER_EXTENSION_READY') {
+        setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+        return;
+      }
+
+      if (msg.type === 'POSTROUTER_SYNC_BATCH') {
+        if (!userId || !hasWorkspaceData) return;
+        const batches = Array.isArray(msg.batches) ? msg.batches : [];
+        if (batches.length === 0) {
+          if (msg.manual) {
+            notify('No queued sync posts found in extension yet.', 'neutral');
+          }
+          return;
+        }
+        const batchIds: string[] = [];
+        const candidates: Omit<SyncedExternalPost, 'id' | 'syncedAt'>[] = [];
+        for (const batch of batches) {
+          if (!batch || typeof batch !== 'object' || typeof batch.id !== 'string') continue;
+          batchIds.push(batch.id);
+          const rawItems = Array.isArray(batch.items) ? batch.items : [];
+          for (const raw of rawItems) {
+            if (!raw || typeof raw !== 'object') continue;
+            const platform = String(raw.platform || batch.platform || '');
+            if (!validPlatforms.has(platform)) continue;
+            const typedPlatform = platform as Platform;
+            const externalUrl =
+              typeof raw.externalUrl === 'string' && raw.externalUrl.startsWith('https://')
+                ? raw.externalUrl
+                : undefined;
+            const thumbnailUrl =
+              typeof raw.thumbnailUrl === 'string' && raw.thumbnailUrl.startsWith('https://')
+                ? raw.thumbnailUrl
+                : undefined;
+            const externalKey =
+              typeof raw.externalKey === 'string' && raw.externalKey.trim()
+                ? raw.externalKey.trim()
+                : externalUrl
+                  ? `url:${externalUrl}`
+                  : '';
+            if (!externalKey) continue;
+            const matchingAcc = accountsRef.current.find((a) => a.platform === typedPlatform);
+            const safeNum = (v: unknown) => {
+              const n = Number(v);
+              return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+            };
+            const mediaType =
+              raw.mediaType === 'video' || raw.mediaType === 'text' || raw.mediaType === 'document'
+                ? raw.mediaType
+                : 'image';
+            candidates.push({
+              socialAccountId: matchingAcc?.id ?? `acc_${typedPlatform}`,
+              platform: typedPlatform,
+              externalKey,
+              externalId: typeof raw.externalId === 'string' ? raw.externalId : undefined,
+              externalUrl,
+              title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 120) : `${PLATFORM_SPECS[typedPlatform].shortName} post`,
+              excerpt: typeof raw.excerpt === 'string' ? raw.excerpt.trim().slice(0, 200) : '',
+              thumbnailUrl,
+              mediaType,
+              platformStatus: 'published',
+              metrics: {
+                views: safeNum(raw.metrics?.views),
+                likes: safeNum(raw.metrics?.likes),
+                comments: safeNum(raw.metrics?.comments),
+                shares: safeNum(raw.metrics?.shares),
+              },
+              source: 'extension_page_sync',
+              linkedVariantId: null,
+              publishedAt:
+                typeof raw.publishedAt === 'string' && Number.isFinite(Date.parse(raw.publishedAt))
+                  ? new Date(Date.parse(raw.publishedAt)).toISOString()
+                  : new Date().toISOString(),
+            });
+          }
+        }
+        if (candidates.length > 0) {
+          importSyncedPostsRef.current(candidates);
+        }
+        if (batchIds.length > 0) {
+          window.postMessage({ type: 'POSTROUTER_ACK_SYNC', batchIds }, window.location.origin);
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
+    if (userId && hasWorkspaceData) {
+      window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+    }
+
+    const onFocus = () => {
+      if (userId && hasWorkspaceData) {
+        window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [hasWorkspaceData, notify, userId]);
 
   // Global poller for auto-captured published post links across all routes (immediately on load/focus + every 3.5s)
   useEffect(() => {

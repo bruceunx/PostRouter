@@ -6,6 +6,14 @@ const pendingJobs = new Map();
 const captureJobs = new Map();
 const CAPTURE_STORAGE_KEY = 'postrouter_capture_jobs';
 const CAPTURE_TTL_MS = 30 * 60 * 1000;
+const SYNC_BATCHES_KEY = 'postrouter_pending_sync_batches';
+const SYNC_BATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const POSTROUTER_TAB_PATTERNS = [
+  'https://postrouter.simplecoder.dev/*',
+  'https://*.run.app/*',
+  'http://localhost:3000/*',
+  'http://127.0.0.1:3000/*',
+];
 
 function isCreatedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
@@ -607,9 +615,158 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'POSTROUTER_SYNC_ACTIVE_TAB') {
+    (async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab || tab.id == null || !tab.url || !tab.url.startsWith('https://')) {
+          sendResponse({
+            ok: false,
+            error: 'Open a supported HTTPS platform profile or creator page first.',
+          });
+          return;
+        }
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['page-sync.js'],
+        });
+        const extracted = results?.[0]?.result;
+        if (!extracted || !extracted.ok) {
+          sendResponse({
+            ok: false,
+            error: extracted?.error || 'Could not read posts from this page.',
+          });
+          return;
+        }
+        const items = Array.isArray(extracted.items) ? extracted.items : [];
+        if (items.length === 0) {
+          sendResponse({
+            ok: false,
+            platform: extracted.platform,
+            error: `No published posts detected on this ${extracted.platform} page yet. Scroll slightly so posts load and try again.`,
+          });
+          return;
+        }
+        const batch = {
+          id: `syb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          platform: extracted.platform,
+          pageUrl: extracted.pageUrl,
+          syncedAt: new Date().toISOString(),
+          items,
+        };
+        const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+        const cutoff = Date.now() - SYNC_BATCH_TTL_MS;
+        const existing = Array.isArray(stored?.[SYNC_BATCHES_KEY])
+          ? stored[SYNC_BATCHES_KEY].filter(
+              (b) => b && b.id && Date.parse(b.syncedAt || '') > cutoff
+            )
+          : [];
+        const nextBatches = [batch, ...existing].slice(0, 10);
+        await chrome.storage.local.set({ [SYNC_BATCHES_KEY]: nextBatches });
+
+        // Push immediately to any open PostRouter tabs
+        let deliveredToTab = false;
+        try {
+          const prTabs = await chrome.tabs.query({ url: POSTROUTER_TAB_PATTERNS });
+          for (const prTab of prTabs) {
+            if (prTab.id == null) continue;
+            try {
+              await chrome.tabs.sendMessage(prTab.id, {
+                type: 'POSTROUTER_PUSH_SYNC_BATCH',
+                batches: nextBatches,
+              });
+              deliveredToTab = true;
+            } catch {
+              // Tab may not have bridge injected yet
+            }
+          }
+        } catch {
+          // ignore query errors
+        }
+
+        sendResponse({
+          ok: true,
+          platform: extracted.platform,
+          count: items.length,
+          deliveredToTab,
+          queuedTotal: nextBatches.length,
+        });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err?.message || 'Failed to sync active tab.',
+        });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_PULL_SYNC') {
+    (async () => {
+      try {
+        const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+        const cutoff = Date.now() - SYNC_BATCH_TTL_MS;
+        const batches = Array.isArray(stored?.[SYNC_BATCHES_KEY])
+          ? stored[SYNC_BATCHES_KEY].filter(
+              (b) => b && b.id && Date.parse(b.syncedAt || '') > cutoff
+            )
+          : [];
+        sendResponse({ ok: true, batches });
+      } catch {
+        sendResponse({ ok: false, batches: [] });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_ACK_SYNC') {
+    (async () => {
+      try {
+        const ids = new Set(Array.isArray(message.batchIds) ? message.batchIds : []);
+        if (ids.size > 0) {
+          const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+          const remaining = Array.isArray(stored?.[SYNC_BATCHES_KEY])
+            ? stored[SYNC_BATCHES_KEY].filter((b) => b && !ids.has(b.id))
+            : [];
+          await chrome.storage.local.set({ [SYNC_BATCHES_KEY]: remaining });
+        }
+        sendResponse({ ok: true });
+      } catch {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_OPEN_FEED') {
+    (async () => {
+      const origin = String(message.apiOrigin || 'https://postrouter.simplecoder.dev').replace(/\/+$/, '');
+      const targetUrl = isAllowedOrigin(origin) ? `${origin}/feed` : 'https://postrouter.simplecoder.dev/feed';
+      try {
+        const existingTabs = await chrome.tabs.query({ url: `${new URL(targetUrl).origin}/*` });
+        if (existingTabs[0]?.id != null) {
+          await chrome.tabs.update(existingTabs[0].id, { active: true, url: targetUrl });
+          if (existingTabs[0].windowId != null) {
+            await chrome.windows.update(existingTabs[0].windowId, { focused: true });
+          }
+        } else {
+          await chrome.tabs.create({ url: targetUrl, active: true });
+        }
+        sendResponse({ ok: true });
+      } catch {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'POSTROUTER_GET_STATUS') {
-    chrome.storage.session.get(['lastHandoff']).then((data) => {
-      sendResponse({ ok: true, lastHandoff: data.lastHandoff || null });
+    chrome.storage.session.get(['lastHandoff']).then(async (data) => {
+      const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+      const queuedSyncCount = Array.isArray(stored?.[SYNC_BATCHES_KEY])
+        ? stored[SYNC_BATCHES_KEY].length
+        : 0;
+      sendResponse({ ok: true, lastHandoff: data.lastHandoff || null, queuedSyncCount });
     });
     return true;
   }

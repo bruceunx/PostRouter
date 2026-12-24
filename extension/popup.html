@@ -177,12 +177,23 @@
       </div>
     </div>
 
+    <div class="server-box">
+      <div class="server-row">
+        <div class="server-meta">
+          <div class="server-label">Account Sync (Read-Only)</div>
+          <div id="sync-platform" class="server-value">Checking active tab...</div>
+        </div>
+      </div>
+      <button id="sync-page-btn" type="button" style="margin-top:8px;">Sync Current Page to PostRouter</button>
+      <button id="open-feed-btn" type="button" class="secondary" style="margin-top:6px;">Open PostRouter Feed</button>
+    </div>
+
     <form id="handoff-form">
       <label for="token">One-time handoff token (manual fallback)</label>
       <input id="token" type="text" placeholder="pr_ho_..." autocomplete="off" required />
-      <button id="submit-btn" type="submit">Open &amp; Fill Draft</button>
+      <button id="submit-btn" type="submit" class="secondary">Open &amp; Fill Draft</button>
     </form>
-    <div id="status" class="status">Ready. Click Open &amp; Fill inside PostRouter or paste a token above.</div>
+    <div id="status" class="status">Ready. Click Sync Current Page on any supported profile/creator page, or Open &amp; Fill inside PostRouter.</div>
     <script src="popup.js"></script>
   </body>
 </html>

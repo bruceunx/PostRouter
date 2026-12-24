@@ -16,7 +16,6 @@ import {
   type SyncedExternalPost,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
-import { SHANGHAI_MEDIA_ASSET, VERTICAL_MEDIA_ASSET } from '@/src/lib/seedData';
 import {
   getDefaultCustomRange,
   getYearMonthInTz,
@@ -32,7 +31,7 @@ const col = createColumnHelper<SyncedExternalPost>();
 
 export function FeedPage() {
   const { lang, t } = useI18n();
-  const { data, importSyncedPosts } = useWorkspace();
+  const { data, extVersion, requestExtensionSyncPull } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
   const [timeframe, setTimeframe] = useState<TimeframeValue>('all');
@@ -190,47 +189,18 @@ export function FeedPage() {
     getSortedRowModel: getSortedRowModel(),
   });
 
-  const handleSimulateSync = () => {
-    const xhsAcc = data.accounts.find((a) => a.platform === 'xiaohongshu');
-    const biliAcc = data.accounts.find((a) => a.platform === 'bilibili');
-    importSyncedPosts([
-      {
-        // Dedupe test: updates existing XHS post views!
-        socialAccountId: xhsAcc?.id ?? 'acc_xhs',
-        platform: 'xiaohongshu',
-        externalKey: 'id:xhs_675a10f9',
-        externalId: '675a10f9',
-        externalUrl: 'https://www.xiaohongshu.com/explore/675a10f9',
-        title: '年末内容复盘：删掉3个多余工具后的变化',
-        excerpt: '把日历、选题库和跨平台文案包收束到一个界面之后，每周少开十几个标签页。',
-        thumbnailUrl: VERTICAL_MEDIA_ASSET,
-        mediaType: 'image',
-        platformStatus: 'published',
-        metrics: { views: 21840, likes: 1512, comments: 96, shares: 389 },
-        source: 'extension_page_sync',
-        linkedVariantId: null,
-        publishedAt: '2026-12-17T11:20:00.000Z',
-      },
-      {
-        // New record imported from single-page read-only Bilibili manager
-        socialAccountId: biliAcc?.id ?? 'acc_bili',
-        platform: 'bilibili',
-        externalKey: 'id:BV1PostRouterDemo',
-        externalId: 'BV1PostRouterDemo',
-        externalUrl: 'https://www.bilibili.com/video/BV1PostRouterDemo',
-        title: '8分钟讲清楚海内外多平台人工审核发布工作流',
-        excerpt: '不需要无头浏览器也不托管Cookie，用扩展草稿预填配合合规清单。',
-        thumbnailUrl: SHANGHAI_MEDIA_ASSET,
-        mediaType: 'video',
-        platformStatus: 'published',
-        metrics: { views: 7420, likes: 620, comments: 58, shares: 144 },
-        source: 'extension_page_sync',
-        linkedVariantId: null,
-        publishedAt: '2026-12-18T14:00:00.000Z',
-      },
-    ]);
-    setSyncModalOpen(false);
-  };
+  const syncDestinations: Array<{ platform: Platform; url: string }> = [
+    { platform: 'x', url: 'https://x.com/home' },
+    { platform: 'linkedin', url: 'https://www.linkedin.com/in/me/recent-activity/all/' },
+    { platform: 'facebook', url: 'https://www.facebook.com/me' },
+    { platform: 'instagram', url: 'https://www.instagram.com/' },
+    { platform: 'tiktok', url: 'https://www.tiktok.com/tiktokstudio/content' },
+    { platform: 'reddit', url: 'https://www.reddit.com/user/me/submitted/' },
+    { platform: 'xiaohongshu', url: 'https://creator.xiaohongshu.com/creator/notemanage' },
+    { platform: 'douyin', url: 'https://creator.douyin.com/creator-micro/content/manage' },
+    { platform: 'bilibili', url: 'https://member.bilibili.com/platform/upload-manager/article' },
+    { platform: 'wechat_mp', url: 'https://mp.weixin.qq.com/' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -240,7 +210,7 @@ export function FeedPage() {
         actions={
           <Button variant="primary" size="sm" onClick={() => setSyncModalOpen(true)}>
             <RefreshCw className="h-3.5 w-3.5" />
-            {t.feed.syncDemo}
+            {lang === 'zh' ? '通过扩展同步' : 'Sync via Extension'}
           </Button>
         }
       />
@@ -392,34 +362,81 @@ export function FeedPage() {
       <Modal
         open={syncModalOpen}
         onClose={() => setSyncModalOpen(false)}
-        title={t.feed.syncModalTitle}
-        description={t.feed.syncModalDesc}
+        title={lang === 'zh' ? '通过浏览器扩展同步已发布内容' : 'Sync Published Posts via Extension'}
+        description={
+          lang === 'zh'
+            ? '在您已登录的平台创作者后台或主页单页只读采集，不托管 Cookie、不调用付费 API。'
+            : 'Read-only single-page sync inside your active browser session — zero stored cookies or API fees.'
+        }
       >
         <div className="space-y-4 text-sm text-[#475467] dark:text-[#CBD5E1]">
-          <p>{t.feed.syncModalBody}</p>
-          <ul className="space-y-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+          <div className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+            <span className="font-medium text-[#101828] dark:text-[#F8FAFC]">
+              {lang === 'zh' ? '扩展状态' : 'Extension Status'}
+            </span>
+            <span
+              className={cn(
+                'font-mono font-medium',
+                extVersion ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#B45309] dark:text-[#FBBF24]'
+              )}
+            >
+              {extVersion
+                ? `PostRouter v${extVersion}`
+                : lang === 'zh'
+                  ? '未检测到扩展'
+                  : 'Not detected'}
+            </span>
+          </div>
+
+          <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed">
             <li>
-              <strong className="text-[#101828] dark:text-[#F8FAFC]">
-                {lang === 'zh' ? '小红书' : 'Xiaohongshu'}
-              </strong>{' '}
-              (<code>id:xhs_675a10f9</code>) —{' '}
               {lang === 'zh'
-                ? '通过 upsert 更新已有条目数据（不产生重复记录）。'
-                : 'updates existing row metrics via upsert (no duplicate created).'}
+                ? '打开下方任意平台的主页或创作者内容管理页（确保已登录）。'
+                : 'Open a platform profile or creator content page below (signed in).'}
             </li>
             <li>
-              <strong className="text-[#101828] dark:text-[#F8FAFC]">
-                {lang === 'zh' ? 'B站' : 'Bilibili'}
-              </strong>{' '}
-              (<code>id:BV1PostRouterDemo</code>) —{' '}
               {lang === 'zh'
-                ? '插入 1 条新发现的视频内容。'
-                : 'inserts 1 newly discovered video post.'}
+                ? '点击浏览器右上角 PostRouter 扩展图标，点击 “Sync Current Page to PostRouter”。'
+                : 'Click the PostRouter extension icon and press "Sync Current Page to PostRouter".'}
             </li>
-          </ul>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setSyncModalOpen(false)}>{t.common.cancel}</Button>
-            <Button variant="primary" onClick={handleSimulateSync}>{t.feed.runImport}</Button>
+            <li>
+              {lang === 'zh'
+                ? '数据会自动推送到当前页面并按链接去重，更新浏览、点赞、评论与转发数。'
+                : 'Posts sync directly here, deduplicating by URL and updating views/likes/comments/shares.'}
+            </li>
+          </ol>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {syncDestinations.map(({ platform, url }) => (
+              <a
+                key={platform}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-2 text-xs font-medium text-[#101828] hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA]"
+              >
+                <span className="truncate">
+                  {lang === 'zh' ? PLATFORM_SPECS[platform].nativeName : PLATFORM_SPECS[platform].shortName}
+                </span>
+                <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+              </a>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <Button variant="secondary" onClick={() => setSyncModalOpen(false)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                requestExtensionSyncPull();
+                setSyncModalOpen(false);
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {lang === 'zh' ? '立即拉取已同步队列' : 'Pull Queued Posts'}
+            </Button>
           </div>
         </div>
       </Modal>

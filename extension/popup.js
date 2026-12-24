@@ -75,10 +75,89 @@ saveOriginBtn.addEventListener('click', async () => {
   setStatus(`Saved server URL: ${normalized}`);
 });
 
+const syncPlatformEl = document.getElementById('sync-platform');
+const syncPageBtn = document.getElementById('sync-page-btn');
+const openFeedBtn = document.getElementById('open-feed-btn');
+
+const PLATFORM_NAMES = {
+  x: 'X (Twitter)',
+  linkedin: 'LinkedIn',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  reddit: 'Reddit',
+  xiaohongshu: 'Xiaohongshu',
+  douyin: 'Douyin',
+  bilibili: 'Bilibili',
+  wechat_mp: 'WeChat MP',
+};
+
+function detectPlatformFromUrl(urlStr) {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    if (host === 'x.com' || host === 'twitter.com' || host.endsWith('.x.com')) return 'x';
+    if (host.endsWith('linkedin.com')) return 'linkedin';
+    if (host.endsWith('facebook.com')) return 'facebook';
+    if (host.endsWith('instagram.com')) return 'instagram';
+    if (host.endsWith('tiktok.com')) return 'tiktok';
+    if (host.endsWith('reddit.com')) return 'reddit';
+    if (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) return 'xiaohongshu';
+    if (host.endsWith('douyin.com')) return 'douyin';
+    if (host.endsWith('bilibili.com')) return 'bilibili';
+    if (host.endsWith('mp.weixin.qq.com')) return 'wechat_mp';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+  const activeUrl = tabs?.[0]?.url || '';
+  const detected = detectPlatformFromUrl(activeUrl);
+  if (detected) {
+    syncPlatformEl.textContent = `Detected: ${PLATFORM_NAMES[detected]}`;
+    syncPageBtn.disabled = false;
+  } else {
+    syncPlatformEl.textContent = 'Open a supported platform page';
+    syncPageBtn.disabled = true;
+  }
+});
+
 chrome.runtime.sendMessage({ type: 'POSTROUTER_GET_STATUS' }, (res) => {
-  if (chrome.runtime.lastError || !res?.lastHandoff) return;
+  if (chrome.runtime.lastError || !res) return;
+  if (res.queuedSyncCount > 0) {
+    setStatus(`${res.queuedSyncCount} sync batch(es) queued — click Open PostRouter Feed to import.`);
+    return;
+  }
+  if (!res.lastHandoff) return;
   const h = res.lastHandoff;
   setStatus(`Last handoff: ${h.platform} · ${h.status} (${h.mediaCount || 0} media)`);
+});
+
+syncPageBtn.addEventListener('click', () => {
+  syncPageBtn.disabled = true;
+  setStatus('Reading visible posts from this page...');
+  chrome.runtime.sendMessage({ type: 'POSTROUTER_SYNC_ACTIVE_TAB' }, (res) => {
+    syncPageBtn.disabled = false;
+    if (chrome.runtime.lastError) {
+      setStatus(`Sync error: ${chrome.runtime.lastError.message}`);
+      return;
+    }
+    if (!res?.ok) {
+      setStatus(res?.error || 'No posts found to sync on this page.');
+      return;
+    }
+    const label = PLATFORM_NAMES[res.platform] || res.platform;
+    if (res.deliveredToTab) {
+      setStatus(`Synced ${res.count} ${label} post(s) directly to your open PostRouter tab.`);
+    } else {
+      setStatus(`Queued ${res.count} ${label} post(s). Click Open PostRouter Feed to import them.`);
+    }
+  });
+});
+
+openFeedBtn.addEventListener('click', () => {
+  chrome.runtime.sendMessage({ type: 'POSTROUTER_OPEN_FEED', apiOrigin: savedOrigin });
 });
 
 form.addEventListener('submit', async (e) => {

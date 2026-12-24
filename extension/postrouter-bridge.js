@@ -15,6 +15,18 @@
 
   announceReady();
 
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'POSTROUTER_PUSH_SYNC_BATCH' && Array.isArray(msg.batches)) {
+      window.postMessage(
+        {
+          type: 'POSTROUTER_SYNC_BATCH',
+          batches: msg.batches,
+        },
+        window.location.origin
+      );
+    }
+  });
+
   window.addEventListener('message', (event) => {
     if (event.source !== window || event.origin !== window.location.origin) {
       return;
@@ -32,6 +44,29 @@
           },
           window.location.origin
         );
+      });
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_PULL_SYNC') {
+      chrome.runtime.sendMessage({ type: 'POSTROUTER_PULL_SYNC' }, (res) => {
+        if (chrome.runtime.lastError || !res?.ok) return;
+        window.postMessage(
+          {
+            type: 'POSTROUTER_SYNC_BATCH',
+            batches: Array.isArray(res.batches) ? res.batches : [],
+            manual: Boolean(data.manual),
+          },
+          window.location.origin
+        );
+      });
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_ACK_SYNC' && Array.isArray(data.batchIds)) {
+      chrome.runtime.sendMessage({
+        type: 'POSTROUTER_ACK_SYNC',
+        batchIds: data.batchIds,
       });
       return;
     }

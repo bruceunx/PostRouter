@@ -1,0 +1,525 @@
+// PostRouter Open & Fill — Single-Page Read-Only Account Sync Extractor
+// Strictly user-triggered from the extension popup on the currently active tab.
+// Zero cookies read, zero network requests, zero background scraping, zero auto-scrolling.
+
+(() => {
+  function detectPlatform(urlStr) {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'x.com' || host === 'twitter.com' || host.endsWith('.x.com')) return 'x';
+    if (host.endsWith('linkedin.com')) return 'linkedin';
+    if (host.endsWith('facebook.com')) return 'facebook';
+    if (host.endsWith('instagram.com')) return 'instagram';
+    if (host.endsWith('tiktok.com')) return 'tiktok';
+    if (host.endsWith('reddit.com')) return 'reddit';
+    if (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) return 'xiaohongshu';
+    if (host.endsWith('douyin.com')) return 'douyin';
+    if (host.endsWith('bilibili.com')) return 'bilibili';
+    if (host.endsWith('mp.weixin.qq.com')) return 'wechat_mp';
+    return null;
+  }
+
+  function cleanText(raw, maxLen = 200) {
+    return String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  function safeHttpsUrl(raw, base) {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+      const parsed = new URL(raw, base || window.location.origin);
+      if (parsed.protocol !== 'https:') return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  function safeThumbUrl(imgEl) {
+    if (!imgEl) return null;
+    const raw = imgEl.currentSrc || imgEl.getAttribute('src') || imgEl.getAttribute('data-src') || '';
+    const url = safeHttpsUrl(raw);
+    if (!url) return null;
+    if (/profile_images|avatar|emoji|s\.ytimg\.com\/yts|static\.licdn\.com\/aero/i.test(url)) {
+      return null;
+    }
+    return url;
+  }
+
+  function parseCompactCount(raw) {
+    if (raw == null) return 0;
+    const str = String(raw).replace(/,/g, '').trim();
+    if (!str) return 0;
+    const match = /([0-9]+(?:\.[0-9]+)?)\s*(亿|万|[kKmMbB]|w|W)?/.exec(str);
+    if (!match) return 0;
+    const num = parseFloat(match[1]);
+    if (!Number.isFinite(num) || num < 0) return 0;
+    const unit = match[2] || '';
+    let mult = 1;
+    if (unit === '亿') mult = 1e8;
+    else if (unit === '万' || unit === 'w' || unit === 'W') mult = 1e4;
+    else if (unit === 'k' || unit === 'K') mult = 1e3;
+    else if (unit === 'm' || unit === 'M') mult = 1e6;
+    else if (unit === 'b' || unit === 'B') mult = 1e9;
+    return Math.round(num * mult);
+  }
+
+  function extractMetricByKeywords(text, keywords) {
+    const normalized = String(text || '').replace(/\s+/g, ' ');
+    for (const kw of keywords) {
+      const after = new RegExp(`${kw}[:：\\s]*([0-9]+(?:[.,][0-9]+)?\\s*(?:亿|万|[kKmMwW])?)`, 'i').exec(normalized);
+      if (after) return parseCompactCount(after[1]);
+      const before = new RegExp(`([0-9]+(?:[.,][0-9]+)?\\s*(?:亿|万|[kKmMwW])?)\\s*${kw}`, 'i').exec(normalized);
+      if (before) return parseCompactCount(before[1]);
+    }
+    return 0;
+  }
+
+  function parseDateIso(raw) {
+    if (!raw) return new Date().toISOString();
+    const s = String(raw).trim();
+    const direct = Date.parse(s);
+    if (Number.isFinite(direct) && direct > 946684800000) {
+      return new Date(direct).toISOString();
+    }
+    const ymd = /(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})/.exec(s);
+    if (ymd) {
+      const d = new Date(Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])));
+      if (Number.isFinite(d.getTime())) return d.toISOString();
+    }
+    return new Date().toISOString();
+  }
+
+  function extractTitleExcerpt(rawText, fallbackTitle) {
+    const full = cleanText(rawText, 400);
+    if (!full) return { title: fallbackTitle, excerpt: '' };
+    return {
+      title: full.slice(0, 90),
+      excerpt: full.slice(0, 140),
+    };
+  }
+
+  function dedupeItems(items) {
+    const map = new Map();
+    for (const item of items) {
+      if (!item || !item.externalKey) continue;
+      const existing = map.get(item.externalKey);
+      if (!existing) {
+        map.set(item.externalKey, item);
+      } else {
+        // Keep whichever version has richer metrics or text
+        const scoreOld =
+          (existing.metrics?.views || 0) +
+          (existing.metrics?.likes || 0) +
+          (existing.metrics?.comments || 0) +
+          (existing.thumbnailUrl ? 10 : 0);
+        const scoreNew =
+          (item.metrics?.views || 0) +
+          (item.metrics?.likes || 0) +
+          (item.metrics?.comments || 0) +
+          (item.thumbnailUrl ? 10 : 0);
+        if (scoreNew > scoreOld) {
+          map.set(item.externalKey, {
+            ...existing,
+            ...item,
+            title: item.title || existing.title,
+            excerpt: item.excerpt || existing.excerpt,
+            thumbnailUrl: item.thumbnailUrl || existing.thumbnailUrl,
+          });
+        }
+      }
+    }
+    return Array.from(map.values()).slice(0, 60);
+  }
+
+  function extractX() {
+    const items = [];
+    for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
+      const statusLink = article.querySelector('a[href*="/status/"]');
+      const href = statusLink ? safeHttpsUrl(statusLink.getAttribute('href')) : null;
+      if (!href) continue;
+      const idMatch = /\/status\/(\d+)/.exec(href);
+      if (!idMatch) continue;
+      const canonical = href.split('?')[0].replace(/\/(photo|video|analytics).*$/, '');
+      const textEl = article.querySelector('[data-testid="tweetText"]');
+      const timeEl = article.querySelector('time[datetime]');
+      const replyEl = article.querySelector('[data-testid="reply"]');
+      const retweetEl = article.querySelector('[data-testid="retweet"], [data-testid="unretweet"]');
+      const likeEl = article.querySelector('[data-testid="like"], [data-testid="unlike"]');
+      const viewsLink = article.querySelector('a[href*="/analytics"]');
+      const mediaImg = article.querySelector('[data-testid="tweetPhoto"] img, video[poster]');
+      const thumbnailUrl = mediaImg
+        ? mediaImg.tagName === 'VIDEO'
+          ? safeHttpsUrl(mediaImg.getAttribute('poster'))
+          : safeThumbUrl(mediaImg)
+        : null;
+      const hasVideo = Boolean(article.querySelector('video, [data-testid="videoPlayer"]'));
+      const { title, excerpt } = extractTitleExcerpt(textEl?.textContent, `X Post ${idMatch[1]}`);
+      items.push({
+        platform: 'x',
+        externalKey: `url:${canonical}`,
+        externalId: idMatch[1],
+        externalUrl: canonical,
+        title,
+        excerpt,
+        thumbnailUrl: thumbnailUrl || undefined,
+        mediaType: hasVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
+        platformStatus: 'published',
+        metrics: {
+          views: parseCompactCount(viewsLink?.getAttribute('aria-label') || viewsLink?.textContent),
+          likes: parseCompactCount(likeEl?.getAttribute('aria-label') || likeEl?.textContent),
+          comments: parseCompactCount(replyEl?.getAttribute('aria-label') || replyEl?.textContent),
+          shares: parseCompactCount(retweetEl?.getAttribute('aria-label') || retweetEl?.textContent),
+        },
+        publishedAt: parseDateIso(timeEl?.getAttribute('datetime')),
+      });
+    }
+    return items;
+  }
+
+  function extractLinkedIn() {
+    const items = [];
+    const cards = document.querySelectorAll(
+      '.feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], article'
+    );
+    for (const card of cards) {
+      let urn = card.getAttribute('data-urn') || card.getAttribute('data-id') || '';
+      const linkEl = card.querySelector('a[href*="/feed/update/urn:li:"], a[href*="/posts/"]');
+      let url = linkEl ? safeHttpsUrl(linkEl.getAttribute('href')) : null;
+      if (!url && /^urn:li:(activity|ugcPost|share):\d+/.test(urn)) {
+        url = `https://www.linkedin.com/feed/update/${urn}/`;
+      }
+      if (!url) continue;
+      const canonical = url.split('?')[0];
+      const urnMatch = /(urn:li:(?:activity|ugcPost|share):\d+)/.exec(canonical) || /(activity-\d+)/.exec(canonical);
+      const extId = urnMatch ? urnMatch[1] : canonical.slice(-24);
+      const textEl = card.querySelector(
+        '.feed-shared-update-v2__description, .update-components-text, [dir="ltr"]'
+      );
+      const rawText = textEl?.textContent || '';
+      const likesEl = card.querySelector('.social-details-social-counts__reactions-count, button[aria-label*="reaction" i]');
+      const countsText = card.querySelector('.social-details-social-counts')?.textContent || card.textContent || '';
+      const mediaImg = Array.from(card.querySelectorAll('img')).find((img) => {
+        const src = img.currentSrc || img.getAttribute('src') || '';
+        if (!/media\.licdn\.com/.test(src)) return false;
+        if (/profile-displayphoto|company-logo|shrink_100/i.test(src)) return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width === 0 || rect.width >= 100;
+      });
+      const thumbnailUrl = safeThumbUrl(mediaImg);
+      const timeEl = card.querySelector('time[datetime], .update-components-actor__sub-description');
+      const { title, excerpt } = extractTitleExcerpt(rawText, `LinkedIn Post ${extId}`);
+      items.push({
+        platform: 'linkedin',
+        externalKey: `url:${canonical}`,
+        externalId: extId,
+        externalUrl: canonical,
+        title,
+        excerpt,
+        thumbnailUrl: thumbnailUrl || undefined,
+        mediaType: card.querySelector('video') ? 'video' : thumbnailUrl ? 'image' : 'text',
+        platformStatus: 'published',
+        metrics: {
+          views: extractMetricByKeywords(countsText, ['impressions', 'views', '次展示', '浏览']),
+          likes:
+            parseCompactCount(likesEl?.textContent || likesEl?.getAttribute('aria-label')) ||
+            extractMetricByKeywords(countsText, ['reactions', 'likes', 'reaction', 'like', '赞']),
+          comments: extractMetricByKeywords(countsText, ['comments', 'comment', '评论']),
+          shares: extractMetricByKeywords(countsText, ['reposts', 'repost', 'shares', 'share', '转发']),
+        },
+        publishedAt: parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent),
+      });
+    }
+    return items;
+  }
+
+  function extractReddit() {
+    const items = [];
+    for (const post of document.querySelectorAll('shreddit-post')) {
+      const permalink = post.getAttribute('permalink') || '';
+      const url = safeHttpsUrl(permalink, 'https://www.reddit.com');
+      if (!url || !/\/comments\/[a-z0-9]+/i.test(url)) continue;
+      const canonical = url.split('?')[0];
+      const idMatch = /\/comments\/([a-z0-9]+)/i.exec(canonical);
+      const extId = idMatch ? idMatch[1] : post.getAttribute('id') || canonical;
+      const postTitle = cleanText(post.getAttribute('post-title'), 120);
+      const bodyEl = post.querySelector('[slot="text-body"]');
+      const mediaImg = post.querySelector('img[slot="post-media-container"], faceplate-img img, img');
+      const thumbnailUrl = safeThumbUrl(mediaImg);
+      items.push({
+        platform: 'reddit',
+        externalKey: `url:${canonical}`,
+        externalId: extId,
+        externalUrl: canonical,
+        title: postTitle || `Reddit Post ${extId}`,
+        excerpt: cleanText(bodyEl?.textContent || postTitle, 140),
+        thumbnailUrl: thumbnailUrl || undefined,
+        mediaType: post.getAttribute('post-type') === 'video' ? 'video' : thumbnailUrl ? 'image' : 'text',
+        platformStatus: 'published',
+        metrics: {
+          views: 0,
+          likes: parseCompactCount(post.getAttribute('score')),
+          comments: parseCompactCount(post.getAttribute('comment-count')),
+          shares: 0,
+        },
+        publishedAt: parseDateIso(post.getAttribute('created-timestamp')),
+      });
+    }
+    // Fallback for old.reddit.com
+    if (items.length === 0) {
+      for (const thing of document.querySelectorAll('div.thing[data-permalink]')) {
+        const url = safeHttpsUrl(thing.getAttribute('data-permalink'), 'https://old.reddit.com');
+        if (!url) continue;
+        const canonical = url.split('?')[0];
+        const titleEl = thing.querySelector('a.title');
+        const scoreEl = thing.querySelector('.score.unvoted, .score');
+        const commentsEl = thing.querySelector('a.comments');
+        const timeEl = thing.querySelector('time[datetime]');
+        const thumbEl = thing.querySelector('a.thumbnail img');
+        items.push({
+          platform: 'reddit',
+          externalKey: `url:${canonical}`,
+          externalId: thing.getAttribute('data-fullname') || canonical.slice(-16),
+          externalUrl: canonical,
+          title: cleanText(titleEl?.textContent, 120) || 'Reddit Post',
+          excerpt: cleanText(titleEl?.textContent, 140),
+          thumbnailUrl: safeThumbUrl(thumbEl) || undefined,
+          mediaType: 'image',
+          platformStatus: 'published',
+          metrics: {
+            views: 0,
+            likes: parseCompactCount(scoreEl?.textContent),
+            comments: parseCompactCount(commentsEl?.textContent),
+            shares: 0,
+          },
+          publishedAt: parseDateIso(timeEl?.getAttribute('datetime')),
+        });
+      }
+    }
+    return items;
+  }
+
+  function extractInstagram() {
+    const items = [];
+    for (const a of document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')) {
+      const url = safeHttpsUrl(a.getAttribute('href'));
+      if (!url) continue;
+      const canonical = url.split('?')[0];
+      const match = /\/(p|reel)\/([A-Za-z0-9_-]+)/.exec(canonical);
+      if (!match) continue;
+      const img = a.querySelector('img');
+      const alt = cleanText(img?.getAttribute('alt') || a.textContent, 140);
+      items.push({
+        platform: 'instagram',
+        externalKey: `url:${canonical}`,
+        externalId: match[2],
+        externalUrl: canonical,
+        title: alt ? alt.slice(0, 90) : `Instagram ${match[1] === 'reel' ? 'Reel' : 'Post'} ${match[2]}`,
+        excerpt: alt,
+        thumbnailUrl: safeThumbUrl(img) || undefined,
+        mediaType: match[1] === 'reel' ? 'video' : 'image',
+        platformStatus: 'published',
+        metrics: {
+          views: 0,
+          likes: extractMetricByKeywords(a.textContent, ['likes', 'like', '赞']),
+          comments: extractMetricByKeywords(a.textContent, ['comments', 'comment', '评论']),
+          shares: 0,
+        },
+        publishedAt: new Date().toISOString(),
+      });
+    }
+    return items;
+  }
+
+  function extractTikTok() {
+    const items = [];
+    for (const a of document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]')) {
+      const url = safeHttpsUrl(a.getAttribute('href'));
+      if (!url) continue;
+      const canonical = url.split('?')[0];
+      const match = /\/(video|photo)\/(\d+)/.exec(canonical);
+      if (!match) continue;
+      const card = a.closest('tr, [data-e2e="user-post-item"], [class*="item"], [class*="card"]') || a.parentElement || a;
+      const img = card.querySelector('img');
+      const viewsEl = card.querySelector('[data-e2e="video-views"]');
+      const cardText = card.textContent || '';
+      const rawTitle = cleanText(img?.getAttribute('alt') || a.textContent || cardText, 140);
+      items.push({
+        platform: 'tiktok',
+        externalKey: `url:${canonical}`,
+        externalId: match[2],
+        externalUrl: canonical,
+        title: rawTitle ? rawTitle.slice(0, 90) : `TikTok ${match[1]} ${match[2]}`,
+        excerpt: rawTitle,
+        thumbnailUrl: safeThumbUrl(img) || undefined,
+        mediaType: match[1] === 'video' ? 'video' : 'image',
+        platformStatus: 'published',
+        metrics: {
+          views:
+            parseCompactCount(viewsEl?.textContent) ||
+            extractMetricByKeywords(cardText, ['views', 'view', '播放']),
+          likes: extractMetricByKeywords(cardText, ['likes', 'like', '点赞']),
+          comments: extractMetricByKeywords(cardText, ['comments', 'comment', '评论']),
+          shares: extractMetricByKeywords(cardText, ['shares', 'share', '分享']),
+        },
+        publishedAt: parseDateIso(cardText),
+      });
+    }
+    return items;
+  }
+
+  function extractFacebook() {
+    const items = [];
+    for (const article of document.querySelectorAll('[role="article"]')) {
+      const link = article.querySelector('a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid="]');
+      const url = link ? safeHttpsUrl(link.getAttribute('href')) : null;
+      if (!url) continue;
+      const canonical = url.includes('story_fbid=') ? url : url.split('?')[0];
+      const text = cleanText(article.textContent, 300);
+      const img = Array.from(article.querySelectorAll('img')).find((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width === 0 || rect.width >= 100;
+      });
+      items.push({
+        platform: 'facebook',
+        externalKey: `url:${canonical}`,
+        externalId: canonical.slice(-24),
+        externalUrl: canonical,
+        title: text.slice(0, 90) || 'Facebook Post',
+        excerpt: text.slice(0, 140),
+        thumbnailUrl: safeThumbUrl(img) || undefined,
+        mediaType: article.querySelector('video') ? 'video' : 'image',
+        platformStatus: 'published',
+        metrics: {
+          views: extractMetricByKeywords(text, ['views', 'view']),
+          likes: extractMetricByKeywords(text, ['likes', 'like', 'reactions']),
+          comments: extractMetricByKeywords(text, ['comments', 'comment']),
+          shares: extractMetricByKeywords(text, ['shares', 'share']),
+        },
+        publishedAt: parseDateIso(text),
+      });
+    }
+    return items;
+  }
+
+  function extractChineseCreatorList(platform, linkSelector, idRegex, urlPrefix, viewKeywords) {
+    const items = [];
+    for (const a of document.querySelectorAll(linkSelector)) {
+      const url = safeHttpsUrl(a.getAttribute('href'));
+      if (!url) continue;
+      const canonical = url.split('?')[0];
+      const match = idRegex.exec(canonical);
+      if (!match) continue;
+      const card =
+        a.closest('tr, .note-card, .note, .article-card, .weui-desktop-mass__item, .publish_item, [class*="note-item"], [class*="video-card"], [class*="archive-item"], [class*="mass-item"], [class*="item"]') ||
+        a.parentElement ||
+        a;
+      const cardText = card.textContent || '';
+      const img = card.querySelector('img');
+      const titleEl = card.querySelector('.title, [class*="title"], h3, h4, a');
+      const title = cleanText(titleEl?.textContent || img?.getAttribute('alt') || cardText, 100);
+      items.push({
+        platform,
+        externalKey: `url:${canonical}`,
+        externalId: match[1],
+        externalUrl: canonical || `${urlPrefix}${match[1]}`,
+        title: title || `${platform} ${match[1]}`,
+        excerpt: cleanText(cardText, 140),
+        thumbnailUrl: safeThumbUrl(img) || undefined,
+        mediaType: platform === 'douyin' || platform === 'bilibili' ? 'video' : 'image',
+        platformStatus: 'published',
+        metrics: {
+          views: extractMetricByKeywords(cardText, viewKeywords),
+          likes: extractMetricByKeywords(cardText, ['点赞', '赞', '在看', 'like']),
+          comments: extractMetricByKeywords(cardText, ['评论', 'comment']),
+          shares: extractMetricByKeywords(cardText, ['分享', '转发', 'share']),
+        },
+        publishedAt: parseDateIso(cardText),
+      });
+    }
+    return items;
+  }
+
+  const platform = detectPlatform(window.location.href);
+  if (!platform) {
+    return {
+      ok: false,
+      error: 'Open one of the 10 supported platform profile or creator pages before syncing.',
+      pageUrl: window.location.href,
+      items: [],
+    };
+  }
+
+  let rawItems = [];
+  switch (platform) {
+    case 'x':
+      rawItems = extractX();
+      break;
+    case 'linkedin':
+      rawItems = extractLinkedIn();
+      break;
+    case 'reddit':
+      rawItems = extractReddit();
+      break;
+    case 'instagram':
+      rawItems = extractInstagram();
+      break;
+    case 'tiktok':
+      rawItems = extractTikTok();
+      break;
+    case 'facebook':
+      rawItems = extractFacebook();
+      break;
+    case 'xiaohongshu':
+      rawItems = extractChineseCreatorList(
+        'xiaohongshu',
+        'a[href*="/explore/"], a[href*="/discovery/item/"]',
+        /\/(?:explore|discovery\/item)\/([a-zA-Z0-9]{12,})/,
+        'https://www.xiaohongshu.com/explore/',
+        ['阅读', '浏览', '观看', 'views']
+      );
+      break;
+    case 'douyin':
+      rawItems = extractChineseCreatorList(
+        'douyin',
+        'a[href*="/video/"], a[href*="/note/"]',
+        /\/(?:video|note)\/(\d{8,})/,
+        'https://www.douyin.com/video/',
+        ['播放', '浏览', 'views']
+      );
+      break;
+    case 'bilibili':
+      rawItems = extractChineseCreatorList(
+        'bilibili',
+        'a[href*="/video/BV"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]',
+        /(BV[0-9A-Za-z]+|cv\d+|\d{10,})/,
+        'https://www.bilibili.com/video/',
+        ['播放', '阅读', 'views']
+      );
+      break;
+    case 'wechat_mp':
+      rawItems = extractChineseCreatorList(
+        'wechat_mp',
+        'a[href*="mp.weixin.qq.com/s"]',
+        /\/s\/([A-Za-z0-9_-]+)/,
+        'https://mp.weixin.qq.com/s/',
+        ['阅读', '浏览', 'views']
+      );
+      break;
+  }
+
+  const items = dedupeItems(rawItems);
+  return {
+    ok: true,
+    platform,
+    pageUrl: window.location.href,
+    items,
+  };
+})();

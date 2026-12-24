@@ -195,6 +195,11 @@ export function FeedPage() {
       }),
       col.accessor('publishedAt', {
         header: t.feed.colPublished,
+        sortingFn: (rowA, rowB) => {
+          const ta = Date.parse(rowA.original.publishedAt || rowA.original.syncedAt || '') || 0;
+          const tb = Date.parse(rowB.original.publishedAt || rowB.original.syncedAt || '') || 0;
+          return ta - tb;
+        },
         cell: (info) => {
           const val = info.getValue();
           const valid = Boolean(val && Number.isFinite(Date.parse(val)));

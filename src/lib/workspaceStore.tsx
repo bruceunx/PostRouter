@@ -675,12 +675,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const candCanonicalId =
               extractCanonicalPostId(cand.platform, cand.externalUrl) ||
               extractCanonicalPostId(cand.platform, cand.externalId);
+            const isDistinctUrl =
+              Boolean(candNormUrl) &&
+              !/^https:\/\/[a-z0-9.-]+\/(?:[a-z0-9._-]+)?$/i.test(candNormUrl) &&
+              Boolean(candCanonicalId);
             const idx = nextList.findIndex((p) => {
               if (p.socialAccountId === cand.socialAccountId && p.externalKey === cand.externalKey) {
                 return true;
               }
+              if (p.externalKey === cand.externalKey && p.platform === cand.platform) {
+                return true;
+              }
               if (p.platform !== cand.platform) return false;
-              if (candNormUrl && normalizeSocialPostUrl(p.externalUrl) === candNormUrl) {
+              if (isDistinctUrl && normalizeSocialPostUrl(p.externalUrl) === candNormUrl) {
                 return true;
               }
               if (candCanonicalId) {
@@ -944,6 +951,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       if (msg.type === 'POSTROUTER_EXTENSION_READY') {
         setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+        if (userId && hasWorkspaceData) {
+          window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+        }
         return;
       }
 
@@ -1097,16 +1107,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
     }
 
-    const onFocus = () => {
+    const pullIfReady = () => {
       if (userId && hasWorkspaceData) {
         window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
       }
     };
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', pullIfReady);
+    document.addEventListener('visibilitychange', pullIfReady);
 
     return () => {
       window.removeEventListener('message', onMessage);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', pullIfReady);
+      document.removeEventListener('visibilitychange', pullIfReady);
     };
   }, [hasWorkspaceData, notify, userId]);
 

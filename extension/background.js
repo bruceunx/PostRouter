@@ -747,11 +747,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const origin = String(message.apiOrigin || 'https://postrouter.simplecoder.dev').replace(/\/+$/, '');
       const targetUrl = isAllowedOrigin(origin) ? `${origin}/feed` : 'https://postrouter.simplecoder.dev/feed';
       try {
+        const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+        const pendingBatches = Array.isArray(stored?.[SYNC_BATCHES_KEY]) ? stored[SYNC_BATCHES_KEY] : [];
         const existingTabs = await chrome.tabs.query({ url: `${new URL(targetUrl).origin}/*` });
-        if (existingTabs[0]?.id != null) {
-          await chrome.tabs.update(existingTabs[0].id, { active: true, url: targetUrl });
-          if (existingTabs[0].windowId != null) {
-            await chrome.windows.update(existingTabs[0].windowId, { focused: true });
+        if (existingTabs.length > 0) {
+          const feedTab =
+            existingTabs.find((t) => typeof t.url === 'string' && /\/feed(?:[/?#]|$)/i.test(t.url)) ||
+            existingTabs[0];
+          const alreadyOnFeed =
+            typeof feedTab.url === 'string' && /\/feed(?:[/?#]|$)/i.test(feedTab.url);
+          if (feedTab.id != null) {
+            await chrome.tabs.update(
+              feedTab.id,
+              alreadyOnFeed ? { active: true } : { active: true, url: targetUrl }
+            );
+            if (feedTab.windowId != null) {
+              await chrome.windows.update(feedTab.windowId, { focused: true });
+            }
+            if (pendingBatches.length > 0 && alreadyOnFeed) {
+              chrome.tabs.sendMessage(feedTab.id, {
+                type: 'POSTROUTER_PUSH_SYNC_BATCH',
+                batches: pendingBatches,
+              }).catch(() => {});
+            }
           }
         } else {
           await chrome.tabs.create({ url: targetUrl, active: true });

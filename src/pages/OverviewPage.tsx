@@ -84,7 +84,7 @@ export function OverviewPage() {
     return data.syncedPosts
       .filter((item) =>
         isInTimeframe(
-          item.publishedAt || null,
+          item.publishedAt || item.syncedAt || null,
           timeframe,
           nowMs,
           currentYearMonth,
@@ -94,8 +94,8 @@ export function OverviewPage() {
         )
       )
       .sort((a, b) => {
-        const ta = a.publishedAt ? new Date(a.publishedAt).getTime() || 0 : 0;
-        const tb = b.publishedAt ? new Date(b.publishedAt).getTime() || 0 : 0;
+        const ta = new Date(a.publishedAt || a.syncedAt || 0).getTime() || 0;
+        const tb = new Date(b.publishedAt || b.syncedAt || 0).getTime() || 0;
         return tb - ta;
       });
   }, [currentYearMonth, customRange, data.syncedPosts, data.timezone, nowMs, timeframe]);

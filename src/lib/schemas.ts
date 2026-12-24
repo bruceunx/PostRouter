@@ -697,15 +697,29 @@ export function normalizeSocialPostUrl(raw?: string | null): string {
   try {
     const parsed = new URL(raw.trim());
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
-    let host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, '');
+    let host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile|old|mbasic|web)\./, '');
     if (host === 'twitter.com') host = 'x.com';
     if (host === 'rednote.com') host = 'xiaohongshu.com';
-    if (host.endsWith('facebook.com') && parsed.searchParams.has('story_fbid')) {
-      const fbid = parsed.searchParams.get('story_fbid') || '';
-      const id = parsed.searchParams.get('id') || '';
-      return `https://facebook.com/permalink.php?story_fbid=${encodeURIComponent(fbid)}${id ? `&id=${encodeURIComponent(id)}` : ''}`;
+    if (host.endsWith('facebook.com')) {
+      if (parsed.searchParams.has('story_fbid')) {
+        const fbid = parsed.searchParams.get('story_fbid') || '';
+        const id = parsed.searchParams.get('id') || '';
+        return `https://facebook.com/permalink.php?story_fbid=${encodeURIComponent(fbid)}${id ? `&id=${encodeURIComponent(id)}` : ''}`;
+      }
+      if (parsed.searchParams.has('fbid')) {
+        const fbid = parsed.searchParams.get('fbid') || '';
+        return `https://facebook.com/photo/?fbid=${encodeURIComponent(fbid)}`;
+      }
+      const watchV = parsed.searchParams.get('v');
+      if (/^\/watch\/?$/i.test(parsed.pathname) && watchV) {
+        return `https://facebook.com/watch/?v=${encodeURIComponent(watchV)}`;
+      }
+      const fbPath = parsed.pathname.replace(/\/+$/, '');
+      return `https://facebook.com${fbPath}`;
     }
-    const path = parsed.pathname.replace(/\/+$/, '').replace(/\/(photo|video|analytics).*$/, '');
+    const path = parsed.pathname
+      .replace(/\/+$/, '')
+      .replace(/(\/status\/\d+)\/(photo|video|analytics).*$/, '$1');
     return `https://${host}${path}`;
   } catch {
     return raw.trim().replace(/\/+$/, '');
@@ -771,7 +785,9 @@ export function extractCanonicalPostId(platform: Platform, raw?: string | null):
       const share = /\/share\/[prv]\/([A-Za-z0-9_-]+)/i.exec(decoded);
       if (share) return share[1];
       const vid = /\/(?:videos|reel)\/(\d{6,})/i.exec(decoded);
-      return vid ? vid[1] : null;
+      if (vid) return vid[1];
+      const watchV = /[?&]v=(\d{6,})/.exec(decoded);
+      return watchV ? watchV[1] : null;
     }
     default:
       return null;

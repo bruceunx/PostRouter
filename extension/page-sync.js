@@ -2,7 +2,7 @@
 // Strictly user-triggered from the extension popup on the currently active tab.
 // Zero cookies read, zero network requests, zero background scraping, zero auto-scrolling.
 
-(() => {
+(async () => {
   function detectPlatform(urlStr) {
     let parsed;
     try {
@@ -1119,6 +1119,19 @@
     return items;
   }
 
+  function hashTextKey(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  function cleanInvisibleText(raw) {
+    return String(raw || '').replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '');
+  }
+
   function parseFacebookPostUrl(rawHref, allowMediaLinks = false) {
     const href = safeHttpsUrl(rawHref);
     if (!href) return null;
@@ -1155,6 +1168,14 @@
         mediaHint: shareMatch[1] === 'p' ? 'image' : 'video',
       };
     }
+    const watchV = parsed.searchParams.get('v');
+    if (allowMediaLinks && /^\/watch$/i.test(path) && watchV && /^\d{6,}$/.test(watchV)) {
+      return {
+        url: `https://www.facebook.com/watch/?v=${encodeURIComponent(watchV)}`,
+        id: watchV,
+        mediaHint: 'video',
+      };
+    }
     const videoMatch = /\/(videos|reel)\/(\d{6,})/i.exec(path);
     if (videoMatch && allowMediaLinks) {
       return {
@@ -1174,10 +1195,24 @@
     return null;
   }
 
+  function isFacebookCommentNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const label = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (/^(comment|reply|top fan|评论|回复)/.test(label) || /\bcomment by\b/.test(label)) {
+      return true;
+    }
+    return false;
+  }
+
   function pickFacebookLinkForUnit(unit, allowMediaLinks) {
     const links = Array.from(unit.querySelectorAll('a[href]'));
     let best = null;
     for (const a of links) {
+      // Skip links inside nested comment articles
+      const closestArticle = a.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) {
+        continue;
+      }
       const parsed = parseFacebookPostUrl(a.getAttribute('href'), allowMediaLinks);
       if (!parsed) continue;
       const isStrong =
@@ -1188,31 +1223,45 @@
     return best;
   }
 
+  function readVisibleText(el, maxLen = 1200) {
+    if (!el) return '';
+    const raw = typeof el.innerText === 'string' && el.innerText.trim() ? el.innerText : el.textContent || '';
+    return cleanPreviewText(cleanInvisibleText(raw), maxLen);
+  }
+
   function extractFacebookMessage(unit) {
     const msgEl = unit.querySelector(
       '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
     );
     if (msgEl) {
-      const txt = cleanPreviewText(msgEl.textContent, 1200);
+      const txt = readVisibleText(msgEl, 1200);
       if (txt) return txt;
     }
-    const dirAutoEls = Array.from(unit.querySelectorAll('div[dir="auto"]'));
+    const dirAutoEls = Array.from(unit.querySelectorAll('div[dir="auto"], span[dir="auto"]'));
     let best = '';
     for (const el of dirAutoEls) {
-      if (el.closest('form, [role="button"], [aria-label*="comment" i]')) continue;
-      const txt = cleanPreviewText(el.textContent, 1200);
-      if (txt.length > best.length && txt.length >= 6) best = txt;
+      if (el.closest('form, [role="button"], h2, h3')) continue;
+      const closestArticle = el.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) continue;
+      const txt = readVisibleText(el, 1200);
+      if (
+        txt.length > best.length &&
+        txt.length >= 6 &&
+        !/^(like|comment|share|send|write a comment|most relevant|all comments|赞|评论|分享)$/i.test(txt)
+      ) {
+        best = txt;
+      }
     }
     if (best) return best;
-    return cleanPreviewText(unit.textContent, 1200);
+    return readVisibleText(unit, 1200);
   }
 
   function extractFacebookMetrics(unit, fallbackText) {
     const ariaChunks = Array.from(unit.querySelectorAll('[aria-label]'))
-      .map((el) => el.getAttribute('aria-label') || '')
+      .map((el) => cleanInvisibleText(el.getAttribute('aria-label') || ''))
       .filter((l) => /like|reaction|comment|share|view|赞|评论|分享|播放/i.test(l))
       .join(' ');
-    const combined = `${ariaChunks} ${fallbackText || ''}`;
+    const combined = `${ariaChunks} ${cleanInvisibleText(fallbackText || '')}`;
     return {
       views: extractMetricByKeywords(combined, ['views', 'view', 'plays', 'play', '播放', '浏览']),
       likes: extractMetricByKeywords(combined, ['reactions', 'reaction', 'likes', 'like', '赞']),
@@ -1221,11 +1270,35 @@
     };
   }
 
+  function extractFacebookDateIso(unit, anchorEl) {
+    const candidates = [];
+    if (anchorEl) {
+      candidates.push(anchorEl.getAttribute?.('aria-label'));
+      candidates.push(anchorEl.getAttribute?.('title'));
+      candidates.push(typeof anchorEl.innerText === 'string' ? anchorEl.innerText : anchorEl.textContent);
+    }
+    for (const el of unit.querySelectorAll('abbr, time, a[aria-label], span[aria-label], a[href="#"]')) {
+      const closestArticle = el.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) continue;
+      const lbl = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+      if (lbl) candidates.push(lbl);
+      const txt = typeof el.innerText === 'string' ? el.innerText : el.textContent || '';
+      if (txt && txt.length <= 40) candidates.push(txt);
+    }
+    for (const raw of candidates) {
+      const cleaned = cleanInvisibleText(raw);
+      if (!cleaned) continue;
+      const iso = parseDateIso(cleaned);
+      if (iso) return iso;
+    }
+    return '';
+  }
+
   function findFacebookUnitForLink(linkEl) {
     const preferred = linkEl.closest?.(
-      '[role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"]'
+      '[aria-posinset], [data-pagelet^="FeedUnit_"], [role="article"]'
     );
-    if (preferred) return preferred;
+    if (preferred && !isFacebookCommentNode(preferred)) return preferred;
     let cur = linkEl;
     let best = linkEl.parentElement || linkEl;
     for (let depth = 0; depth < 8 && cur && cur.parentElement; depth++) {
@@ -1244,6 +1317,62 @@
     return best;
   }
 
+  function collectTopLevelFacebookUnits(roots) {
+    const rawUnits = [];
+    for (const root of roots) {
+      const scope =
+        root.querySelector('[role="feed"], [data-pagelet^="ProfileTimeline"]') ||
+        root.querySelector('[role="main"]') ||
+        root;
+      const found = scope.querySelectorAll(
+        '[aria-posinset], [data-pagelet^="FeedUnit_"], [role="article"]'
+      );
+      for (const el of found) {
+        if (isFacebookCommentNode(el)) continue;
+        // Skip composer box or tiny comment reply boxes
+        if (el.querySelector('input[type="file"]') && !el.querySelector('[aria-posinset], [data-ad-preview="message"]')) {
+          continue;
+        }
+        rawUnits.push(el);
+      }
+    }
+    // Keep only top-level units (if unit B is inside unit A, keep unit A unless A lacks [aria-posinset] and wraps multiple posinset)
+    const set = new Set(rawUnits);
+    return rawUnits.filter((el) => {
+      let parent = el.parentElement;
+      while (parent) {
+        if (set.has(parent)) return false;
+        parent = parent.parentElement;
+      }
+      return true;
+    });
+  }
+
+  async function hydrateFacebookLazyLinks(units) {
+    let triggered = 0;
+    for (const unit of units) {
+      const anchors = unit.querySelectorAll('a[href="#"], a[role="link"]:not([href*="/posts/"])');
+      let unitCount = 0;
+      for (const a of anchors) {
+        if (unitCount >= 4) break;
+        const rect = a.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        try {
+          a.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
+          a.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true }));
+          a.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+          triggered++;
+          unitCount++;
+        } catch {
+          // ignore synthetic event errors
+        }
+      }
+    }
+    if (triggered > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 140));
+    }
+  }
+
   function buildFacebookItem(unit, picked) {
     const text = extractFacebookMessage(unit);
     const img = Array.from(unit.querySelectorAll('img')).find((el) => {
@@ -1253,19 +1382,11 @@
       return rect.width === 0 || rect.width >= 100;
     });
     const thumbnailUrl = safeThumbUrl(img);
-    const publishedAt =
-      parseDateIso(picked.a?.getAttribute?.('aria-label') || picked.a?.textContent) ||
-      parseDateIso(
-        Array.from(unit.querySelectorAll('a[aria-label], span[aria-label]'))
-          .map((el) => el.getAttribute('aria-label') || '')
-          .find((l) => /\b(20\d{2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|yesterday|today|\d+\s*[mhdwy])\b|分钟前|小时前|天前|月/i.test(l)) || ''
-      ) ||
-      parseDateIso(unit.textContent) ||
-      '';
+    const publishedAt = extractFacebookDateIso(unit, picked.a);
     const hasVideo = Boolean(unit.querySelector('video')) || picked.mediaHint === 'video';
     return {
       platform: 'facebook',
-      externalKey: `url:${picked.url}`,
+      externalKey: picked.externalKey || `url:${picked.url}`,
       externalId: picked.id,
       externalUrl: picked.url,
       title: text.replace(/\s+/g, ' ').slice(0, 90) || `Facebook Post ${picked.id}`,
@@ -1273,28 +1394,52 @@
       thumbnailUrl: thumbnailUrl || undefined,
       mediaType: hasVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
       platformStatus: 'published',
-      metrics: extractFacebookMetrics(unit, unit.textContent),
+      metrics: extractFacebookMetrics(unit, unit.innerText || unit.textContent),
       publishedAt,
     };
   }
 
-  function extractFacebook() {
+  async function extractFacebook() {
     const items = [];
     const roots = collectSyncRoots(document);
+    const units = collectTopLevelFacebookUnits(roots);
 
-    // Pass 1: standard feed containers (role="article", aria-posinset, FeedUnit_*)
-    for (const root of roots) {
-      const units = root.querySelectorAll(
-        '[role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"]'
-      );
-      for (const unit of units) {
-        const picked = pickFacebookLinkForUnit(unit, true);
-        if (!picked) continue;
-        items.push(buildFacebookItem(unit, picked));
-      }
+    if (units.length > 0) {
+      await hydrateFacebookLazyLinks(units);
     }
 
-    // Pass 2: direct post/permalink/share links anywhere inside main/feed
+    const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+
+    // Pass 1: top-level feed units in [role="feed"] / [role="main"]
+    for (const unit of units) {
+      let picked = pickFacebookLinkForUnit(unit, true);
+      if (!picked) {
+        // Check if this is genuinely a published post whose timestamp link stayed "#"
+        const msg = extractFacebookMessage(unit);
+        const hasReactionOrShare = Boolean(
+          unit.querySelector('[aria-label*="Like" i], [aria-label*="Comment" i], [aria-label*="Share" i], [aria-label*="赞"], [aria-label*="评论"], [aria-label*="分享"]')
+        );
+        const hasPostMedia = Boolean(
+          unit.querySelector('video') ||
+            Array.from(unit.querySelectorAll('img')).some((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width >= 120;
+            })
+        );
+        if (!hasReactionOrShare || (msg.length < 4 && !hasPostMedia)) continue;
+        const hashId = hashTextKey(`${pageCanonicalUrl}:${msg.slice(0, 120)}`);
+        picked = {
+          a: null,
+          url: pageCanonicalUrl,
+          id: `fb_${hashId}`,
+          externalKey: `fb:${pageCanonicalUrl}:${hashId}`,
+          mediaHint: unit.querySelector('video') ? 'video' : null,
+        };
+      }
+      items.push(buildFacebookItem(unit, picked));
+    }
+
+    // Pass 2: direct post/permalink/share links inside [role="main"] if no containers matched
     if (items.length === 0) {
       for (const root of roots) {
         const scope = root.querySelector('[role="main"]') || root;
@@ -1327,11 +1472,10 @@
           root.querySelector('[role="feed"], [data-pagelet^="ProfileTimeline"]') ||
           root.querySelector('[role="main"]') ||
           root;
-        for (const a of scope.querySelectorAll('a[href*="/videos/"], a[href*="/reel/"], a[href*="/photo/"], a[href*="/photo.php"]')) {
+        for (const a of scope.querySelectorAll('a[href*="/videos/"], a[href*="/reel/"], a[href*="/watch"], a[href*="/photo/"], a[href*="/photo.php"]')) {
           const parsed = parseFacebookPostUrl(a.getAttribute('href'), true);
           if (!parsed) continue;
           const unit = findFacebookUnitForLink(a);
-          // Skip tiny header/avatar photo links without a real post body/image
           const msgLen = extractFacebookMessage(unit).length;
           if (msgLen < 12 && !unit.querySelector('video')) continue;
           items.push(buildFacebookItem(unit, { a, ...parsed }));
@@ -1415,7 +1559,7 @@
       rawItems = extractTikTok();
       break;
     case 'facebook':
-      rawItems = extractFacebook();
+      rawItems = await extractFacebook();
       break;
     case 'xiaohongshu':
       rawItems = extractChineseCreatorList(

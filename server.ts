@@ -421,17 +421,19 @@ export const auth = betterAuth({
   advanced: {
     cookiePrefix: 'postrouter',
     useSecureCookies: IS_HTTPS,
-    defaultCookieAttributes: IS_HTTPS
-      ? {
-          httpOnly: true,
-          secure: true,
-          sameSite: 'none',
-          partitioned: true,
-        }
-      : {
-          httpOnly: true,
-          sameSite: 'lax',
-        },
+    defaultCookieAttributes:
+      IS_HTTPS && Boolean(APP_URL && new URL(APP_URL).hostname.toLowerCase().endsWith('.run.app'))
+        ? {
+            httpOnly: true,
+            secure: true,
+            sameSite: 'none',
+            partitioned: true,
+          }
+        : {
+            httpOnly: true,
+            secure: IS_HTTPS,
+            sameSite: 'lax',
+          },
   },
 });
 
@@ -652,6 +654,7 @@ async function startServer(): Promise<void> {
 
   // Authenticated profile endpoint returning authoritative server-side role.
   app.get('/api/me', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const ctx = await getAuthedContext(req);
     if (!ctx) {
       res.status(401).json({ error: 'Unauthorized' });

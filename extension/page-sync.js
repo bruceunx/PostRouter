@@ -901,6 +901,15 @@
     let statusLinks = 0;
     let timeEls = 0;
     let firstArticleInfo = '';
+    let fbRoleArticles = 0;
+    let fbFeedUnits = 0;
+    let fbPosInsets = 0;
+    let fbPostLinks = 0;
+    let fbPhotoLinks = 0;
+    let fbVideoLinks = 0;
+    let fbShareLinks = 0;
+    let fbMsgEls = 0;
+    let fbSampleLinks = '';
     for (const root of roots) {
       links += root.querySelectorAll('a[href]').length;
       urnLinks += root.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"], a[href*="/posts/"], a[href*="/feed/update/"]').length;
@@ -925,12 +934,38 @@
           }
         }
       }
+      if (platform === 'facebook') {
+        fbRoleArticles += root.querySelectorAll('[role="article"]').length;
+        fbFeedUnits += root.querySelectorAll('[data-pagelet^="FeedUnit_"], [data-pagelet^="ProfileTimeline"]').length;
+        fbPosInsets += root.querySelectorAll('[aria-posinset]').length;
+        fbPostLinks += root.querySelectorAll('a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="]').length;
+        fbPhotoLinks += root.querySelectorAll('a[href*="/photo/"], a[href*="/photo.php"], a[href*="fbid="]').length;
+        fbVideoLinks += root.querySelectorAll('a[href*="/videos/"], a[href*="/reel/"]').length;
+        fbShareLinks += root.querySelectorAll('a[href*="/share/"]').length;
+        fbMsgEls += root.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]').length;
+        if (!fbSampleLinks) {
+          const scope = root.querySelector('[role="main"]') || root;
+          const samples = [];
+          for (const a of scope.querySelectorAll('a[href]')) {
+            const raw = String(a.getAttribute('href') || '');
+            if (!raw || raw === '#' || /^\/(?:friends|photos|videos|about|reels|groups|marketplace|watch|gaming|bookmarks|messages|notifications|settings|help|policies|privacy)\b/i.test(raw)) continue;
+            const clean = raw.split('?')[0].slice(0, 48);
+            if (!samples.includes(clean)) samples.push(clean);
+            if (samples.length >= 6) break;
+          }
+          if (samples.length > 0) fbSampleLinks = ` a=[${samples.join('|')}]`;
+        }
+      }
     }
     const xExtra =
       platform === 'x'
         ? ` tweetTestIds=${tweetTestIds} statusLinks=${statusLinks} times=${timeEls}${firstArticleInfo}`
         : '';
-    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}`;
+    const fbExtra =
+      platform === 'facebook'
+        ? ` roleArticles=${fbRoleArticles} feedUnits=${fbFeedUnits} posInsets=${fbPosInsets} postLinks=${fbPostLinks} photoLinks=${fbPhotoLinks} videoLinks=${fbVideoLinks} shareLinks=${fbShareLinks} msgEls=${fbMsgEls}${fbSampleLinks}`
+        : '';
+    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}${fbExtra}`;
   }
 
   function extractReddit() {
@@ -1084,41 +1119,226 @@
     return items;
   }
 
+  function parseFacebookPostUrl(rawHref, allowMediaLinks = false) {
+    const href = safeHttpsUrl(rawHref);
+    if (!href) return null;
+    let parsed;
+    try {
+      parsed = new URL(href);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^(?:www\.|m\.|mbasic\.|web\.)/, '');
+    if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return null;
+    // Skip comment permalinks inside a post
+    if (parsed.searchParams.has('comment_id') || parsed.searchParams.has('reply_comment_id')) {
+      return null;
+    }
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const storyFbid = parsed.searchParams.get('story_fbid');
+    if (storyFbid) {
+      const ownerId = parsed.searchParams.get('id');
+      const canonical = ownerId
+        ? `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}&id=${encodeURIComponent(ownerId)}`
+        : `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}`;
+      return { url: canonical, id: storyFbid, mediaHint: null };
+    }
+    const postMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d+)/i.exec(path);
+    if (postMatch) {
+      return { url: `https://www.facebook.com${path}`, id: postMatch[1], mediaHint: null };
+    }
+    const shareMatch = /^\/share\/(p|r|v)\/([A-Za-z0-9_-]+)/i.exec(path);
+    if (shareMatch) {
+      return {
+        url: `https://www.facebook.com/share/${shareMatch[1]}/${shareMatch[2]}/`,
+        id: shareMatch[2],
+        mediaHint: shareMatch[1] === 'p' ? 'image' : 'video',
+      };
+    }
+    const videoMatch = /\/(videos|reel)\/(\d{6,})/i.exec(path);
+    if (videoMatch && allowMediaLinks) {
+      return {
+        url: `https://www.facebook.com${path}`,
+        id: videoMatch[2],
+        mediaHint: 'video',
+      };
+    }
+    const fbid = parsed.searchParams.get('fbid');
+    if (allowMediaLinks && fbid && /^\/(?:photo\.php|photo)$/i.test(path) && /^\d{6,}$/.test(fbid)) {
+      return {
+        url: `https://www.facebook.com/photo/?fbid=${encodeURIComponent(fbid)}`,
+        id: fbid,
+        mediaHint: 'image',
+      };
+    }
+    return null;
+  }
+
+  function pickFacebookLinkForUnit(unit, allowMediaLinks) {
+    const links = Array.from(unit.querySelectorAll('a[href]'));
+    let best = null;
+    for (const a of links) {
+      const parsed = parseFacebookPostUrl(a.getAttribute('href'), allowMediaLinks);
+      if (!parsed) continue;
+      const isStrong =
+        /\/posts\/|\/permalink|story_fbid=|\/share\//i.test(parsed.url);
+      if (isStrong) return { a, ...parsed };
+      if (!best) best = { a, ...parsed };
+    }
+    return best;
+  }
+
+  function extractFacebookMessage(unit) {
+    const msgEl = unit.querySelector(
+      '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
+    );
+    if (msgEl) {
+      const txt = cleanPreviewText(msgEl.textContent, 1200);
+      if (txt) return txt;
+    }
+    const dirAutoEls = Array.from(unit.querySelectorAll('div[dir="auto"]'));
+    let best = '';
+    for (const el of dirAutoEls) {
+      if (el.closest('form, [role="button"], [aria-label*="comment" i]')) continue;
+      const txt = cleanPreviewText(el.textContent, 1200);
+      if (txt.length > best.length && txt.length >= 6) best = txt;
+    }
+    if (best) return best;
+    return cleanPreviewText(unit.textContent, 1200);
+  }
+
+  function extractFacebookMetrics(unit, fallbackText) {
+    const ariaChunks = Array.from(unit.querySelectorAll('[aria-label]'))
+      .map((el) => el.getAttribute('aria-label') || '')
+      .filter((l) => /like|reaction|comment|share|view|赞|评论|分享|播放/i.test(l))
+      .join(' ');
+    const combined = `${ariaChunks} ${fallbackText || ''}`;
+    return {
+      views: extractMetricByKeywords(combined, ['views', 'view', 'plays', 'play', '播放', '浏览']),
+      likes: extractMetricByKeywords(combined, ['reactions', 'reaction', 'likes', 'like', '赞']),
+      comments: extractMetricByKeywords(combined, ['comments', 'comment', '评论']),
+      shares: extractMetricByKeywords(combined, ['shares', 'share', '分享', '转发']),
+    };
+  }
+
+  function findFacebookUnitForLink(linkEl) {
+    const preferred = linkEl.closest?.(
+      '[role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"]'
+    );
+    if (preferred) return preferred;
+    let cur = linkEl;
+    let best = linkEl.parentElement || linkEl;
+    for (let depth = 0; depth < 8 && cur && cur.parentElement; depth++) {
+      const parent = cur.parentElement;
+      if (parent.tagName === 'BODY' || parent.getAttribute?.('role') === 'main' || parent.getAttribute?.('role') === 'feed') break;
+      const ids = new Set();
+      for (const a of parent.querySelectorAll('a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="]')) {
+        const parsed = parseFacebookPostUrl(a.getAttribute('href'), false);
+        if (parsed) ids.add(parsed.id);
+      }
+      if (ids.size > 1) break;
+      const textLen = cleanText(parent.textContent, 600).length;
+      if (textLen >= 16) best = parent;
+      cur = parent;
+    }
+    return best;
+  }
+
+  function buildFacebookItem(unit, picked) {
+    const text = extractFacebookMessage(unit);
+    const img = Array.from(unit.querySelectorAll('img')).find((el) => {
+      const src = el.currentSrc || el.getAttribute('src') || '';
+      if (!src || /emoji|static\.xx\.fbcdn\.net\/rsrc|profile/i.test(src)) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width === 0 || rect.width >= 100;
+    });
+    const thumbnailUrl = safeThumbUrl(img);
+    const publishedAt =
+      parseDateIso(picked.a?.getAttribute?.('aria-label') || picked.a?.textContent) ||
+      parseDateIso(
+        Array.from(unit.querySelectorAll('a[aria-label], span[aria-label]'))
+          .map((el) => el.getAttribute('aria-label') || '')
+          .find((l) => /\b(20\d{2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|yesterday|today|\d+\s*[mhdwy])\b|分钟前|小时前|天前|月/i.test(l)) || ''
+      ) ||
+      parseDateIso(unit.textContent) ||
+      '';
+    const hasVideo = Boolean(unit.querySelector('video')) || picked.mediaHint === 'video';
+    return {
+      platform: 'facebook',
+      externalKey: `url:${picked.url}`,
+      externalId: picked.id,
+      externalUrl: picked.url,
+      title: text.replace(/\s+/g, ' ').slice(0, 90) || `Facebook Post ${picked.id}`,
+      excerpt: text,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: hasVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: 'published',
+      metrics: extractFacebookMetrics(unit, unit.textContent),
+      publishedAt,
+    };
+  }
+
   function extractFacebook() {
     const items = [];
-    for (const article of document.querySelectorAll('[role="article"]')) {
-      const link = article.querySelector('a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid="]');
-      const url = link ? safeHttpsUrl(link.getAttribute('href')) : null;
-      if (!url) continue;
-      const canonical = url.includes('story_fbid=') ? url : url.split('?')[0];
-      const text = cleanPreviewText(article.textContent, 1200);
-      const img = Array.from(article.querySelectorAll('img')).find((el) => {
-        const rect = el.getBoundingClientRect();
-        return rect.width === 0 || rect.width >= 100;
-      });
-      const publishedAt =
-        parseDateIso(link?.getAttribute('aria-label') || link?.textContent) ||
-        parseDateIso(text) ||
-        '';
-      items.push({
-        platform: 'facebook',
-        externalKey: `url:${canonical}`,
-        externalId: canonical.slice(-24),
-        externalUrl: canonical,
-        title: text.replace(/\s+/g, ' ').slice(0, 90) || 'Facebook Post',
-        excerpt: text,
-        thumbnailUrl: safeThumbUrl(img) || undefined,
-        mediaType: article.querySelector('video') ? 'video' : 'image',
-        platformStatus: 'published',
-        metrics: {
-          views: extractMetricByKeywords(text, ['views', 'view']),
-          likes: extractMetricByKeywords(text, ['likes', 'like', 'reactions']),
-          comments: extractMetricByKeywords(text, ['comments', 'comment']),
-          shares: extractMetricByKeywords(text, ['shares', 'share']),
-        },
-        publishedAt,
-      });
+    const roots = collectSyncRoots(document);
+
+    // Pass 1: standard feed containers (role="article", aria-posinset, FeedUnit_*)
+    for (const root of roots) {
+      const units = root.querySelectorAll(
+        '[role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"]'
+      );
+      for (const unit of units) {
+        const picked = pickFacebookLinkForUnit(unit, true);
+        if (!picked) continue;
+        items.push(buildFacebookItem(unit, picked));
+      }
     }
+
+    // Pass 2: direct post/permalink/share links anywhere inside main/feed
+    if (items.length === 0) {
+      for (const root of roots) {
+        const scope = root.querySelector('[role="main"]') || root;
+        for (const a of scope.querySelectorAll('a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="], a[href*="/share/"]')) {
+          const parsed = parseFacebookPostUrl(a.getAttribute('href'), false);
+          if (!parsed) continue;
+          const unit = findFacebookUnitForLink(a);
+          items.push(buildFacebookItem(unit, { a, ...parsed }));
+        }
+      }
+    }
+
+    // Pass 3: message blocks (data-ad-preview="message" / story_message) paired with nearest link
+    if (items.length === 0) {
+      for (const root of roots) {
+        const scope = root.querySelector('[role="main"]') || root;
+        for (const msg of scope.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]')) {
+          const unit = findFacebookUnitForLink(msg);
+          const picked = pickFacebookLinkForUnit(unit, true);
+          if (!picked) continue;
+          items.push(buildFacebookItem(unit, picked));
+        }
+      }
+    }
+
+    // Pass 4: videos/reels/photos strictly inside feed/timeline containers (avoid profile header avatar)
+    if (items.length === 0) {
+      for (const root of roots) {
+        const scope =
+          root.querySelector('[role="feed"], [data-pagelet^="ProfileTimeline"]') ||
+          root.querySelector('[role="main"]') ||
+          root;
+        for (const a of scope.querySelectorAll('a[href*="/videos/"], a[href*="/reel/"], a[href*="/photo/"], a[href*="/photo.php"]')) {
+          const parsed = parseFacebookPostUrl(a.getAttribute('href'), true);
+          if (!parsed) continue;
+          const unit = findFacebookUnitForLink(a);
+          // Skip tiny header/avatar photo links without a real post body/image
+          const msgLen = extractFacebookMessage(unit).length;
+          if (msgLen < 12 && !unit.querySelector('video')) continue;
+          items.push(buildFacebookItem(unit, { a, ...parsed }));
+        }
+      }
+    }
+
     return items;
   }
 

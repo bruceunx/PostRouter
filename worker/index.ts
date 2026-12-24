@@ -628,6 +628,11 @@ function createWorkerAuth(env: Env, url: URL) {
   const trustedOrigins = configuredOrigin && configuredOrigin !== url.origin
     ? [url.origin, configuredOrigin]
     : [url.origin];
+  const isHttps = url.protocol === 'https:';
+  // Only use SameSite=None; Partitioned inside cross-site preview iframes (*.run.app).
+  // First-party HTTPS domains (e.g. postrouter.simplecoder.dev) should use SameSite=Lax
+  // so cookies reliably persist across refreshes in all browsers and privacy modes.
+  const isEmbeddedPreview = isHttps && url.hostname.toLowerCase().endsWith('.run.app');
 
   return betterAuth({
     database: env.DB as unknown as Parameters<typeof betterAuth>[0]['database'],
@@ -652,16 +657,26 @@ function createWorkerAuth(env: Env, url: URL) {
         verify: verifyPasswordWebCrypto,
       },
     },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+    },
     plugins: [bearer()],
     advanced: {
       cookiePrefix: 'postrouter',
-      useSecureCookies: url.protocol === 'https:',
-      defaultCookieAttributes: {
-        httpOnly: true,
-        secure: url.protocol === 'https:',
-        sameSite: url.protocol === 'https:' ? 'none' : 'lax',
-        partitioned: url.protocol === 'https:',
-      },
+      useSecureCookies: isHttps,
+      defaultCookieAttributes: isEmbeddedPreview
+        ? {
+            httpOnly: true,
+            secure: true,
+            sameSite: 'none',
+            partitioned: true,
+          }
+        : {
+            httpOnly: true,
+            secure: isHttps,
+            sameSite: 'lax',
+          },
     },
   });
 }
@@ -741,7 +756,8 @@ async function getWorkerAuthedContext(
       sessionId: session.session.id,
       expiresAt: session.session.expiresAt,
     };
-  } catch {
+  } catch (err) {
+    console.error('getWorkerAuthedContext failed:', err instanceof Error ? err.message : String(err));
     return null;
   }
 }
@@ -987,19 +1003,23 @@ export default {
     // Authenticated session & authoritative role endpoint
     if (url.pathname === '/api/me' && request.method === 'GET') {
       if (!env.DB || !env.BETTER_AUTH_SECRET) {
-        return jsonResponse({ error: 'Auth is not configured.' }, 503);
+        return jsonResponse({ error: 'Auth is not configured.' }, 503, { 'cache-control': 'no-store' });
       }
       const ctx = await getWorkerAuthedContext(request, env, url);
       if (!ctx) {
-        return jsonResponse({ error: 'Unauthorized' }, 401);
+        return jsonResponse({ error: 'Unauthorized' }, 401, { 'cache-control': 'no-store' });
       }
-      return jsonResponse({
-        user: ctx.user,
-        session: {
-          id: ctx.sessionId,
-          expiresAt: ctx.expiresAt,
+      return jsonResponse(
+        {
+          user: ctx.user,
+          session: {
+            id: ctx.sessionId,
+            expiresAt: ctx.expiresAt,
+          },
         },
-      });
+        200,
+        { 'cache-control': 'no-store' }
+      );
     }
 
     // Update signed-in user's display name and avatar (role cannot be changed here)

@@ -120,6 +120,7 @@ export async function fetchSessionUser(): Promise<AuthUser | null> {
     const res = await fetch('/api/me', {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       headers: buildAuthHeaders(),
     });
     if (!res.ok) {

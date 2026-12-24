@@ -640,10 +640,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const items = Array.isArray(extracted.items) ? extracted.items : [];
         if (items.length === 0) {
+          const diagSuffix = extracted.diag ? ` [${extracted.diag}]` : '';
           sendResponse({
             ok: false,
             platform: extracted.platform,
-            error: `No published posts detected on this ${extracted.platform} page yet. Scroll slightly so posts load and try again.`,
+            error: `No published posts detected on this ${extracted.platform} page yet. Scroll slightly so posts load and try again.${diagSuffix}`,
           });
           return;
         }

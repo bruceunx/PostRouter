@@ -627,3 +627,32 @@ export const VARIANT_STATUS_TONE: Record<VariantStatus, string> = {
   failed: 'text-[#B91C1C] dark:text-[#F87171]',
   skipped: 'text-slate-400 dark:text-slate-500',
 };
+
+export const PLATFORM_SYNC_URLS: Record<Platform, string> = {
+  x: 'https://x.com/home',
+  linkedin: 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+  facebook: 'https://www.facebook.com/me',
+  instagram: 'https://www.instagram.com/',
+  tiktok: 'https://www.tiktok.com/tiktokstudio/content',
+  reddit: 'https://www.reddit.com/user/me/submitted/',
+  xiaohongshu: 'https://creator.xiaohongshu.com/creator/notemanage',
+  douyin: 'https://creator.douyin.com/creator-micro/content/manage',
+  bilibili: 'https://member.bilibili.com/platform/upload-manager/article',
+  wechat_mp: 'https://mp.weixin.qq.com/',
+};
+
+export function getPlatformSyncUrl(platform: Platform, handle?: string | null): string {
+  const cleanHandle = (handle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/^(?:u|user)\//i, '')
+    .replace(/\s+/g, '');
+  const validSimpleHandle = /^[A-Za-z0-9._-]{2,50}$/.test(cleanHandle);
+
+  if (validSimpleHandle) {
+    if (platform === 'x') return `https://x.com/${encodeURIComponent(cleanHandle)}`;
+    if (platform === 'instagram') return `https://www.instagram.com/${encodeURIComponent(cleanHandle)}/`;
+    if (platform === 'reddit') return `https://www.reddit.com/user/${encodeURIComponent(cleanHandle)}/submitted/`;
+  }
+  return PLATFORM_SYNC_URLS[platform];
+}

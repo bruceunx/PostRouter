@@ -10,6 +10,7 @@ import {
 import { ArrowUpDown, Calendar, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import {
   type ExternalPostSource,
+  getPlatformSyncUrl,
   type Platform,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
@@ -189,18 +190,17 @@ export function FeedPage() {
     getSortedRowModel: getSortedRowModel(),
   });
 
-  const syncDestinations: Array<{ platform: Platform; url: string }> = [
-    { platform: 'x', url: 'https://x.com/home' },
-    { platform: 'linkedin', url: 'https://www.linkedin.com/in/me/recent-activity/all/' },
-    { platform: 'facebook', url: 'https://www.facebook.com/me' },
-    { platform: 'instagram', url: 'https://www.instagram.com/' },
-    { platform: 'tiktok', url: 'https://www.tiktok.com/tiktokstudio/content' },
-    { platform: 'reddit', url: 'https://www.reddit.com/user/me/submitted/' },
-    { platform: 'xiaohongshu', url: 'https://creator.xiaohongshu.com/creator/notemanage' },
-    { platform: 'douyin', url: 'https://creator.douyin.com/creator-micro/content/manage' },
-    { platform: 'bilibili', url: 'https://member.bilibili.com/platform/upload-manager/article' },
-    { platform: 'wechat_mp', url: 'https://mp.weixin.qq.com/' },
-  ];
+  const syncDestinations = useMemo(
+    () =>
+      PLATFORM_VALUES.map((platform) => {
+        const acc = data.accounts.find((a) => a.platform === platform);
+        return {
+          platform,
+          url: getPlatformSyncUrl(platform, acc?.handle),
+        };
+      }),
+    [data.accounts]
+  );
 
   return (
     <div className="space-y-6">
@@ -260,6 +260,36 @@ export function FeedPage() {
           </span>
         </div>
       </div>
+
+      {/* Direct Platform Sync Pages */}
+      <Surface className="px-4 py-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            {lang === 'zh'
+              ? '平台内容同步页（打开后点击浏览器右上角 PostRouter 扩展即可同步）'
+              : 'Platform Sync Pages (open a page, then click the PostRouter extension to sync)'}
+          </span>
+          {extVersion && (
+            <span className="font-mono text-[11px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+              v{extVersion}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {syncDestinations.map(({ platform, url }) => (
+            <a
+              key={platform}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2.5 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
+            >
+              <span>{lang === 'zh' ? PLATFORM_SPECS[platform].nativeName : PLATFORM_SPECS[platform].shortName}</span>
+              <ExternalLink className="h-3 w-3 opacity-65" />
+            </a>
+          ))}
+        </div>
+      </Surface>
 
       {/* Filters */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

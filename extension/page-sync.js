@@ -184,60 +184,253 @@
     return items;
   }
 
+  function collectSyncRoots(startRoot) {
+    const roots = [];
+    const seen = new Set();
+    const visit = (root) => {
+      if (!root || seen.has(root)) return;
+      seen.add(root);
+      roots.push(root);
+      let els = [];
+      try {
+        els = root.querySelectorAll('*');
+      } catch {
+        return;
+      }
+      for (const el of els) {
+        if (el.shadowRoot) visit(el.shadowRoot);
+        if (el.tagName === 'IFRAME') {
+          try {
+            if (el.contentDocument) visit(el.contentDocument);
+          } catch {
+            // cross-origin iframe
+          }
+        }
+      }
+    };
+    visit(startRoot || document);
+    return roots;
+  }
+
+  function decodeLinkedInUrn(raw) {
+    if (!raw) return null;
+    let decoded = String(raw);
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      // keep raw
+    }
+    const m = /(urn:li:(?:activity|ugcPost|share):\d+)/.exec(decoded);
+    return m ? m[1] : null;
+  }
+
+  function canonicalLinkedInPostUrl(rawUrl, fallbackUrn) {
+    const urn = decodeLinkedInUrn(rawUrl) || decodeLinkedInUrn(fallbackUrn);
+    if (rawUrl) {
+      const safe = safeHttpsUrl(rawUrl);
+      if (safe) {
+        const clean = safe.split('?')[0];
+        if (/\/analytics\/post-summary\//i.test(clean) && urn) {
+          return { url: `https://www.linkedin.com/feed/update/${urn}/`, urn };
+        }
+        if (/\/feed\/update\/urn:li:/i.test(clean) || /\/posts\//i.test(clean)) {
+          return { url: clean, urn: urn || decodeLinkedInUrn(clean) };
+        }
+      }
+    }
+    if (urn) {
+      return { url: `https://www.linkedin.com/feed/update/${urn}/`, urn };
+    }
+    return null;
+  }
+
+  function cleanLinkedInPostText(raw) {
+    return cleanText(
+      String(raw || '')
+        .replace(/(\.\.\.\s*)?(see more|show more|view analytics|boost|promote|edit post|delete post|more actions|copy link|open menu)/gi, ' ')
+        .replace(/\b\d+(?:[.,]\d+)?\s*[kKmM]?\s*(impressions?|views?|reactions?|likes?|comments?|reposts?|shares?)\b/gi, ' ')
+        .replace(/\s+/g, ' '),
+      360
+    );
+  }
+
+  function getLinkedInTableColumnMap(rowEl) {
+    const table = rowEl?.closest?.('table, [role="table"], [role="grid"]');
+    if (!table) return null;
+    const headers = Array.from(table.querySelectorAll('thead th, [role="columnheader"]'));
+    if (headers.length === 0) return null;
+    const map = {};
+    headers.forEach((th, idx) => {
+      const label = cleanText(th.textContent, 40).toLowerCase();
+      if (/impression|view|展示|浏览/.test(label)) map.views = idx;
+      else if (/reaction|like|赞/.test(label)) map.likes = idx;
+      else if (/comment|评论/.test(label)) map.comments = idx;
+      else if (/repost|share|转发|分享/.test(label)) map.shares = idx;
+      else if (/date|posted|publish|时间|发布/.test(label)) map.date = idx;
+    });
+    return map;
+  }
+
+  function findLinkedInCardForNode(node) {
+    const preferred = node.closest?.(
+      'tr, [role="row"], .feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], article, li'
+    );
+    if (preferred) {
+      const urnSet = new Set();
+      for (const el of preferred.querySelectorAll('a[href]')) {
+        const u = decodeLinkedInUrn(el.getAttribute('href'));
+        if (u) urnSet.add(u);
+      }
+      if (urnSet.size <= 1) return preferred;
+    }
+    // Climb up divs until we have a concise single-post card
+    let cur = node;
+    let best = node.parentElement || node;
+    for (let depth = 0; depth < 7 && cur && cur.parentElement; depth++) {
+      const parent = cur.parentElement;
+      if (parent.tagName === 'BODY' || parent.tagName === 'MAIN' || parent.tagName === 'TABLE') break;
+      const urnCount = new Set(
+        Array.from(parent.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"]'))
+          .map((a) => decodeLinkedInUrn(a.getAttribute('href')))
+          .filter(Boolean)
+      ).size;
+      if (urnCount > 1) break;
+      const textLen = cleanText(parent.textContent, 500).length;
+      if (textLen >= 10) best = parent;
+      cur = parent;
+    }
+    return best;
+  }
+
+  function pickLinkedInMediaImg(card) {
+    return Array.from(card.querySelectorAll('img')).find((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      if (!src) return false;
+      if (/profile-displayphoto|company-logo|shrink_100|static\.licdn\.com\/aero/i.test(src)) return false;
+      const rect = img.getBoundingClientRect();
+      return rect.width === 0 || rect.width >= 48;
+    });
+  }
+
+  function buildLinkedInItem(card, canonical, urn) {
+    const extId = urn || /(activity-\d+)/.exec(canonical)?.[1] || canonical.slice(-24);
+    const descEl = card.querySelector(
+      '.feed-shared-update-v2__description, .update-components-text, [class*="commentary"], [class*="post-text"], [class*="description"], [dir="ltr"], p'
+    );
+    const rawText = descEl?.textContent || card.textContent || '';
+    const cleaned = cleanLinkedInPostText(rawText);
+    const likesEl = card.querySelector('.social-details-social-counts__reactions-count, button[aria-label*="reaction" i]');
+    const countsText = card.querySelector('.social-details-social-counts')?.textContent || card.textContent || '';
+
+    let views = extractMetricByKeywords(countsText, ['impressions', 'impression', 'views', 'view', '次展示', '浏览']);
+    let likes =
+      parseCompactCount(likesEl?.textContent || likesEl?.getAttribute('aria-label')) ||
+      extractMetricByKeywords(countsText, ['reactions', 'reaction', 'likes', 'like', '赞']);
+    let comments = extractMetricByKeywords(countsText, ['comments', 'comment', '评论']);
+    let shares = extractMetricByKeywords(countsText, ['reposts', 'repost', 'shares', 'share', '转发']);
+    let dateRaw = card.querySelector('time[datetime], .update-components-actor__sub-description')?.getAttribute?.('datetime') ||
+      card.querySelector('time, .update-components-actor__sub-description')?.textContent || '';
+
+    if (card.tagName === 'TR' || card.getAttribute('role') === 'row') {
+      const colMap = getLinkedInTableColumnMap(card);
+      const cells = Array.from(card.querySelectorAll('td, [role="cell"]'));
+      if (colMap && cells.length > 0) {
+        if (!views && colMap.views != null && cells[colMap.views]) views = parseCompactCount(cells[colMap.views].textContent);
+        if (!likes && colMap.likes != null && cells[colMap.likes]) likes = parseCompactCount(cells[colMap.likes].textContent);
+        if (!comments && colMap.comments != null && cells[colMap.comments]) comments = parseCompactCount(cells[colMap.comments].textContent);
+        if (!shares && colMap.shares != null && cells[colMap.shares]) shares = parseCompactCount(cells[colMap.shares].textContent);
+        if (!dateRaw && colMap.date != null && cells[colMap.date]) dateRaw = cells[colMap.date].textContent || '';
+      }
+    }
+
+    const thumbnailUrl = safeThumbUrl(pickLinkedInMediaImg(card));
+    const { title, excerpt } = extractTitleExcerpt(cleaned, `LinkedIn Post ${extId}`);
+    return {
+      platform: 'linkedin',
+      externalKey: `url:${canonical}`,
+      externalId: extId,
+      externalUrl: canonical,
+      title,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: card.querySelector('video') ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: 'published',
+      metrics: { views, likes, comments, shares },
+      publishedAt: parseDateIso(dateRaw || card.textContent),
+    };
+  }
+
   function extractLinkedIn() {
     const items = [];
-    const cards = document.querySelectorAll(
-      '.feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], article'
-    );
-    for (const card of cards) {
-      let urn = card.getAttribute('data-urn') || card.getAttribute('data-id') || '';
-      const linkEl = card.querySelector('a[href*="/feed/update/urn:li:"], a[href*="/posts/"]');
-      let url = linkEl ? safeHttpsUrl(linkEl.getAttribute('href')) : null;
-      if (!url && /^urn:li:(activity|ugcPost|share):\d+/.test(urn)) {
-        url = `https://www.linkedin.com/feed/update/${urn}/`;
-      }
-      if (!url) continue;
-      const canonical = url.split('?')[0];
-      const urnMatch = /(urn:li:(?:activity|ugcPost|share):\d+)/.exec(canonical) || /(activity-\d+)/.exec(canonical);
-      const extId = urnMatch ? urnMatch[1] : canonical.slice(-24);
-      const textEl = card.querySelector(
-        '.feed-shared-update-v2__description, .update-components-text, [dir="ltr"]'
+    const roots = collectSyncRoots(document);
+
+    // Pass 1: standard feed & activity cards
+    for (const root of roots) {
+      const cards = root.querySelectorAll(
+        '.feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], [data-urn^="urn:li:share:"], article'
       );
-      const rawText = textEl?.textContent || '';
-      const likesEl = card.querySelector('.social-details-social-counts__reactions-count, button[aria-label*="reaction" i]');
-      const countsText = card.querySelector('.social-details-social-counts')?.textContent || card.textContent || '';
-      const mediaImg = Array.from(card.querySelectorAll('img')).find((img) => {
-        const src = img.currentSrc || img.getAttribute('src') || '';
-        if (!/media\.licdn\.com/.test(src)) return false;
-        if (/profile-displayphoto|company-logo|shrink_100/i.test(src)) return false;
-        const rect = img.getBoundingClientRect();
-        return rect.width === 0 || rect.width >= 100;
-      });
-      const thumbnailUrl = safeThumbUrl(mediaImg);
-      const timeEl = card.querySelector('time[datetime], .update-components-actor__sub-description');
-      const { title, excerpt } = extractTitleExcerpt(rawText, `LinkedIn Post ${extId}`);
-      items.push({
-        platform: 'linkedin',
-        externalKey: `url:${canonical}`,
-        externalId: extId,
-        externalUrl: canonical,
-        title,
-        excerpt,
-        thumbnailUrl: thumbnailUrl || undefined,
-        mediaType: card.querySelector('video') ? 'video' : thumbnailUrl ? 'image' : 'text',
-        platformStatus: 'published',
-        metrics: {
-          views: extractMetricByKeywords(countsText, ['impressions', 'views', '次展示', '浏览']),
-          likes:
-            parseCompactCount(likesEl?.textContent || likesEl?.getAttribute('aria-label')) ||
-            extractMetricByKeywords(countsText, ['reactions', 'likes', 'reaction', 'like', '赞']),
-          comments: extractMetricByKeywords(countsText, ['comments', 'comment', '评论']),
-          shares: extractMetricByKeywords(countsText, ['reposts', 'repost', 'shares', 'share', '转发']),
-        },
-        publishedAt: parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent),
-      });
+      for (const card of cards) {
+        const urnAttr = card.getAttribute('data-urn') || card.getAttribute('data-entity-urn') || card.getAttribute('data-id') || '';
+        const linkEl = card.querySelector(
+          'a[href*="/feed/update/urn:li:"], a[href*="/posts/"], a[href*="/analytics/post-summary/"], a[href*="urn%3Ali%3A"]'
+        );
+        const resolved = canonicalLinkedInPostUrl(linkEl?.getAttribute('href'), urnAttr);
+        if (!resolved) continue;
+        items.push(buildLinkedInItem(card, resolved.url, resolved.urn));
+      }
     }
+
+    // Pass 2: Creator Manage Content (/creator/grow/manage-content/posts/) & analytics tables/lists
+    for (const root of roots) {
+      const links = root.querySelectorAll(
+        'a[href*="/feed/update/"], a[href*="/posts/"], a[href*="/analytics/post-summary/"], a[href*="urn:li:"], a[href*="urn%3Ali%3A"]'
+      );
+      for (const a of links) {
+        const resolved = canonicalLinkedInPostUrl(a.getAttribute('href'), '');
+        if (!resolved) continue;
+        const card = findLinkedInCardForNode(a);
+        items.push(buildLinkedInItem(card, resolved.url, resolved.urn));
+      }
+
+      const urnNodes = root.querySelectorAll(
+        '[data-urn], [data-entity-urn], [data-activity-urn], [data-chameleon-result-urn], [data-id*="urn:li:"], [data-href*="urn:li:"]'
+      );
+      for (const node of urnNodes) {
+        const rawUrn =
+          node.getAttribute('data-urn') ||
+          node.getAttribute('data-entity-urn') ||
+          node.getAttribute('data-activity-urn') ||
+          node.getAttribute('data-chameleon-result-urn') ||
+          node.getAttribute('data-id') ||
+          node.getAttribute('data-href') ||
+          '';
+        const resolved = canonicalLinkedInPostUrl(node.getAttribute('data-href'), rawUrn);
+        if (!resolved) continue;
+        const card = findLinkedInCardForNode(node);
+        items.push(buildLinkedInItem(card, resolved.url, resolved.urn));
+      }
+    }
+
     return items;
+  }
+
+  function collectSyncDiag(platform) {
+    const roots = collectSyncRoots(document);
+    let links = 0;
+    let urnLinks = 0;
+    let urnAttrs = 0;
+    let rows = 0;
+    let articles = 0;
+    let iframes = 0;
+    for (const root of roots) {
+      links += root.querySelectorAll('a[href]').length;
+      urnLinks += root.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"], a[href*="/posts/"], a[href*="/feed/update/"]').length;
+      urnAttrs += root.querySelectorAll('[data-urn], [data-entity-urn], [data-activity-urn]').length;
+      rows += root.querySelectorAll('tr, [role="row"]').length;
+      articles += root.querySelectorAll('article').length;
+      iframes += root.querySelectorAll('iframe').length;
+    }
+    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}`;
   }
 
   function extractReddit() {
@@ -521,5 +714,6 @@
     platform,
     pageUrl: window.location.href,
     items,
+    diag: items.length === 0 ? collectSyncDiag(platform) : undefined,
   };
 })();

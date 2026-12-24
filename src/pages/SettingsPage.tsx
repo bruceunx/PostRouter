@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, RotateCcw, Shield, Upload } from 'lucide-react';
+import { Download, ExternalLink, RotateCcw, Shield, Upload } from 'lucide-react';
 import {
   type AccountAuthMode,
+  getPlatformSyncUrl,
   PLATFORM_SPECS,
 } from '@/src/lib/schemas';
 import {
@@ -407,6 +408,7 @@ export function SettingsPage() {
                 <th className="px-4 py-3">{t.settings.colAccount}</th>
                 <th className="px-4 py-3">{t.settings.colType}</th>
                 <th className="px-4 py-3">{t.settings.colAuthMode}</th>
+                <th className="px-4 py-3">{lang === 'zh' ? '同步页面' : 'Sync Page'}</th>
                 <th className="px-5 py-3 text-right">{t.settings.colLastSynced}</th>
               </tr>
             </thead>
@@ -436,6 +438,17 @@ export function SettingsPage() {
                       <option value="extension">{t.common.extension}</option>
                       <option value="oauth_api">{lang === 'zh' ? '官方 API（二期）' : 'Official API (Phase 2)'}</option>
                     </Select>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <a
+                      href={getPlatformSyncUrl(acc.platform, acc.handle)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
+                    >
+                      <span>{lang === 'zh' ? '打开' : 'Open'}</span>
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
                   </td>
                   <td className="px-5 py-3 text-right font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
                     {acc.lastSyncedAt

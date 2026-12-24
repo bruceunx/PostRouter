@@ -75,6 +75,7 @@ interface WorkspaceContextValue {
     note: string;
     nextStatus?: VariantStatus;
     publishedUrl?: string | null;
+    syncSource?: SyncedExternalPost['source'];
   }) => void;
   createHandoffToken: (variantId: string) => Promise<HandoffTokenRecord>;
   consumeHandoffToken: (handoffId: string) => void;
@@ -375,7 +376,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }));
         notify('Variant removed');
       },
-      recordPublishEvent: ({ postId, variantId, platform, actorType, eventType, note, nextStatus, publishedUrl }) => {
+      recordPublishEvent: ({ postId, variantId, platform, actorType, eventType, note, nextStatus, publishedUrl, syncSource }) => {
         const now = new Date().toISOString();
         const event: PublishEvent = {
           id: uid('evt'),
@@ -388,6 +389,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           createdAt: now,
         };
         commit((prev) => {
+          const isPublishedEvent = eventType === 'marked_published' || eventType === 'url_captured';
           const posts = prev.posts.map((p) => {
             if (p.id !== postId) return p;
             return {
@@ -397,26 +399,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 if (v.id !== variantId) return v;
                 return {
                   ...v,
-                  status: nextStatus ?? v.status,
+                  status: nextStatus ?? (eventType === 'url_captured' ? 'published' : v.status),
                   openedAt: eventType === 'intent_opened' || eventType === 'fill_started' ? now : v.openedAt,
                   filledAt: eventType === 'fill_succeeded' ? now : v.filledAt,
-                  publishedAt: eventType === 'marked_published' ? now : v.publishedAt,
+                  publishedAt: isPublishedEvent ? (v.publishedAt ?? now) : v.publishedAt,
                   publishedUrl: publishedUrl !== undefined ? publishedUrl : v.publishedUrl,
-                  lastError: eventType === 'fill_fallback' ? note : eventType === 'fill_succeeded' ? null : v.lastError,
+                  lastError: eventType === 'fill_fallback' ? note : eventType === 'fill_succeeded' || eventType === 'url_captured' ? null : v.lastError,
                   updatedAt: now,
                 };
               }),
             };
           });
-          // Also add to synced feed when marked published
+          // Also add to synced feed when marked published or auto-captured by extension
           let syncedPosts = prev.syncedPosts;
-          if (eventType === 'marked_published') {
+          if (isPublishedEvent) {
             const targetPost = posts.find((p) => p.id === postId);
             const targetVariant = targetPost?.variants.find((v) => v.id === variantId);
             if (targetVariant) {
               const extKey = publishedUrl ? `url:${publishedUrl}` : `id:local_${variantId}`;
+              const accountId = targetVariant.socialAccountId ?? `acc_${platform}`;
               const alreadyExists = syncedPosts.some(
-                (sp) => sp.socialAccountId === (targetVariant.socialAccountId ?? `acc_${platform}`) && sp.externalKey === extKey
+                (sp) =>
+                  sp.socialAccountId === accountId &&
+                  (sp.externalKey === extKey || (Boolean(publishedUrl) && sp.linkedVariantId === variantId && sp.externalUrl === publishedUrl))
               );
               if (!alreadyExists) {
                 const thumb = targetVariant.coverAssetId
@@ -427,7 +432,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 syncedPosts = [
                   {
                     id: uid('sync'),
-                    socialAccountId: targetVariant.socialAccountId ?? `acc_${platform}`,
+                    socialAccountId: accountId,
                     platform: targetVariant.platform,
                     externalKey: extKey,
                     externalUrl: publishedUrl || undefined,
@@ -437,7 +442,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                     mediaType: 'image',
                     platformStatus: 'published',
                     metrics: { views: 0, likes: 0, comments: 0, shares: 0 },
-                    source: 'manual',
+                    source: syncSource ?? (eventType === 'url_captured' ? 'extension_publish_capture' : 'manual'),
                     linkedVariantId: variantId,
                     publishedAt: now,
                     syncedAt: now,

@@ -34,10 +34,12 @@ export interface CreateHandoffResponse {
 export interface HandoffStatusResponse {
   ok: boolean;
   consumedAt?: string | null;
-  lastEventType?: 'fill_succeeded' | 'fill_fallback' | null;
+  lastEventType?: 'fill_succeeded' | 'fill_fallback' | 'publish_captured' | null;
   lastEventNote?: string | null;
   lastEventAt?: string | null;
   expiresAt?: string;
+  publishedUrl?: string | null;
+  publishedCapturedAt?: string | null;
 }
 
 function buildHeaders(extra?: HeadersInit): Headers {

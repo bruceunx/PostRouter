@@ -3,6 +3,106 @@
 // Uses short-lived one-time handoff token -> scoped 2-min mediaToken -> real File injection.
 
 const pendingJobs = new Map();
+const captureJobs = new Map();
+const CAPTURE_TTL_MS = 30 * 60 * 1000;
+
+function isCreatedPostUrl(platform, rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname;
+  const lowerPath = path.toLowerCase();
+
+  // Never treat composer / upload / login pages as published posts
+  if (/\/(compose|submit|upload|publish|edit|login|signin)\b/.test(lowerPath)) {
+    return false;
+  }
+
+  switch (platform) {
+    case 'x':
+      return (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/\d+/.test(path);
+    case 'linkedin':
+      return (
+        host.endsWith('linkedin.com') &&
+        (path.includes('/feed/update/urn:li:') || /\/posts\/[^/]+/.test(path))
+      );
+    case 'facebook':
+      return (
+        host.endsWith('facebook.com') &&
+        (/\/posts\/[^/]+/.test(path) ||
+          /\/permalink\/[^/]+/.test(path) ||
+          path.startsWith('/permalink.php') && parsed.searchParams.has('story_fbid') ||
+          parsed.searchParams.has('story_fbid'))
+      );
+    case 'instagram':
+      return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
+    case 'tiktok':
+      return host.endsWith('tiktok.com') && /^\/@[^/]+\/(video|photo)\/\d+/.test(path);
+    case 'reddit':
+      return (
+        host.endsWith('reddit.com') &&
+        (/\/r\/[^/]+\/comments\/[a-z0-9]+/i.test(path) ||
+          /\/user\/[^/]+\/comments\/[a-z0-9]+/i.test(path))
+      );
+    case 'xiaohongshu':
+      return (
+        (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) &&
+        (/\/explore\/[a-zA-Z0-9]{12,}/.test(path) || /\/discovery\/item\/[a-zA-Z0-9]{12,}/.test(path))
+      );
+    case 'douyin':
+      return (
+        host.endsWith('douyin.com') &&
+        (/\/video\/\d{8,}/.test(path) || /\/note\/\d{8,}/.test(path))
+      );
+    case 'bilibili':
+      return (
+        host.endsWith('bilibili.com') &&
+        (/\/video\/BV[0-9A-Za-z]+/.test(path) ||
+          /\/read\/cv\d+/.test(path) ||
+          host === 't.bilibili.com' && /^\/\d{10,}/.test(path))
+      );
+    case 'wechat_mp':
+      return host === 'mp.weixin.qq.com' && path.startsWith('/s');
+    default:
+      return false;
+  }
+}
+
+function pruneCaptureJobs() {
+  const cutoff = Date.now() - CAPTURE_TTL_MS;
+  for (const [tabId, job] of captureJobs.entries()) {
+    if (!job || job.createdAt < cutoff) {
+      captureJobs.delete(tabId);
+    }
+  }
+}
+
+async function finalizePublishCapture(tabId, job, rawUrl, note) {
+  if (!job || job.captured) return false;
+  if (!isCreatedPostUrl(job.payload.platform, rawUrl)) return false;
+  job.captured = true;
+  captureJobs.delete(tabId);
+  const cleanUrl = rawUrl.trim();
+  const finalNote = note || `Captured live link on ${job.payload.platform}.`;
+  await reportEvent(job.apiOrigin, job.mediaToken, 'publish_captured', finalNote, cleanUrl);
+  await chrome.storage.session.set({
+    lastHandoff: {
+      handoffId: job.handoffId,
+      platform: job.payload.platform,
+      mediaCount: job.files.length,
+      status: 'published',
+      publishedUrl: cleanUrl,
+      note: finalNote,
+      updatedAt: new Date().toISOString(),
+    },
+  });
+  return true;
+}
 
 function arrayBufferToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
@@ -105,16 +205,17 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
   });
 }
 
-async function reportEvent(apiOrigin, mediaToken, eventType, note) {
+async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl) {
   if (!apiOrigin || !mediaToken) return;
   try {
+    const body = publishedUrl ? { eventType, note, publishedUrl } : { eventType, note };
     await fetch(`${apiOrigin}/api/extension/handoffs/event`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${mediaToken}`,
       },
-      body: JSON.stringify({ eventType, note }),
+      body: JSON.stringify(body),
     });
   } catch {
     // Non-fatal telemetry failure
@@ -204,6 +305,8 @@ async function executeHandoff({ apiOrigin, token }) {
     createdAt: Date.now(),
   };
   pendingJobs.set(tab.id, job);
+  pruneCaptureJobs();
+  captureJobs.set(tab.id, { ...job, publishClickedAt: null, captured: false });
 
   await chrome.storage.session.set({
     lastHandoff: {
@@ -359,6 +462,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message.type === 'POSTROUTER_PUBLISH_CLICKED') {
+    const tabId = sender.tab?.id;
+    const job = tabId != null ? captureJobs.get(tabId) : null;
+    if (job && !job.captured) {
+      job.publishClickedAt = Date.now();
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.type === 'POSTROUTER_PUBLISH_CAPTURED') {
+    const tabId = sender.tab?.id;
+    const job = tabId != null ? captureJobs.get(tabId) : null;
+    if (job && !job.captured && typeof message.publishedUrl === 'string') {
+      void finalizePublishCapture(tabId, job, message.publishedUrl, message.note);
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message.type === 'POSTROUTER_GET_STATUS') {
     chrome.storage.session.get(['lastHandoff']).then((data) => {
       sendResponse({ ok: true, lastHandoff: data.lastHandoff || null });
@@ -367,4 +490,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   return false;
+});
+
+// Detect post-submit redirects (e.g. Reddit /comments/..., X /status/..., TikTok /@user/video/...)
+// ONLY after the user manually clicked Publish/Post in that tab (publishClickedAt within 2 min).
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (!changeInfo?.url) return;
+  const job = captureJobs.get(tabId);
+  if (!job || job.captured || !job.publishClickedAt) return;
+  if (Date.now() - job.publishClickedAt > 2 * 60 * 1000) return;
+  if (isCreatedPostUrl(job.payload.platform, changeInfo.url)) {
+    void finalizePublishCapture(
+      tabId,
+      job,
+      changeInfo.url,
+      `Auto-captured after posting on ${job.payload.platform}.`
+    );
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  pendingJobs.delete(tabId);
+  captureJobs.delete(tabId);
 });

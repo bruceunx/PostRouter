@@ -1570,7 +1570,7 @@ async function startServer(): Promise<void> {
     res.sendFile(filePath);
   });
 
-  // Extension reports fill_succeeded / fill_fallback using its scoped mediaToken
+  // Extension reports fill_succeeded / fill_fallback / publish_captured using its scoped mediaToken
   app.post('/api/extension/handoffs/event', (req, res) => {
     const authHeader = req.headers.authorization || '';
     const rawMediaToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -1578,21 +1578,50 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const body = (req.body ?? {}) as { eventType?: unknown; note?: unknown };
+    const body = (req.body ?? {}) as { eventType?: unknown; note?: unknown; publishedUrl?: unknown };
     const eventType = body.eventType;
-    if (eventType !== 'fill_succeeded' && eventType !== 'fill_fallback') {
+    if (
+      eventType !== 'fill_succeeded' &&
+      eventType !== 'fill_fallback' &&
+      eventType !== 'publish_captured'
+    ) {
       res.status(400).json({ error: 'Invalid eventType.' });
       return;
     }
+    let publishedUrl: string | null = null;
+    if (eventType === 'publish_captured') {
+      if (typeof body.publishedUrl !== 'string' || body.publishedUrl.trim().length > 500) {
+        res.status(400).json({ error: 'Valid HTTPS publishedUrl is required.' });
+        return;
+      }
+      try {
+        const parsed = new URL(body.publishedUrl.trim());
+        if (parsed.protocol !== 'https:') {
+          res.status(400).json({ error: 'publishedUrl must use HTTPS.' });
+          return;
+        }
+        publishedUrl = parsed.toString();
+      } catch {
+        res.status(400).json({ error: 'Invalid publishedUrl.' });
+        return;
+      }
+    }
     const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
     const mediaTokenHash = crypto.createHash('sha256').update(rawMediaToken).digest('hex');
-    const nowIso = new Date().toISOString();
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const captureCutoffIso = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
     const handoff = sqlite
       .prepare(
-        `SELECT id, workspace_id, variant_id FROM handoff_sessions
-         WHERE media_token_hash = ? AND media_expires_at > ?`
+        eventType === 'publish_captured'
+          ? `SELECT id, workspace_id, variant_id FROM handoff_sessions
+             WHERE media_token_hash = ? AND consumed_at IS NOT NULL AND consumed_at > ?`
+          : `SELECT id, workspace_id, variant_id FROM handoff_sessions
+             WHERE media_token_hash = ? AND media_expires_at > ?`
       )
-      .get(mediaTokenHash, nowIso) as { id: string; workspace_id: string; variant_id: string } | undefined;
+      .get(mediaTokenHash, eventType === 'publish_captured' ? captureCutoffIso : nowIso) as
+      | { id: string; workspace_id: string; variant_id: string }
+      | undefined;
     if (!handoff) {
       res.status(401).json({ error: 'Media token invalid or expired.' });
       return;
@@ -1615,13 +1644,13 @@ async function startServer(): Promise<void> {
         handoff.id,
         handoff.variant_id,
         eventType,
-        JSON.stringify({ note }),
+        JSON.stringify(publishedUrl ? { note, publishedUrl } : { note }),
         nowIso
       );
-    res.json({ ok: true });
+    res.json({ ok: true, publishedUrl });
   });
 
-  // Authenticated user polls handoff status so the dashboard reflects real extension outcome
+  // Authenticated user polls handoff status so the dashboard reflects real extension outcome & captured URL
   app.get('/api/extension/handoffs/:handoffId/status', async (req, res) => {
     const ctx = await getAuthedContext(req);
     if (!ctx) {
@@ -1649,6 +1678,26 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Handoff not found.' });
       return;
     }
+    let publishedUrl: string | null = null;
+    let publishedCapturedAt: string | null = null;
+    const capRow = sqlite
+      .prepare(
+        `SELECT meta_json, created_at FROM handoff_events
+         WHERE handoff_id = ? AND event_type = 'publish_captured'
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(row.id) as { meta_json: string; created_at: string } | undefined;
+    if (capRow) {
+      try {
+        const meta = JSON.parse(capRow.meta_json) as { publishedUrl?: unknown };
+        if (typeof meta.publishedUrl === 'string' && meta.publishedUrl.startsWith('https://')) {
+          publishedUrl = meta.publishedUrl;
+          publishedCapturedAt = capRow.created_at;
+        }
+      } catch {
+        // ignore malformed meta
+      }
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       id: row.id,
@@ -1657,6 +1706,8 @@ async function startServer(): Promise<void> {
       lastEventNote: row.last_event_note,
       lastEventAt: row.last_event_at,
       expiresAt: row.expires_at,
+      publishedUrl,
+      publishedCapturedAt,
     });
   });
 

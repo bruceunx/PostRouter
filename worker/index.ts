@@ -1986,7 +1986,7 @@ export default {
       });
     }
 
-    // Extension reports fill_succeeded / fill_fallback using its scoped mediaToken
+    // Extension reports fill_succeeded / fill_fallback / publish_captured using its scoped mediaToken
     if (url.pathname === '/api/extension/handoffs/event' && request.method === 'POST') {
       if (!env.DB) {
         return jsonResponse({ error: 'DB binding is not configured.' }, 503);
@@ -1996,28 +1996,56 @@ export default {
       if (!rawMediaToken.startsWith('pr_mt_') || rawMediaToken.length > 128) {
         return jsonResponse({ error: 'Unauthorized' }, 401);
       }
-      let body: { eventType?: unknown; note?: unknown } = {};
+      let body: { eventType?: unknown; note?: unknown; publishedUrl?: unknown } = {};
       try {
-        body = (await request.json()) as { eventType?: unknown; note?: unknown };
+        body = (await request.json()) as {
+          eventType?: unknown;
+          note?: unknown;
+          publishedUrl?: unknown;
+        };
       } catch {
         return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
       }
       const eventType = body.eventType;
-      if (eventType !== 'fill_succeeded' && eventType !== 'fill_fallback') {
+      if (
+        eventType !== 'fill_succeeded' &&
+        eventType !== 'fill_fallback' &&
+        eventType !== 'publish_captured'
+      ) {
         return jsonResponse({ error: 'Invalid eventType.' }, 400);
+      }
+      let publishedUrl: string | null = null;
+      if (eventType === 'publish_captured') {
+        if (typeof body.publishedUrl !== 'string' || body.publishedUrl.trim().length > 500) {
+          return jsonResponse({ error: 'Valid HTTPS publishedUrl is required.' }, 400);
+        }
+        try {
+          const parsed = new URL(body.publishedUrl.trim());
+          if (parsed.protocol !== 'https:') {
+            return jsonResponse({ error: 'publishedUrl must use HTTPS.' }, 400);
+          }
+          publishedUrl = parsed.toString();
+        } catch {
+          return jsonResponse({ error: 'Invalid publishedUrl.' }, 400);
+        }
       }
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
       const mediaHashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawMediaToken));
       const mediaTokenHash = Array.from(new Uint8Array(mediaHashBuf))
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
-      const nowIso = new Date().toISOString();
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const captureCutoffIso = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
       await ensureWorkerHandoffSchema(env.DB);
       const handoff = await env.DB.prepare(
-        `SELECT id, workspace_id, variant_id FROM handoff_sessions
-         WHERE media_token_hash = ?1 AND media_expires_at > ?2`
+        eventType === 'publish_captured'
+          ? `SELECT id, workspace_id, variant_id FROM handoff_sessions
+             WHERE media_token_hash = ?1 AND consumed_at IS NOT NULL AND consumed_at > ?2`
+          : `SELECT id, workspace_id, variant_id FROM handoff_sessions
+             WHERE media_token_hash = ?1 AND media_expires_at > ?2`
       )
-        .bind(mediaTokenHash, nowIso)
+        .bind(mediaTokenHash, eventType === 'publish_captured' ? captureCutoffIso : nowIso)
         .first<{ id: string; workspace_id: string; variant_id: string }>();
       if (!handoff) {
         return jsonResponse({ error: 'Media token invalid or expired.' }, 401);
@@ -2039,14 +2067,14 @@ export default {
           handoff.id,
           handoff.variant_id,
           eventType,
-          JSON.stringify({ note }),
+          JSON.stringify(publishedUrl ? { note, publishedUrl } : { note }),
           nowIso
         )
         .run();
-      return jsonResponse({ ok: true });
+      return jsonResponse({ ok: true, publishedUrl });
     }
 
-    // Authenticated user polls handoff status so the dashboard reflects real extension fill outcome
+    // Authenticated user polls handoff status so the dashboard reflects real extension fill outcome & captured URL
     const hoStatusMatch = /^\/api\/extension\/handoffs\/([^/]+)\/status$/.exec(url.pathname);
     if (hoStatusMatch && request.method === 'GET') {
       if (!env.DB || !env.BETTER_AUTH_SECRET) {
@@ -2076,6 +2104,26 @@ export default {
       if (!row || (row.workspace_id !== wsId && ctx.user.role !== 'admin')) {
         return jsonResponse({ error: 'Handoff not found.' }, 404);
       }
+      let publishedUrl: string | null = null;
+      let publishedCapturedAt: string | null = null;
+      const capRow = await env.DB.prepare(
+        `SELECT meta_json, created_at FROM handoff_events
+         WHERE handoff_id = ?1 AND event_type = 'publish_captured'
+         ORDER BY created_at DESC LIMIT 1`
+      )
+        .bind(row.id)
+        .first<{ meta_json: string; created_at: string }>();
+      if (capRow) {
+        try {
+          const meta = JSON.parse(capRow.meta_json) as { publishedUrl?: unknown };
+          if (typeof meta.publishedUrl === 'string' && meta.publishedUrl.startsWith('https://')) {
+            publishedUrl = meta.publishedUrl;
+            publishedCapturedAt = capRow.created_at;
+          }
+        } catch {
+          // ignore malformed meta
+        }
+      }
       return jsonResponse(
         {
           id: row.id,
@@ -2084,6 +2132,8 @@ export default {
           lastEventNote: row.last_event_note,
           lastEventAt: row.last_event_at,
           expiresAt: row.expires_at,
+          publishedUrl,
+          publishedCapturedAt,
         },
         200,
         { 'cache-control': 'no-store' }

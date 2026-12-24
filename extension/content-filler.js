@@ -2868,6 +2868,205 @@
         note,
       });
     }
+
+    // Passively watch for manual Publish/Post click so we can auto-capture the created link back to PostRouter.
+    if (
+      !wechatNeedsLogin &&
+      !facebookNeedsLogin &&
+      !bilibiliNeedsLogin &&
+      !instagramNeedsLogin &&
+      !douyinNeedsLogin &&
+      !redditNeedsLogin &&
+      !tiktokNeedsLogin
+    ) {
+      startPublishLinkWatcher(payload, titlePrefix);
+    }
+  }
+
+  function isCreatedPostUrl(platform, rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname;
+    const lowerPath = path.toLowerCase();
+    if (/\/(compose|submit|upload|publish|edit|login|signin)\b/.test(lowerPath)) {
+      return false;
+    }
+    switch (platform) {
+      case 'x':
+        return (host === 'x.com' || host === 'twitter.com') && /^\/[^/]+\/status\/\d+/.test(path);
+      case 'linkedin':
+        return (
+          host.endsWith('linkedin.com') &&
+          (path.includes('/feed/update/urn:li:') || /\/posts\/[^/]+/.test(path))
+        );
+      case 'facebook':
+        return (
+          host.endsWith('facebook.com') &&
+          (/\/posts\/[^/]+/.test(path) ||
+            /\/permalink\/[^/]+/.test(path) ||
+            parsed.searchParams.has('story_fbid'))
+        );
+      case 'instagram':
+        return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
+      case 'tiktok':
+        return host.endsWith('tiktok.com') && /^\/@[^/]+\/(video|photo)\/\d+/.test(path);
+      case 'reddit':
+        return (
+          host.endsWith('reddit.com') &&
+          (/\/r\/[^/]+\/comments\/[a-z0-9]+/i.test(path) ||
+            /\/user\/[^/]+\/comments\/[a-z0-9]+/i.test(path))
+        );
+      case 'xiaohongshu':
+        return (
+          (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) &&
+          (/\/explore\/[a-zA-Z0-9]{12,}/.test(path) || /\/discovery\/item\/[a-zA-Z0-9]{12,}/.test(path))
+        );
+      case 'douyin':
+        return (
+          host.endsWith('douyin.com') &&
+          (/\/video\/\d{8,}/.test(path) || /\/note\/\d{8,}/.test(path))
+        );
+      case 'bilibili':
+        return (
+          host.endsWith('bilibili.com') &&
+          (/\/video\/BV[0-9A-Za-z]+/.test(path) ||
+            /\/read\/cv\d+/.test(path) ||
+            (host === 't.bilibili.com' && /^\/\d{10,}/.test(path)))
+        );
+      case 'wechat_mp':
+        return host === 'mp.weixin.qq.com' && path.startsWith('/s');
+      default:
+        return false;
+    }
+  }
+
+  function snapshotCreatedLinks(platform) {
+    const set = new Set();
+    for (const root of collectDeepRoots(document)) {
+      for (const a of root.querySelectorAll('a[href]')) {
+        try {
+          const href = new URL(a.getAttribute('href'), window.location.origin).toString();
+          if (isCreatedPostUrl(platform, href)) set.add(href);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return set;
+  }
+
+  function isPublishButtonTarget(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    if (target.closest('#postrouter-fill-banner')) return false;
+    const btn = target.closest('button, input[type="submit"], div[role="button"], a[role="button"], [data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
+    if (!btn) return false;
+    const label = (
+      btn.getAttribute('aria-label') ||
+      btn.textContent ||
+      btn.value ||
+      ''
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!label || label.length > 36) return false;
+    if (/cancel|draft|save|discard|back|next|close|preview|delete|取消|草稿|保存|返回|下一步|关闭|预览|删除/i.test(label)) {
+      return false;
+    }
+    return /^(post|publish|share|submit|tweet|post now|publish now|立即发布|发布|发表|投稿|发帖|發佈|發表|發布筆記|发布笔记|发布图文|发布视频|立即投稿)$/i.test(
+      label
+    );
+  }
+
+  function startPublishLinkWatcher(payload, titlePrefix) {
+    if (window.__postrouterPublishWatcherCleanup) {
+      try {
+        window.__postrouterPublishWatcherCleanup();
+      } catch {
+        // ignore
+      }
+    }
+    const platform = payload?.platform;
+    if (!platform) return;
+    const initialUrl = window.location.href;
+    let baselineLinks = snapshotCreatedLinks(platform);
+    let captured = false;
+    let pollTimer = null;
+
+    const finishCapture = (url) => {
+      if (captured) return;
+      captured = true;
+      cleanup();
+      chrome.runtime.sendMessage({
+        type: 'POSTROUTER_PUBLISH_CAPTURED',
+        publishedUrl: url,
+        note: `Auto-captured live link on ${platform}.`,
+      });
+      showStatusBanner({
+        title: `${titlePrefix} — Post Link Saved`,
+        message: `Added ${url} to PostRouter automatically.`,
+        tone: 'success',
+        reminders: [],
+      });
+    };
+
+    const scanOnce = () => {
+      if (captured) return;
+      const currentUrl = window.location.href;
+      if (currentUrl !== initialUrl && isCreatedPostUrl(platform, currentUrl)) {
+        finishCapture(currentUrl);
+        return;
+      }
+      for (const root of collectDeepRoots(document)) {
+        for (const a of root.querySelectorAll('a[href]')) {
+          if (a.closest('#postrouter-fill-banner')) continue;
+          try {
+            const href = new URL(a.getAttribute('href'), window.location.origin).toString();
+            if (!isCreatedPostUrl(platform, href) || baselineLinks.has(href)) continue;
+            finishCapture(href);
+            return;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    const onClick = (ev) => {
+      if (captured) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
+      const clickedBtn = path.some((node) => node && node.nodeType === 1 && isPublishButtonTarget(node));
+      if (!clickedBtn) return;
+
+      baselineLinks = snapshotCreatedLinks(platform);
+      chrome.runtime.sendMessage({ type: 'POSTROUTER_PUBLISH_CLICKED' });
+
+      if (pollTimer) clearInterval(pollTimer);
+      const startedAt = Date.now();
+      pollTimer = setInterval(() => {
+        if (captured || Date.now() - startedAt > 90000) {
+          if (pollTimer) clearInterval(pollTimer);
+          pollTimer = null;
+          return;
+        }
+        scanOnce();
+      }, 750);
+    };
+
+    const cleanup = () => {
+      document.removeEventListener('click', onClick, true);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+      window.__postrouterPublishWatcherCleanup = null;
+    };
+
+    document.addEventListener('click', onClick, true);
+    window.__postrouterPublishWatcherCleanup = cleanup;
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

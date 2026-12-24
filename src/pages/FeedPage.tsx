@@ -23,7 +23,7 @@ import {
   isInTimeframe,
   type TimeframeValue,
 } from '@/src/lib/timeframe';
-import { useWorkspace } from '@/src/lib/workspaceStore';
+import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
@@ -105,7 +105,7 @@ export function FeedPage() {
           return (
             <div className="flex min-w-[260px] items-center gap-3">
               <SafeImage
-                src={item.thumbnailUrl}
+                src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
                 alt={item.title}
                 className="h-10 w-14 shrink-0 rounded border border-[#E4E7EC] dark:border-[#334155]"
               />
@@ -178,7 +178,7 @@ export function FeedPage() {
         ),
       }),
     ],
-    [lang, t]
+    [data.media, data.posts, lang, t]
   );
 
   const table = useReactTable({

@@ -37,6 +37,40 @@ const PENDING_CAPTURES_KEY = 'postrouter_pending_captures';
 const PENDING_CAPTURE_TTL_MS = 35 * 60 * 1000;
 export const WORKSPACE_QUERY_KEY = ['workspace'] as const;
 
+export function resolveVariantThumbnailUrl(
+  variant: Pick<PostVariant, 'coverAssetId' | 'mediaAssetIds'>,
+  media: MediaAsset[]
+): string | undefined {
+  const candidates = [
+    ...(variant.coverAssetId ? [variant.coverAssetId] : []),
+    ...variant.mediaAssetIds.filter((id) => id !== variant.coverAssetId),
+  ];
+  for (const id of candidates) {
+    const local = media.find((m) => m.id === id);
+    if (local?.previewUrl) return local.previewUrl;
+    if (!local && id.startsWith('med_')) {
+      return `/api/media/${encodeURIComponent(id)}/file`;
+    }
+  }
+  return undefined;
+}
+
+export function resolveSyncedPostThumbnail(
+  item: Pick<SyncedExternalPost, 'thumbnailUrl' | 'linkedVariantId'>,
+  posts: MasterPost[],
+  media: MediaAsset[]
+): string | undefined {
+  if (item.thumbnailUrl) return item.thumbnailUrl;
+  if (!item.linkedVariantId) return undefined;
+  for (const post of posts) {
+    const variant = post.variants.find((v) => v.id === item.linkedVariantId);
+    if (variant) {
+      return resolveVariantThumbnailUrl(variant, media);
+    }
+  }
+  return undefined;
+}
+
 export interface PendingCapture {
   handoffId: string;
   postId: string;
@@ -481,17 +515,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             if (targetVariant) {
               const extKey = publishedUrl ? `url:${publishedUrl}` : `id:local_${variantId}`;
               const accountId = targetVariant.socialAccountId ?? `acc_${platform}`;
-              const alreadyExists = syncedPosts.some(
+              const existingIdx = syncedPosts.findIndex(
                 (sp) =>
                   sp.socialAccountId === accountId &&
                   (sp.externalKey === extKey || (Boolean(publishedUrl) && sp.linkedVariantId === variantId && sp.externalUrl === publishedUrl))
               );
-              if (!alreadyExists) {
-                const thumb = targetVariant.coverAssetId
-                  ? prev.media.find((m) => m.id === targetVariant.coverAssetId)?.previewUrl ?? undefined
-                  : targetVariant.mediaAssetIds[0]
-                    ? prev.media.find((m) => m.id === targetVariant.mediaAssetIds[0])?.previewUrl ?? undefined
-                    : undefined;
+              const thumb = resolveVariantThumbnailUrl(targetVariant, prev.media);
+              if (existingIdx < 0) {
                 syncedPosts = [
                   {
                     id: uid('sync'),
@@ -512,6 +542,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   },
                   ...syncedPosts,
                 ];
+              } else if (!syncedPosts[existingIdx].thumbnailUrl && thumb) {
+                syncedPosts = syncedPosts.map((sp, i) =>
+                  i === existingIdx ? { ...sp, thumbnailUrl: thumb } : sp
+                );
               }
             }
           }

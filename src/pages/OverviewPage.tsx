@@ -18,7 +18,7 @@ import {
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
-import { useWorkspace } from '@/src/lib/workspaceStore';
+import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 import {
@@ -621,7 +621,7 @@ export function OverviewPage() {
               <Surface key={item.id} className="overflow-hidden flex flex-col">
                 <div className="h-36 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
                   <SafeImage
-                    src={item.thumbnailUrl}
+                    src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
                     alt={item.title}
                     fallbackLabel={lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
                     className="h-full w-full"

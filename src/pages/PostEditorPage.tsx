@@ -57,6 +57,8 @@ export function PostEditorPage({
     recordPublishEvent,
     createHandoffToken,
     consumeHandoffToken,
+    addPendingCapture,
+    removePendingCapture,
     notify,
   } = useWorkspace();
 
@@ -177,125 +179,12 @@ export function PostEditorPage({
     [activePlatform, existingPost]
   );
 
-  // Track active handoffs (persisted in localStorage) so closing the modal or refreshing still captures published URLs
-  const PENDING_CAPTURES_KEY = 'postrouter_pending_captures';
-  type PendingCapture = {
-    handoffId: string;
-    postId: string;
-    variantId: string;
-    platform: Platform;
-    createdAt: number;
-  };
-  const readPendingCaptures = (): PendingCapture[] => {
-    try {
-      const raw = window.localStorage.getItem(PENDING_CAPTURES_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return [];
-      const cutoff = Date.now() - 35 * 60 * 1000;
-      return parsed.filter(
-        (item): item is PendingCapture =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as PendingCapture).handoffId === 'string' &&
-          typeof (item as PendingCapture).postId === 'string' &&
-          typeof (item as PendingCapture).variantId === 'string' &&
-          typeof (item as PendingCapture).platform === 'string' &&
-          typeof (item as PendingCapture).createdAt === 'number' &&
-          (item as PendingCapture).createdAt > cutoff
-      );
-    } catch {
-      return [];
-    }
-  };
-  const writePendingCaptures = (list: PendingCapture[]) => {
-    try {
-      window.localStorage.setItem(PENDING_CAPTURES_KEY, JSON.stringify(list.slice(0, 12)));
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  const [pendingCaptures, setPendingCaptures] = useState<PendingCapture[]>(() => readPendingCaptures());
-  const addPendingCapture = (entry: PendingCapture) => {
-    setPendingCaptures((prev) => {
-      const next = [entry, ...prev.filter((c) => c.handoffId !== entry.handoffId)].slice(0, 12);
-      writePendingCaptures(next);
-      return next;
-    });
-  };
-  const removePendingCapture = (handoffId: string) => {
-    setPendingCaptures((prev) => {
-      const next = prev.filter((c) => c.handoffId !== handoffId);
-      writePendingCaptures(next);
-      return next;
-    });
-  };
-
-  // Background poll for published URL capture across active handoffs (works even after modal closes)
+  // Keep the published link input synced when the global capture poller saves a live URL
   useEffect(() => {
-    if (pendingCaptures.length === 0) return;
-    let cancelled = false;
-    let inFlight = false;
-
-    const checkPending = async () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
-      try {
-        const snapshot = [...pendingCaptures];
-        for (const item of snapshot) {
-          if (cancelled) break;
-          if (Date.now() - item.createdAt > 35 * 60 * 1000) {
-            removePendingCapture(item.handoffId);
-            continue;
-          }
-          const res = await getServerHandoffStatus(item.handoffId);
-          if (cancelled || !res.ok) continue;
-          if (res.publishedUrl) {
-            removePendingCapture(item.handoffId);
-            recordPublishEvent({
-              postId: item.postId,
-              variantId: item.variantId,
-              platform: item.platform,
-              actorType: 'extension',
-              eventType: 'url_captured',
-              note: res.lastEventNote || `Auto-captured published link: ${res.publishedUrl}`,
-              nextStatus: 'published',
-              publishedUrl: res.publishedUrl,
-              syncSource: 'extension_publish_capture',
-            });
-            if (activeVariant?.id === item.variantId) {
-              setPublishUrlInput(res.publishedUrl);
-            }
-            notify(
-              lang === 'zh'
-                ? `已自动捕获发布链接并保存：${PLATFORM_SPECS[item.platform].shortName}`
-                : `Captured & saved live link from ${PLATFORM_SPECS[item.platform].shortName}`,
-              'success'
-            );
-          }
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void checkPending();
-    }, 3500);
-    const onFocus = () => {
-      void checkPending();
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
-    };
-  }, [activeVariant?.id, lang, notify, pendingCaptures, recordPublishEvent]);
+    if (activeVariant?.publishedUrl) {
+      setPublishUrlInput(activeVariant.publishedUrl);
+    }
+  }, [activeVariant?.id, activeVariant?.publishedUrl]);
 
   // Poll handoff status while modal is open so real extension fill events update the workspace
   useEffect(() => {

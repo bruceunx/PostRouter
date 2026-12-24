@@ -24,6 +24,7 @@ import {
   resetWorkspaceSnapshot,
   saveWorkspaceSnapshot,
 } from './workspaceApi';
+import { getServerHandoffStatus } from './extensionApi';
 import { sha256Hex, uid } from './utils';
 
 const LEGACY_STORAGE_KEYS = [
@@ -32,7 +33,48 @@ const LEGACY_STORAGE_KEYS = [
   'draftport_workspace_v1',
 ];
 const THEME_KEY = 'postrouter_theme';
+const PENDING_CAPTURES_KEY = 'postrouter_pending_captures';
+const PENDING_CAPTURE_TTL_MS = 35 * 60 * 1000;
 export const WORKSPACE_QUERY_KEY = ['workspace'] as const;
+
+export interface PendingCapture {
+  handoffId: string;
+  postId: string;
+  variantId: string;
+  platform: Platform;
+  createdAt: number;
+}
+
+function readPendingCaptures(): PendingCapture[] {
+  try {
+    const raw = window.localStorage.getItem(PENDING_CAPTURES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - PENDING_CAPTURE_TTL_MS;
+    return parsed.filter(
+      (item): item is PendingCapture =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as PendingCapture).handoffId === 'string' &&
+        typeof (item as PendingCapture).postId === 'string' &&
+        typeof (item as PendingCapture).variantId === 'string' &&
+        typeof (item as PendingCapture).platform === 'string' &&
+        typeof (item as PendingCapture).createdAt === 'number' &&
+        (item as PendingCapture).createdAt > cutoff
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingCaptures(list: PendingCapture[]): void {
+  try {
+    window.localStorage.setItem(PENDING_CAPTURES_KEY, JSON.stringify(list.slice(0, 12)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface ToastItem {
   id: string;
@@ -79,6 +121,8 @@ interface WorkspaceContextValue {
   }) => void;
   createHandoffToken: (variantId: string) => Promise<HandoffTokenRecord>;
   consumeHandoffToken: (handoffId: string) => void;
+  addPendingCapture: (entry: PendingCapture) => void;
+  removePendingCapture: (handoffId: string) => void;
   addTask: (task: Omit<WorkTask, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateTask: (taskId: string, patch: Partial<WorkTask>) => void;
   deleteTask: (taskId: string) => void;
@@ -134,6 +178,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return 'light';
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [pendingCaptures, setPendingCaptures] = useState<PendingCapture[]>(() =>
+    typeof window === 'undefined' ? [] : readPendingCaptures()
+  );
+
+  const addPendingCapture = useCallback((entry: PendingCapture) => {
+    setPendingCaptures((prev) => {
+      const next = [entry, ...prev.filter((c) => c.handoffId !== entry.handoffId)].slice(0, 12);
+      writePendingCaptures(next);
+      return next;
+    });
+  }, []);
+
+  const removePendingCapture = useCallback((handoffId: string) => {
+    setPendingCaptures((prev) => {
+      const next = prev.filter((c) => c.handoffId !== handoffId);
+      writePendingCaptures(next);
+      return next;
+    });
+  }, []);
 
   const emptyFallback = useMemo(
     () => createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined),
@@ -646,6 +709,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         commit((prev) => ({ ...prev, accounts: [...prev.accounts, account] }));
         notify(`Connected ${account.displayName}`, 'success');
       },
+      addPendingCapture,
+      removePendingCapture,
       resetWorkspace: () => {
         if (!userId) return;
         const capturedUserId = userId;
@@ -668,7 +733,72 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [commit, dismissToast, emptyFallback, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, theme, toggleTheme, toasts, user, userId]);
+  }, [addPendingCapture, commit, dismissToast, emptyFallback, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, removePendingCapture, theme, toggleTheme, toasts, user, userId]);
+
+  const recordPublishEventRef = useRef(value.recordPublishEvent);
+  recordPublishEventRef.current = value.recordPublishEvent;
+  const hasWorkspaceData = Boolean(query.data);
+
+  // Global poller for auto-captured published post links across all routes (immediately on load/focus + every 3.5s)
+  useEffect(() => {
+    if (!userId || !hasWorkspaceData || pendingCaptures.length === 0) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const checkPending = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const snapshot = [...pendingCaptures];
+        for (const item of snapshot) {
+          if (cancelled) break;
+          if (Date.now() - item.createdAt > PENDING_CAPTURE_TTL_MS) {
+            removePendingCapture(item.handoffId);
+            continue;
+          }
+          const res = await getServerHandoffStatus(item.handoffId);
+          if (cancelled || !res.ok) continue;
+          if (res.publishedUrl) {
+            removePendingCapture(item.handoffId);
+            recordPublishEventRef.current({
+              postId: item.postId,
+              variantId: item.variantId,
+              platform: item.platform,
+              actorType: 'extension',
+              eventType: 'url_captured',
+              note: res.lastEventNote || `Auto-captured published link: ${res.publishedUrl}`,
+              nextStatus: 'published',
+              publishedUrl: res.publishedUrl,
+              syncSource: 'extension_publish_capture',
+            });
+            notify(
+              `Captured & saved live link from ${PLATFORM_SPECS[item.platform].shortName}`,
+              'success'
+            );
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void checkPending();
+    const timer = window.setInterval(() => {
+      void checkPending();
+    }, 3500);
+    const onFocus = () => {
+      void checkPending();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [hasWorkspaceData, notify, pendingCaptures, removePendingCapture, userId]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

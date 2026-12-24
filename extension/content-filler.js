@@ -3002,17 +3002,33 @@
       if (captured) return;
       captured = true;
       cleanup();
-      chrome.runtime.sendMessage({
-        type: 'POSTROUTER_PUBLISH_CAPTURED',
-        publishedUrl: url,
-        note: `Auto-captured live link on ${platform}.`,
-      });
-      showStatusBanner({
-        title: `${titlePrefix} — Post Link Saved`,
-        message: `Added ${url} to PostRouter automatically.`,
-        tone: 'success',
-        reminders: [],
-      });
+      chrome.runtime.sendMessage(
+        {
+          type: 'POSTROUTER_PUBLISH_CAPTURED',
+          publishedUrl: url,
+          note: `Auto-captured live link on ${platform}.`,
+        },
+        (response) => {
+          const runtimeErr = chrome.runtime.lastError?.message;
+          if (!runtimeErr && response?.ok) {
+            showStatusBanner({
+              title: `${titlePrefix} — Post Link Saved`,
+              message: `Added ${url} to PostRouter automatically.`,
+              tone: 'success',
+              reminders: [],
+            });
+          } else {
+            const reason = runtimeErr || response?.error || 'Could not reach PostRouter.';
+            showStatusBanner({
+              title: `${titlePrefix} — Copy Link Manually`,
+              message: `Captured ${url}, but PostRouter did not confirm saving (${reason}).`,
+              tone: 'warning',
+              copyText: url,
+              reminders: [],
+            });
+          }
+        }
+      );
     };
 
     const scanOnce = () => {

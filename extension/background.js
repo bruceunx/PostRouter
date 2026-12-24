@@ -4,6 +4,7 @@
 
 const pendingJobs = new Map();
 const captureJobs = new Map();
+const CAPTURE_STORAGE_KEY = 'postrouter_capture_jobs';
 const CAPTURE_TTL_MS = 30 * 60 * 1000;
 
 function isCreatedPostUrl(platform, rawUrl) {
@@ -73,35 +74,129 @@ function isCreatedPostUrl(platform, rawUrl) {
   }
 }
 
-function pruneCaptureJobs() {
+async function readStoredCaptureMap() {
+  try {
+    const data = await chrome.storage.session.get([CAPTURE_STORAGE_KEY]);
+    const raw = data?.[CAPTURE_STORAGE_KEY];
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeStoredCaptureMap(mapObj) {
+  try {
+    await chrome.storage.session.set({ [CAPTURE_STORAGE_KEY]: mapObj });
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function pruneCaptureJobs() {
   const cutoff = Date.now() - CAPTURE_TTL_MS;
   for (const [tabId, job] of captureJobs.entries()) {
     if (!job || job.createdAt < cutoff) {
       captureJobs.delete(tabId);
     }
   }
+  const stored = await readStoredCaptureMap();
+  let dirty = false;
+  for (const [key, job] of Object.entries(stored)) {
+    if (!job || typeof job.createdAt !== 'number' || job.createdAt < cutoff) {
+      delete stored[key];
+      dirty = true;
+    }
+  }
+  if (dirty) {
+    await writeStoredCaptureMap(stored);
+  }
+}
+
+async function saveCaptureJob(tabId, job) {
+  if (tabId == null || !job) return;
+  const slim = {
+    handoffId: job.handoffId,
+    apiOrigin: job.apiOrigin,
+    mediaToken: job.mediaToken,
+    platform: job.platform || job.payload?.platform,
+    mediaCount: typeof job.mediaCount === 'number' ? job.mediaCount : (job.files?.length ?? 0),
+    createdAt: job.createdAt || Date.now(),
+    publishClickedAt: job.publishClickedAt ?? null,
+    captured: Boolean(job.captured),
+    publishedUrl: job.publishedUrl ?? null,
+  };
+  captureJobs.set(tabId, slim);
+  const stored = await readStoredCaptureMap();
+  const cutoff = Date.now() - CAPTURE_TTL_MS;
+  for (const [key, existing] of Object.entries(stored)) {
+    if (!existing || typeof existing.createdAt !== 'number' || existing.createdAt < cutoff) {
+      delete stored[key];
+    }
+  }
+  stored[String(tabId)] = slim;
+  await writeStoredCaptureMap(stored);
+}
+
+async function getCaptureJob(tabId) {
+  if (tabId == null) return null;
+  const cutoff = Date.now() - CAPTURE_TTL_MS;
+  const mem = captureJobs.get(tabId);
+  if (mem && mem.createdAt >= cutoff) return mem;
+  const stored = await readStoredCaptureMap();
+  const found = stored[String(tabId)];
+  if (found && typeof found.createdAt === 'number' && found.createdAt >= cutoff) {
+    captureJobs.set(tabId, found);
+    return found;
+  }
+  return null;
+}
+
+async function deleteCaptureJob(tabId) {
+  if (tabId == null) return;
+  captureJobs.delete(tabId);
+  const stored = await readStoredCaptureMap();
+  if (Object.prototype.hasOwnProperty.call(stored, String(tabId))) {
+    delete stored[String(tabId)];
+    await writeStoredCaptureMap(stored);
+  }
 }
 
 async function finalizePublishCapture(tabId, job, rawUrl, note) {
-  if (!job || job.captured) return false;
-  if (!isCreatedPostUrl(job.payload.platform, rawUrl)) return false;
-  job.captured = true;
-  captureJobs.delete(tabId);
+  if (!job) {
+    return { ok: false, error: 'Tracking session expired or missing.' };
+  }
+  if (job.captured) {
+    return { ok: true, alreadyCaptured: true, publishedUrl: job.publishedUrl || rawUrl };
+  }
+  const platform = job.platform || job.payload?.platform;
+  if (!isCreatedPostUrl(platform, rawUrl)) {
+    return { ok: false, error: 'URL did not match a published post permalink.' };
+  }
   const cleanUrl = rawUrl.trim();
-  const finalNote = note || `Captured live link on ${job.payload.platform}.`;
-  await reportEvent(job.apiOrigin, job.mediaToken, 'publish_captured', finalNote, cleanUrl);
+  const finalNote = note || `Captured live link on ${platform}.`;
+  const report = await reportEvent(job.apiOrigin, job.mediaToken, 'publish_captured', finalNote, cleanUrl);
+  if (!report.ok) {
+    return {
+      ok: false,
+      error: report.error || `Server rejected link (HTTP ${report.status || 'network'}).`,
+      publishedUrl: cleanUrl,
+    };
+  }
+  job.captured = true;
+  job.publishedUrl = cleanUrl;
+  await deleteCaptureJob(tabId);
   await chrome.storage.session.set({
     lastHandoff: {
       handoffId: job.handoffId,
-      platform: job.payload.platform,
-      mediaCount: job.files.length,
+      platform,
+      mediaCount: typeof job.mediaCount === 'number' ? job.mediaCount : (job.files?.length ?? 0),
       status: 'published',
       publishedUrl: cleanUrl,
       note: finalNote,
       updatedAt: new Date().toISOString(),
     },
   });
-  return true;
+  return { ok: true, publishedUrl: cleanUrl };
 }
 
 function arrayBufferToBase64(buffer) {
@@ -206,19 +301,35 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
 }
 
 async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl) {
-  if (!apiOrigin || !mediaToken) return;
+  if (!apiOrigin || !mediaToken) {
+    return { ok: false, status: 0, error: 'Missing handoff credentials.' };
+  }
   try {
     const body = publishedUrl ? { eventType, note, publishedUrl } : { eventType, note };
-    await fetch(`${apiOrigin}/api/extension/handoffs/event`, {
+    const res = await fetch(`${apiOrigin}/api/extension/handoffs/event`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${mediaToken}`,
       },
       body: JSON.stringify(body),
+      cache: 'no-store',
     });
-  } catch {
-    // Non-fatal telemetry failure
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: data?.error || `HTTP ${res.status}`,
+      };
+    }
+    return { ok: true, status: res.status };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err?.message || 'Network error reaching PostRouter.',
+    };
   }
 }
 
@@ -305,8 +416,8 @@ async function executeHandoff({ apiOrigin, token }) {
     createdAt: Date.now(),
   };
   pendingJobs.set(tab.id, job);
-  pruneCaptureJobs();
-  captureJobs.set(tab.id, { ...job, publishClickedAt: null, captured: false });
+  await pruneCaptureJobs();
+  await saveCaptureJob(tab.id, { ...job, publishClickedAt: null, captured: false });
 
   await chrome.storage.session.set({
     lastHandoff: {
@@ -464,22 +575,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'POSTROUTER_PUBLISH_CLICKED') {
     const tabId = sender.tab?.id;
-    const job = tabId != null ? captureJobs.get(tabId) : null;
-    if (job && !job.captured) {
-      job.publishClickedAt = Date.now();
-    }
-    sendResponse({ ok: true });
-    return false;
+    (async () => {
+      const job = await getCaptureJob(tabId);
+      if (job && !job.captured) {
+        job.publishClickedAt = Date.now();
+        await saveCaptureJob(tabId, job);
+      }
+      sendResponse({ ok: Boolean(job) });
+    })();
+    return true;
   }
 
   if (message.type === 'POSTROUTER_PUBLISH_CAPTURED') {
     const tabId = sender.tab?.id;
-    const job = tabId != null ? captureJobs.get(tabId) : null;
-    if (job && !job.captured && typeof message.publishedUrl === 'string') {
-      void finalizePublishCapture(tabId, job, message.publishedUrl, message.note);
-    }
-    sendResponse({ ok: true });
-    return false;
+    (async () => {
+      const job = await getCaptureJob(tabId);
+      if (!job) {
+        sendResponse({
+          ok: false,
+          error: 'Tracking session expired or was cleared — re-open from PostRouter.',
+        });
+        return;
+      }
+      if (typeof message.publishedUrl !== 'string') {
+        sendResponse({ ok: false, error: 'Missing published URL.' });
+        return;
+      }
+      const result = await finalizePublishCapture(tabId, job, message.publishedUrl, message.note);
+      sendResponse(result);
+    })();
+    return true;
   }
 
   if (message.type === 'POSTROUTER_GET_STATUS') {
@@ -496,20 +621,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // ONLY after the user manually clicked Publish/Post in that tab (publishClickedAt within 2 min).
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!changeInfo?.url) return;
-  const job = captureJobs.get(tabId);
-  if (!job || job.captured || !job.publishClickedAt) return;
-  if (Date.now() - job.publishClickedAt > 2 * 60 * 1000) return;
-  if (isCreatedPostUrl(job.payload.platform, changeInfo.url)) {
-    void finalizePublishCapture(
-      tabId,
-      job,
-      changeInfo.url,
-      `Auto-captured after posting on ${job.payload.platform}.`
-    );
-  }
+  void (async () => {
+    const job = await getCaptureJob(tabId);
+    if (!job || job.captured || !job.publishClickedAt) return;
+    if (Date.now() - job.publishClickedAt > 2 * 60 * 1000) return;
+    const platform = job.platform || job.payload?.platform;
+    if (isCreatedPostUrl(platform, changeInfo.url)) {
+      await finalizePublishCapture(
+        tabId,
+        job,
+        changeInfo.url,
+        `Auto-captured after posting on ${platform}.`
+      );
+    }
+  })();
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   pendingJobs.delete(tabId);
-  captureJobs.delete(tabId);
+  void deleteCaptureJob(tabId);
 });

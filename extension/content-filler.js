@@ -647,6 +647,199 @@
     };
   }
 
+  function hasRedditGalleryDisallowedMessage() {
+    const pattern =
+      /doesn['’]?t allow galler|does not allow galler|galler(?:y|ies)\s+(?:are\s+)?(?:not allowed|disabled|aren['’]t allowed)|no gallery|cannot post multiple|can['’]t post multiple|only\s+(?:1|one)\s+image/i;
+    for (const root of collectDeepRoots(document)) {
+      try {
+        for (const el of root.querySelectorAll('span, div, p, faceplate-alert, [role="alert"]')) {
+          if (el.closest('#postrouter-fill-banner')) continue;
+          if (el.children.length > 3) continue;
+          if (!isVisible(el)) continue;
+          const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (text && text.length <= 160 && pattern.test(text)) {
+            return true;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return false;
+  }
+
+  function countRedditMediaPreviews() {
+    const seen = new Set();
+    const selectors = [
+      'img[src^="blob:"]',
+      'video[src^="blob:"]',
+      'shreddit-media-embed',
+      'figure img',
+      '[data-testid*="image-preview"]',
+      '[data-test-id*="image"]',
+      'img[alt*="Image"]',
+    ];
+    for (const root of collectDeepRoots(document)) {
+      for (const sel of selectors) {
+        try {
+          for (const el of root.querySelectorAll(sel)) {
+            if (el.closest('#postrouter-fill-banner')) continue;
+            if (!isVisible(el)) continue;
+            seen.add(el);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return seen.size;
+  }
+
+  async function waitForRedditMediaState(beforeCount, timeoutMs = 2000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (hasRedditGalleryDisallowedMessage()) {
+        return 'gallery_disallowed';
+      }
+      if (countRedditMediaPreviews() > beforeCount) {
+        return 'mounted';
+      }
+      await sleep(200);
+    }
+    return 'unknown';
+  }
+
+  async function attachMediaFilesForReddit(editorEl, composerRoot, mediaSelectors, fileObjects) {
+    const mainFile =
+      fileObjects.find((f) => String(f.type || '').toLowerCase().startsWith('image/')) ||
+      fileObjects[0];
+    const hasMultiple = fileObjects.length > 1;
+    const beforeCount = countRedditMediaPreviews();
+
+    let fileInput =
+      queryDeepFirst(
+        ['input[type="file"][accept*="image"]', ...mediaSelectors, 'input[type="file"]'],
+        composerRoot || document
+      ) ||
+      findScopedMediaInput(editorEl, composerRoot, mediaSelectors);
+
+    // If no input mounted yet, click Reddit's "Image" / "Images & Video" button inside composer
+    if (!fileInput) {
+      const imgBtn = queryDeepFirst(
+        [
+          'button[aria-label*="Image" i]',
+          'button[aria-label*="media" i]',
+          'div[role="button"][aria-label*="Image" i]',
+          'button[id*="image" i]',
+        ],
+        composerRoot || document
+      );
+      if (imgBtn && isVisible(imgBtn)) {
+        try {
+          singleClick(imgBtn);
+          fileInput = await waitForDeepSelector(
+            ['input[type="file"][accept*="image"]', ...mediaSelectors, 'input[type="file"]'],
+            3000,
+            composerRoot || document
+          );
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const galleryBlocked =
+      hasMultiple &&
+      ((fileInput && !fileInput.multiple) || hasRedditGalleryDisallowedMessage());
+
+    if (fileInput) {
+      if (galleryBlocked) {
+        try {
+          setFileInputFiles(fileInput, [mainFile], ['input', 'change']);
+          return {
+            attached: 1,
+            method: 'file_input_main_only',
+            singleFallback: true,
+            totalRequested: fileObjects.length,
+            mainFileName: mainFile.name,
+          };
+        } catch {
+          // fall through to paste fallback
+        }
+      } else {
+        try {
+          setFileInputFiles(fileInput, fileObjects, ['input', 'change']);
+          if (hasMultiple) {
+            const state = await waitForRedditMediaState(beforeCount, 2200);
+            if (state === 'gallery_disallowed' || (state === 'unknown' && (!fileInput.files || fileInput.files.length === 0))) {
+              setFileInputFiles(fileInput, [mainFile], ['input', 'change']);
+              return {
+                attached: 1,
+                method: 'file_input_main_only',
+                singleFallback: true,
+                totalRequested: fileObjects.length,
+                mainFileName: mainFile.name,
+              };
+            }
+          }
+          return { attached: fileObjects.length, method: 'file_input' };
+        } catch {
+          // fall through to paste fallback
+        }
+      }
+    }
+
+    if (editorEl) {
+      const pasteFiles = galleryBlocked ? [mainFile] : fileObjects;
+      try {
+        const dt = buildDataTransfer(pasteFiles);
+        editorEl.focus();
+        editorEl.dispatchEvent(
+          new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        if (galleryBlocked) {
+          return {
+            attached: 1,
+            method: 'paste_main_only',
+            singleFallback: true,
+            totalRequested: fileObjects.length,
+            mainFileName: mainFile.name,
+          };
+        }
+        if (hasMultiple) {
+          const state = await waitForRedditMediaState(beforeCount, 2000);
+          if (state === 'gallery_disallowed') {
+            const singleDt = buildDataTransfer([mainFile]);
+            editorEl.focus();
+            editorEl.dispatchEvent(
+              new ClipboardEvent('paste', {
+                clipboardData: singleDt,
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+            return {
+              attached: 1,
+              method: 'paste_main_only',
+              singleFallback: true,
+              totalRequested: fileObjects.length,
+              mainFileName: mainFile.name,
+            };
+          }
+        }
+        return { attached: pasteFiles.length, method: 'paste_event' };
+      } catch {
+        // fall through
+      }
+    }
+
+    return { attached: 0, method: 'unavailable' };
+  }
+
   async function attachMediaFiles(editorEl, composerRoot, selectors, filePayloads, payload) {
     if (!Array.isArray(filePayloads) || filePayloads.length === 0) {
       return { attached: 0, method: 'none' };
@@ -657,6 +850,10 @@
 
     if (isXPlatform(payload)) {
       return attachMediaFilesForX(editorEl, composerRoot, mediaSelectors, fileObjects);
+    }
+
+    if (isRedditPlatform(payload)) {
+      return attachMediaFilesForReddit(editorEl, composerRoot, mediaSelectors, fileObjects);
     }
 
     const isDialogRoot = Boolean(
@@ -2517,7 +2714,10 @@
         mediaResult = await attachMediaFiles(editorEl, composerRoot, selectors, files, payload);
       }
     }
-    const allMediaAttached = !files.length || mediaResult.attached >= files.length;
+    const allMediaAttached =
+      !files.length ||
+      mediaResult.attached >= files.length ||
+      Boolean(mediaResult.singleFallback && mediaResult.attached >= 1);
 
     // 7. If editor only appeared after media mount, re-resolve inside the same composer root and retry
     if (
@@ -2560,6 +2760,11 @@
       }
     }
     const reminders = [...(selectors?.checklistReminders || [])];
+    if (mediaResult.singleFallback && mediaResult.totalRequested > 1) {
+      reminders.unshift(
+        `This Reddit community doesn't allow galleries — uploaded the main image (${mediaResult.mainFileName || 'first image'}) instead of all ${mediaResult.totalRequested} files.`
+      );
+    }
     if (payload.aiDisclosureRequired) {
       reminders.unshift('Required: tick the AI-generated content disclosure box before posting.');
     }

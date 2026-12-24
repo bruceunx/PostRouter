@@ -528,7 +528,14 @@ export function PostEditorPage({
     if (!activeVariant) return [];
     const serverMediaMap = new Map(serverMedia.map((m) => [m.id, m]));
     const localMediaMap = new Map(data.media.map((m) => [m.id, m]));
-    return activeVariant.mediaAssetIds
+    const orderedIds =
+      activeVariant.coverAssetId && activeVariant.mediaAssetIds.includes(activeVariant.coverAssetId)
+        ? [
+            activeVariant.coverAssetId,
+            ...activeVariant.mediaAssetIds.filter((id) => id !== activeVariant.coverAssetId),
+          ]
+        : activeVariant.mediaAssetIds;
+    return orderedIds
       .map((id) => {
         const srv = serverMediaMap.get(id);
         if (srv && !srv.deletedAt && !srv.storageDeletedAt) {
@@ -1261,9 +1268,44 @@ export function PostEditorPage({
                                 {lang === 'zh' ? '无文件' : 'No file'}
                               </span>
                             )}
+                            {selected &&
+                              activeVariant.platform === 'reddit' &&
+                              activeVariant.mediaAssetIds.length > 1 &&
+                              (activeVariant.coverAssetId
+                                ? activeVariant.coverAssetId === asset.id
+                                : activeVariant.mediaAssetIds[0] === asset.id) && (
+                                <span className="absolute left-1 top-1 rounded bg-[#1D4ED8] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  {lang === 'zh' ? '主图' : 'Main'}
+                                </span>
+                              )}
                           </div>
-                          <div className="truncate px-2 py-1 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
-                            {asset.originalFilename}
+                          <div className="flex items-center justify-between gap-1 px-2 py-1 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
+                            <span className="truncate">{asset.originalFilename}</span>
+                            {selected &&
+                              activeVariant.platform === 'reddit' &&
+                              activeVariant.mediaAssetIds.length > 1 &&
+                              (activeVariant.coverAssetId
+                                ? activeVariant.coverAssetId !== asset.id
+                                : activeVariant.mediaAssetIds[0] !== asset.id) && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    updateVariant(existingPost.id, activeVariant.id, { coverAssetId: asset.id });
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      updateVariant(existingPost.id, activeVariant.id, { coverAssetId: asset.id });
+                                    }
+                                  }}
+                                  className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                                >
+                                  {lang === 'zh' ? '设主图' : 'Set main'}
+                                </span>
+                              )}
                           </div>
                           {selected && (
                             <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1D4ED8] text-white">

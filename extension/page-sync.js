@@ -418,55 +418,234 @@
     return Array.from(map.values()).slice(0, 60);
   }
 
-  function extractX() {
-    const items = [];
-    for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
-      const statusLink = article.querySelector('a[href*="/status/"]');
-      const href = statusLink ? safeHttpsUrl(statusLink.getAttribute('href')) : null;
-      if (!href) continue;
-      const idMatch = /\/status\/(\d+)/.exec(href);
-      if (!idMatch) continue;
-      const canonical = href.split('?')[0].replace(/\/(photo|video|analytics).*$/, '');
-      const textEl = article.querySelector('[data-testid="tweetText"]');
-      const timeEl = article.querySelector('time[datetime]');
-      const replyEl = article.querySelector('[data-testid="reply"]');
-      const retweetEl = article.querySelector('[data-testid="retweet"], [data-testid="unretweet"]');
-      const likeEl = article.querySelector('[data-testid="like"], [data-testid="unlike"]');
-      const viewsLink = article.querySelector('a[href*="/analytics"]');
-      const mediaImg = article.querySelector('[data-testid="tweetPhoto"] img, video[poster]');
-      const thumbnailUrl = mediaImg
-        ? mediaImg.tagName === 'VIDEO'
-          ? safeHttpsUrl(mediaImg.getAttribute('poster'))
-          : safeThumbUrl(mediaImg)
-        : null;
-      const hasVideo = Boolean(article.querySelector('video, [data-testid="videoPlayer"]'));
-      const { title, excerpt } = extractTitleExcerpt(textEl?.textContent, `X Post ${idMatch[1]}`);
-      const authorMatch = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/status\//i.exec(canonical);
-      const authorHandle = authorMatch ? `@${authorMatch[1]}` : undefined;
-      const publishedAt =
-        parseDateIso(timeEl?.getAttribute('datetime')) ||
-        decodeXSnowflakeIso(idMatch[1]) ||
-        '';
-      items.push({
-        platform: 'x',
-        externalKey: `url:${canonical}`,
-        externalId: idMatch[1],
-        externalUrl: canonical,
-        accountHandle: authorHandle,
-        title,
-        excerpt,
-        thumbnailUrl: thumbnailUrl || undefined,
-        mediaType: hasVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
-        platformStatus: 'published',
-        metrics: {
-          views: parseCompactCount(viewsLink?.getAttribute('aria-label') || viewsLink?.textContent),
-          likes: parseCompactCount(likeEl?.getAttribute('aria-label') || likeEl?.textContent),
-          comments: parseCompactCount(replyEl?.getAttribute('aria-label') || replyEl?.textContent),
-          shares: parseCompactCount(retweetEl?.getAttribute('aria-label') || retweetEl?.textContent),
-        },
-        publishedAt,
-      });
+  function parseXStatusUrl(rawHref) {
+    const href = safeHttpsUrl(rawHref);
+    if (!href) return null;
+    let parsed;
+    try {
+      parsed = new URL(href);
+    } catch {
+      return null;
     }
+    const host = parsed.hostname.toLowerCase().replace(/^(?:www\.|mobile\.|m\.)/, '');
+    if (host !== 'x.com' && host !== 'twitter.com') return null;
+    const path = parsed.pathname;
+    const userMatch = /^\/([A-Za-z0-9_]{1,30})\/status\/(\d{5,25})(?:\/|$)/i.exec(path);
+    if (userMatch && userMatch[1].toLowerCase() !== 'i') {
+      return {
+        id: userMatch[2],
+        url: `https://x.com/${userMatch[1]}/status/${userMatch[2]}`,
+        authorHandle: `@${userMatch[1]}`,
+      };
+    }
+    const webMatch = /\/status\/(\d{5,25})(?:\/|$)/i.exec(path);
+    if (webMatch) {
+      return {
+        id: webMatch[1],
+        url: `https://x.com/i/web/status/${webMatch[1]}`,
+        authorHandle: undefined,
+      };
+    }
+    return null;
+  }
+
+  function isInsideNestedQuote(el, card) {
+    let cur = el?.parentElement;
+    while (cur && cur !== card) {
+      if (
+        cur.getAttribute?.('data-testid') === 'quoteTweet' ||
+        (cur.getAttribute?.('role') === 'link' && cur.querySelector?.('[data-testid="tweetText"]'))
+      ) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function pickXStatusLink(card, preferredHandle) {
+    const links = Array.from(card.querySelectorAll('a[href*="/status/"]'));
+    const candidates = [];
+    for (const a of links) {
+      const resolved = parseXStatusUrl(a.getAttribute('href'));
+      if (!resolved) continue;
+      const inQuote = isInsideNestedQuote(a, card);
+      const hasTime = Boolean(a.querySelector('time'));
+      const isAnalytics = /\/analytics(?:\/|$|\?)/i.test(a.getAttribute('href') || '');
+      const matchesProfile = Boolean(
+        preferredHandle &&
+          resolved.authorHandle &&
+          resolved.authorHandle.toLowerCase() === preferredHandle.toLowerCase()
+      );
+      candidates.push({ a, resolved, inQuote, hasTime, isAnalytics, matchesProfile });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((x, y) => {
+      const score = (c) =>
+        (c.inQuote ? 0 : 100) +
+        (c.hasTime ? 40 : 0) +
+        (c.isAnalytics ? 30 : 0) +
+        (c.matchesProfile ? 10 : 0);
+      return score(y) - score(x);
+    });
+    return candidates[0];
+  }
+
+  function extractXMetrics(card) {
+    const replyEl = card.querySelector(
+      '[data-testid="reply"], button[aria-label*="repl" i], button[aria-label*="回复" i]'
+    );
+    const retweetEl = card.querySelector(
+      '[data-testid="retweet"], [data-testid="unretweet"], button[aria-label*="repost" i], button[aria-label*="retweet" i], button[aria-label*="转帖" i], button[aria-label*="转发" i]'
+    );
+    const likeEl = card.querySelector(
+      '[data-testid="like"], [data-testid="unlike"], button[aria-label*="like" i], button[aria-label*="喜欢" i], button[aria-label*="赞" i]'
+    );
+    const viewsLink = card.querySelector(
+      'a[href*="/analytics"], [aria-label*="view" i], [aria-label*="查看" i], [aria-label*="浏览" i]'
+    );
+    const groupLabel = Array.from(card.querySelectorAll('[role="group"][aria-label]'))
+      .map((g) => g.getAttribute('aria-label') || '')
+      .join(' ');
+    const views =
+      parseCompactCount(viewsLink?.getAttribute('aria-label') || viewsLink?.textContent) ||
+      extractMetricByKeywords(groupLabel, ['views', 'view', '查看', '浏览']);
+    const likes =
+      parseCompactCount(likeEl?.getAttribute('aria-label') || likeEl?.textContent) ||
+      extractMetricByKeywords(groupLabel, ['likes', 'like', '喜欢', '赞']);
+    const comments =
+      parseCompactCount(replyEl?.getAttribute('aria-label') || replyEl?.textContent) ||
+      extractMetricByKeywords(groupLabel, ['replies', 'reply', '回复']);
+    const shares =
+      parseCompactCount(retweetEl?.getAttribute('aria-label') || retweetEl?.textContent) ||
+      extractMetricByKeywords(groupLabel, ['reposts', 'repost', 'retweets', 'retweet', '转帖', '转发']);
+    return { views, likes, comments, shares };
+  }
+
+  function buildXItemFromCard(card, picked, pageAccount) {
+    const { resolved, a: statusAnchor } = picked;
+    const textEl =
+      Array.from(card.querySelectorAll('[data-testid="tweetText"]')).find(
+        (el) => !isInsideNestedQuote(el, card)
+      ) ||
+      Array.from(card.querySelectorAll('div[lang], p[lang], span[lang]')).find(
+        (el) => !isInsideNestedQuote(el, card) && cleanText(el.textContent, 40).length >= 2
+      );
+    const rawText = textEl?.textContent || '';
+    const { title, excerpt } = extractTitleExcerpt(
+      rawText || card.textContent,
+      `X Post ${resolved.id}`
+    );
+    const timeEl =
+      statusAnchor?.querySelector('time[datetime]') ||
+      card.querySelector('time[datetime]') ||
+      statusAnchor?.querySelector('time') ||
+      card.querySelector('time');
+    const publishedAt =
+      parseDateIso(timeEl?.getAttribute?.('datetime')) ||
+      parseDateIso(timeEl?.textContent) ||
+      decodeXSnowflakeIso(resolved.id) ||
+      '';
+    const mediaEl =
+      card.querySelector('[data-testid="tweetPhoto"] img, video[poster]') ||
+      card.querySelector(
+        'img[src*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/ext_tw_video_thumb/"], img[src*="pbs.twimg.com/amplify_video_thumb/"]'
+      ) ||
+      Array.from(card.querySelectorAll('img')).find((img) => {
+        const src = img.currentSrc || img.getAttribute('src') || '';
+        if (!src || /profile_images|emoji|hashflags|twimg\.com\/semantic_core/i.test(src)) return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width === 0 || rect.width >= 80;
+      });
+    const thumbnailUrl = mediaEl
+      ? mediaEl.tagName === 'VIDEO'
+        ? safeHttpsUrl(mediaEl.getAttribute('poster'))
+        : safeThumbUrl(mediaEl)
+      : null;
+    const hasVideo = Boolean(card.querySelector('video, [data-testid="videoPlayer"]'));
+    return {
+      platform: 'x',
+      externalKey: `url:${resolved.url}`,
+      externalId: resolved.id,
+      externalUrl: resolved.url,
+      accountHandle: resolved.authorHandle || pageAccount?.handle || undefined,
+      title,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: hasVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: 'published',
+      metrics: extractXMetrics(card),
+      publishedAt,
+    };
+  }
+
+  function findXCardForLink(linkEl) {
+    const preferred = linkEl.closest?.('article, [role="article"], [data-testid="cellInnerDiv"]');
+    if (preferred) return preferred;
+    let cur = linkEl;
+    let best = linkEl.parentElement || linkEl;
+    for (let depth = 0; depth < 6 && cur && cur.parentElement; depth++) {
+      const parent = cur.parentElement;
+      if (parent.tagName === 'BODY' || parent.tagName === 'MAIN') break;
+      const ids = new Set();
+      for (const a of parent.querySelectorAll('a[href*="/status/"]')) {
+        const parsed = parseXStatusUrl(a.getAttribute('href'));
+        if (parsed) ids.add(parsed.id);
+      }
+      if (ids.size > 1) break;
+      best = parent;
+      cur = parent;
+    }
+    return best;
+  }
+
+  function extractX(pageAccount) {
+    const items = [];
+    const roots = collectSyncRoots(document);
+    const preferredHandle = pageAccount?.handle;
+
+    // Pass 1: standard X tweet articles
+    for (const root of roots) {
+      for (const article of root.querySelectorAll('article[data-testid="tweet"]')) {
+        const picked = pickXStatusLink(article, preferredHandle);
+        if (!picked) continue;
+        items.push(buildXItemFromCard(article, picked, pageAccount));
+      }
+    }
+
+    // Pass 2: plain <article> / [role="article"] (handles layouts without data-testid="tweet")
+    if (items.length === 0) {
+      for (const root of roots) {
+        for (const article of root.querySelectorAll('article, [role="article"]')) {
+          const picked = pickXStatusLink(article, preferredHandle);
+          if (!picked) continue;
+          items.push(buildXItemFromCard(article, picked, pageAccount));
+        }
+      }
+    }
+
+    // Pass 3: timeline cell containers or raw status links
+    if (items.length === 0) {
+      for (const root of roots) {
+        for (const cell of root.querySelectorAll('[data-testid="cellInnerDiv"]')) {
+          const picked = pickXStatusLink(cell, preferredHandle);
+          if (!picked) continue;
+          items.push(buildXItemFromCard(cell, picked, pageAccount));
+        }
+      }
+    }
+
+    if (items.length === 0) {
+      for (const root of roots) {
+        for (const a of root.querySelectorAll('a[href*="/status/"]')) {
+          const resolved = parseXStatusUrl(a.getAttribute('href'));
+          if (!resolved) continue;
+          const card = findXCardForLink(a);
+          items.push(buildXItemFromCard(card, { resolved, a }, pageAccount));
+        }
+      }
+    }
+
     return items;
   }
 
@@ -718,6 +897,10 @@
     let rows = 0;
     let articles = 0;
     let iframes = 0;
+    let tweetTestIds = 0;
+    let statusLinks = 0;
+    let timeEls = 0;
+    let firstArticleInfo = '';
     for (const root of roots) {
       links += root.querySelectorAll('a[href]').length;
       urnLinks += root.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"], a[href*="/posts/"], a[href*="/feed/update/"]').length;
@@ -725,8 +908,29 @@
       rows += root.querySelectorAll('tr, [role="row"]').length;
       articles += root.querySelectorAll('article').length;
       iframes += root.querySelectorAll('iframe').length;
+      if (platform === 'x') {
+        tweetTestIds += root.querySelectorAll('[data-testid="tweet"]').length;
+        statusLinks += root.querySelectorAll('a[href*="/status/"]').length;
+        timeEls += root.querySelectorAll('time').length;
+        if (!firstArticleInfo) {
+          const art = root.querySelector('article');
+          if (art) {
+            const testId = art.getAttribute('data-testid') || '';
+            const role = art.getAttribute('role') || '';
+            const sampleHrefs = Array.from(art.querySelectorAll('a[href]'))
+              .slice(0, 4)
+              .map((a) => String(a.getAttribute('href') || '').slice(0, 48))
+              .join('|');
+            firstArticleInfo = ` tid=${testId || 'none'} role=${role || 'none'} a=[${sampleHrefs}]`;
+          }
+        }
+      }
     }
-    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}`;
+    const xExtra =
+      platform === 'x'
+        ? ` tweetTestIds=${tweetTestIds} statusLinks=${statusLinks} times=${timeEls}${firstArticleInfo}`
+        : '';
+    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}`;
   }
 
   function extractReddit() {
@@ -972,10 +1176,11 @@
     };
   }
 
+  const account = detectPageAccount(platform);
   let rawItems = [];
   switch (platform) {
     case 'x':
-      rawItems = extractX();
+      rawItems = extractX(account);
       break;
     case 'linkedin':
       rawItems = extractLinkedIn();
@@ -1030,7 +1235,6 @@
       break;
   }
 
-  const account = detectPageAccount(platform);
   const items = dedupeItems(rawItems).map((item) => ({
     ...item,
     accountHandle: item.accountHandle || account?.handle || undefined,

@@ -1,4 +1,5 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { Image as ImageIcon, X } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { getSessionToken } from '@/src/lib/auth';
@@ -237,6 +238,7 @@ export function Modal({
   description,
   children,
   wide,
+  closeOnBackdropClick = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -244,21 +246,44 @@ export function Modal({
   description?: string;
   children: ReactNode;
   wide?: boolean;
+  closeOnBackdropClick?: boolean;
 }) {
+  const backdropMouseDownRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      backdropMouseDownRef.current = false;
+    }
+  }, [open]);
+
   if (!open) return null;
-  return (
+
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        const shouldClose =
+          closeOnBackdropClick &&
+          backdropMouseDownRef.current &&
+          e.target === e.currentTarget;
+        backdropMouseDownRef.current = false;
+        if (shouldClose) {
+          onClose();
+        }
+      }}
     >
       <div
         className={cn(
           'max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#E4E7EC] bg-white p-6 shadow-xl dark:border-[#334155] dark:bg-[#111827]',
           wide ? 'max-w-3xl' : 'max-w-lg'
         )}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-start justify-between gap-4 border-b border-[#E4E7EC] pb-4 dark:border-[#1E293B]">
@@ -283,6 +308,9 @@ export function Modal({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalContent;
+  return createPortal(modalContent, document.body);
 }
 
 export function PageHeader({

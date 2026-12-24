@@ -135,6 +135,7 @@ export function SettingsPage() {
 
   const handleSaveAccount = (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     const displayName = accDisplayName.trim();
     const handle = accHandle.trim();
     if (!displayName) {
@@ -166,28 +167,32 @@ export function SettingsPage() {
       return;
     }
     setAccError(null);
-    if (editingAccount) {
-      updateAccount(editingAccount.id, {
-        platform: accPlatform,
-        displayName,
-        handle,
-        accountType: accType,
-        authMode: accAuthMode,
-        profileUrl,
-        creatorUrl,
-      });
-    } else {
-      addAccount({
-        platform: accPlatform,
-        displayName,
-        handle,
-        accountType: accType,
-        authMode: accAuthMode,
-        profileUrl,
-        creatorUrl,
-      });
+    try {
+      if (editingAccount) {
+        updateAccount(editingAccount.id, {
+          platform: accPlatform,
+          displayName,
+          handle,
+          accountType: accType,
+          authMode: accAuthMode,
+          profileUrl,
+          creatorUrl,
+        });
+      } else {
+        addAccount({
+          platform: accPlatform,
+          displayName,
+          handle,
+          accountType: accType,
+          authMode: accAuthMode,
+          profileUrl,
+          creatorUrl,
+        });
+      }
+      setAccountModalOpen(false);
+    } catch (err) {
+      setAccError(err instanceof Error ? err.message : 'Failed to save account.');
     }
-    setAccountModalOpen(false);
   };
 
   useEffect(() => {
@@ -656,6 +661,7 @@ export function SettingsPage() {
       {/* Add / Edit Social Account Modal */}
       <Modal
         open={accountModalOpen}
+        closeOnBackdropClick={false}
         onClose={() => {
           setAccountModalOpen(false);
           setConfirmDeleteAccount(false);
@@ -675,7 +681,7 @@ export function SettingsPage() {
             : 'You can add multiple accounts for the same platform (e.g. personal and brand pages).'
         }
       >
-        <form onSubmit={handleSaveAccount} className="space-y-4">
+        <form onSubmit={handleSaveAccount} noValidate className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">

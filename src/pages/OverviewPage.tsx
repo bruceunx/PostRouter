@@ -14,6 +14,7 @@ import {
   formatCopyPack,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
+  type SyncedExternalPost,
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
@@ -21,6 +22,7 @@ import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import { resolveSyncedPostAccount, SyncedPostPreviewModal } from '@/src/components/SyncedPostPreviewModal';
 import {
   getDefaultCustomRange,
   getYearMonthInTz,
@@ -34,6 +36,7 @@ export function OverviewPage() {
   const { lang, t } = useI18n();
   const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
+  const [previewPost, setPreviewPost] = useState<SyncedExternalPost | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +84,7 @@ export function OverviewPage() {
     return data.syncedPosts
       .filter((item) =>
         isInTimeframe(
-          item.publishedAt || item.syncedAt,
+          item.publishedAt || null,
           timeframe,
           nowMs,
           currentYearMonth,
@@ -91,8 +94,8 @@ export function OverviewPage() {
         )
       )
       .sort((a, b) => {
-        const ta = new Date(a.publishedAt || a.syncedAt).getTime() || 0;
-        const tb = new Date(b.publishedAt || b.syncedAt).getTime() || 0;
+        const ta = a.publishedAt ? new Date(a.publishedAt).getTime() || 0 : 0;
+        const tb = b.publishedAt ? new Date(b.publishedAt).getTime() || 0 : 0;
         return tb - ta;
       });
   }, [currentYearMonth, customRange, data.syncedPosts, data.timezone, nowMs, timeframe]);
@@ -142,7 +145,8 @@ export function OverviewPage() {
   const platformCoverage = useMemo(() => {
     return PLATFORM_VALUES.map((platform) => {
       const spec = PLATFORM_SPECS[platform];
-      const account = data.accounts.find((a) => a.platform === platform);
+      const platformAccounts = data.accounts.filter((a) => a.platform === platform);
+      const account = platformAccounts[0];
       const variants = filteredVariants.filter(({ variant }) => variant.platform === platform);
       const needsAi = variants.filter(
         ({ variant }) => variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed
@@ -150,7 +154,7 @@ export function OverviewPage() {
       const readyOrFilled = variants.filter(({ variant }) =>
         ['ready', 'reminded', 'filled'].includes(variant.status)
       ).length;
-      return { platform, spec, account, readyOrFilled, needsAi, total: variants.length };
+      return { platform, spec, account, accountCount: platformAccounts.length, readyOrFilled, needsAi, total: variants.length };
     });
   }, [data.accounts, filteredVariants]);
 
@@ -559,7 +563,7 @@ export function OverviewPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-                  {platformCoverage.map(({ platform, spec, account, readyOrFilled, needsAi }) => (
+                  {platformCoverage.map(({ platform, spec, account, accountCount, readyOrFilled, needsAi }) => (
                     <tr
                       key={platform}
                       className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
@@ -569,7 +573,11 @@ export function OverviewPage() {
                           {lang === 'zh' ? spec.nativeName : spec.name}
                         </div>
                         <div className="text-xs text-[#667085] dark:text-[#64748B]">
-                          {account?.handle ?? t.overview.notLinked}
+                          {account
+                            ? accountCount > 1
+                              ? `${account.handle} +${accountCount - 1}`
+                              : account.handle
+                            : t.overview.notLinked}
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-xs text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
@@ -617,39 +625,58 @@ export function OverviewPage() {
             </Surface>
           ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {recentSynced.map((item) => (
-              <Surface key={item.id} className="overflow-hidden flex flex-col">
-                <div className="h-36 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
-                  <SafeImage
-                    src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
-                    alt={item.title}
-                    fallbackLabel={lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
-                    className="h-full w-full"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col p-4">
-                  <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                    <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
-                      {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{item.source.replace(/_/g, ' ')}</span>
-                  </div>
-                  <h3 className="mt-1.5 line-clamp-2 text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                    {item.title}
-                  </h3>
-                  <div className="mt-auto pt-3 flex items-center gap-4 border-t border-[#E4E7EC] text-xs font-mono tabular-nums text-[#475467] dark:border-[#1E293B] dark:text-[#94A3B8]">
-                    <span>{formatNumber(item.metrics.views)} {t.overview.views}</span>
-                    <span>{formatNumber(item.metrics.likes)} {t.overview.likes}</span>
-                    <span>{formatNumber(item.metrics.shares)} {t.overview.shares}</span>
-                  </div>
-                </div>
-              </Surface>
-            ))}
+            {recentSynced.map((item) => {
+              const { label } = resolveSyncedPostAccount(item, data.accounts);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPreviewPost(item)}
+                  className="text-left cursor-pointer group"
+                >
+                  <Surface className="overflow-hidden flex h-full flex-col transition-colors group-hover:border-[#1D4ED8] dark:group-hover:border-[#60A5FA]">
+                    <div className="h-36 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
+                      <SafeImage
+                        src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
+                        alt={item.title}
+                        fallbackLabel={lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="flex flex-1 flex-col p-4">
+                      <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                        <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
+                          {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
+                        </span>
+                        {label && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{label}</span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="mt-1.5 line-clamp-2 text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+                        {item.title}
+                      </h3>
+                      <div className="mt-auto pt-3 flex items-center gap-4 border-t border-[#E4E7EC] text-xs font-mono tabular-nums text-[#475467] dark:border-[#1E293B] dark:text-[#94A3B8]">
+                        <span>{formatNumber(item.metrics.views)} {t.overview.views}</span>
+                        <span>{formatNumber(item.metrics.likes)} {t.overview.likes}</span>
+                        <span>{formatNumber(item.metrics.shares)} {t.overview.shares}</span>
+                      </div>
+                    </div>
+                  </Surface>
+                </button>
+              );
+            })}
           </div>
           )}
         </div>
       )}
+
+      <SyncedPostPreviewModal
+        post={previewPost ? data.syncedPosts.find((p) => p.id === previewPost.id) ?? previewPost : null}
+        onClose={() => setPreviewPost(null)}
+      />
     </div>
   );
 }

@@ -82,27 +82,298 @@
     return 0;
   }
 
+  function cleanPreviewText(raw, maxLen = 1200) {
+    return String(raw || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  function safeDateIsoFromMs(ms) {
+    const now = Date.now();
+    // Accept dates from 2005-01-01 up to 24h in the future
+    if (!Number.isFinite(ms) || ms < 1104537600000 || ms > now + 24 * 60 * 60 * 1000) {
+      return null;
+    }
+    return new Date(ms).toISOString();
+  }
+
+  function decodeLinkedInSnowflakeIso(urnOrId) {
+    const m = /(?:urn:li:(?:activity|ugcPost|share):)?(\d{18,20})/.exec(String(urnOrId || ''));
+    if (!m) return null;
+    try {
+      const ms = Number(BigInt(m[1]) >> 22n);
+      return safeDateIsoFromMs(ms);
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeXSnowflakeIso(idStr) {
+    if (!/^\d{15,22}$/.test(String(idStr || ''))) return null;
+    try {
+      const ms = Number((BigInt(idStr) >> 22n) + 1288834974657n);
+      return safeDateIsoFromMs(ms);
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeTikTokStyleSnowflakeIso(idStr) {
+    if (!/^\d{16,22}$/.test(String(idStr || ''))) return null;
+    try {
+      const sec = Number(BigInt(idStr) >> 32n);
+      return safeDateIsoFromMs(sec * 1000);
+    } catch {
+      return null;
+    }
+  }
+
   function parseDateIso(raw) {
-    if (!raw) return new Date().toISOString();
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'number') {
+      const ms = raw < 1e11 ? raw * 1000 : raw;
+      return safeDateIsoFromMs(ms);
+    }
     const s = String(raw).trim();
-    const direct = Date.parse(s);
-    if (Number.isFinite(direct) && direct > 946684800000) {
-      return new Date(direct).toISOString();
+    if (!s) return null;
+
+    // Pure numeric epoch string
+    if (/^\d{10,13}$/.test(s)) {
+      const num = Number(s);
+      return safeDateIsoFromMs(s.length === 10 ? num * 1000 : num);
     }
-    const ymd = /(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})/.exec(s);
+
+    // Strict ISO timestamp first
+    const isoMatch = /\b(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)\b/.exec(s);
+    if (isoMatch) {
+      const parsed = Date.parse(isoMatch[1]);
+      const safe = safeDateIsoFromMs(parsed);
+      if (safe) return safe;
+    }
+
+    // Direct full date parse (only when string looks short/date-like to avoid parsing random numbers)
+    if (s.length <= 48 && /[a-zA-Z]{3,}|[-/]/.test(s)) {
+      const direct = Date.parse(s);
+      const safe = safeDateIsoFromMs(direct);
+      if (safe) return safe;
+    }
+
+    // YYYY-MM-DD / YYYY/MM/DD / YYYY年MM月DD日 / YYYY.MM.DD
+    const ymd = /(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?/.exec(s);
     if (ymd) {
-      const d = new Date(Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])));
-      if (Number.isFinite(d.getTime())) return d.toISOString();
+      const d = Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+      const safe = safeDateIsoFromMs(d);
+      if (safe) return safe;
     }
-    return new Date().toISOString();
+
+    // English Month Day, Year (e.g. Dec 20, 2026 / December 20, 2026)
+    const months = {
+      jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+      may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+      sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+    };
+    const nowDate = new Date();
+    const mdy = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?\b/i.exec(s);
+    if (mdy) {
+      const month = months[mdy[1].toLowerCase()];
+      const day = Number(mdy[2]);
+      let year = mdy[3] ? Number(mdy[3]) : nowDate.getUTCFullYear();
+      let candidate = Date.UTC(year, month, day);
+      if (!mdy[3] && candidate > Date.now() + 2 * 24 * 60 * 60 * 1000) {
+        year -= 1;
+        candidate = Date.UTC(year, month, day);
+      }
+      const safe = safeDateIsoFromMs(candidate);
+      if (safe) return safe;
+    }
+
+    // Day Month Year (e.g. 20 Dec 2026)
+    const dmy = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(\d{4}))?\b/i.exec(s);
+    if (dmy) {
+      const month = months[dmy[2].toLowerCase()];
+      const day = Number(dmy[1]);
+      let year = dmy[3] ? Number(dmy[3]) : nowDate.getUTCFullYear();
+      let candidate = Date.UTC(year, month, day);
+      if (!dmy[3] && candidate > Date.now() + 2 * 24 * 60 * 60 * 1000) {
+        year -= 1;
+        candidate = Date.UTC(year, month, day);
+      }
+      const safe = safeDateIsoFromMs(candidate);
+      if (safe) return safe;
+    }
+
+    // Chinese Month/Day (e.g. 12月20日)
+    const mdZh = /(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(s);
+    if (mdZh) {
+      let year = nowDate.getUTCFullYear();
+      let candidate = Date.UTC(year, Number(mdZh[1]) - 1, Number(mdZh[2]));
+      if (candidate > Date.now() + 2 * 24 * 60 * 60 * 1000) {
+        year -= 1;
+        candidate = Date.UTC(year, Number(mdZh[1]) - 1, Number(mdZh[2]));
+      }
+      const safe = safeDateIsoFromMs(candidate);
+      if (safe) return safe;
+    }
+
+    // Relative times (English & Chinese)
+    const now = Date.now();
+    if (/^(just now|now)$/i.test(s) || /刚刚/.test(s)) {
+      return new Date(now).toISOString();
+    }
+    if (/\byesterday\b/i.test(s) || /昨天|昨日/.test(s)) {
+      return new Date(now - 24 * 60 * 60 * 1000).toISOString();
+    }
+    if (/前天/.test(s)) {
+      return new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+    }
+
+    const relZh = /(\d{1,3})\s*(分钟|小时|天|日|周|星期|个月|月|年)\s*前/.exec(s);
+    if (relZh) {
+      const n = Number(relZh[1]);
+      const u = relZh[2];
+      const mult =
+        u === '分钟' ? 60e3
+        : u === '小时' ? 3600e3
+        : u === '天' || u === '日' ? 86400e3
+        : u === '周' || u === '星期' ? 7 * 86400e3
+        : u === '个月' || u === '月' ? 30 * 86400e3
+        : 365 * 86400e3;
+      return safeDateIsoFromMs(now - n * mult);
+    }
+
+    const relEnLong = /\b(\d{1,3})\s*(sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)\s*(?:ago)?\b/i.exec(s);
+    if (relEnLong) {
+      const n = Number(relEnLong[1]);
+      const u = relEnLong[2].toLowerCase();
+      const mult =
+        u.startsWith('sec') ? 1e3
+        : u.startsWith('min') ? 60e3
+        : u.startsWith('h') ? 3600e3
+        : u.startsWith('d') ? 86400e3
+        : u.startsWith('w') ? 7 * 86400e3
+        : u.startsWith('mo') ? 30 * 86400e3
+        : 365 * 86400e3;
+      return safeDateIsoFromMs(now - n * mult);
+    }
+
+    // Compact tokens like "2d", "3w", "5h", "1mo", "1yr", "2d •"
+    const relCompact = /(?:^|[\s•·|,(])(\d{1,3})(mo|yr|y|w|d|h|m)(?=$|[\s•·|,).])/i.exec(s);
+    if (relCompact) {
+      const n = Number(relCompact[1]);
+      const u = relCompact[2].toLowerCase();
+      const mult =
+        u === 'm' ? 60e3
+        : u === 'h' ? 3600e3
+        : u === 'd' ? 86400e3
+        : u === 'w' ? 7 * 86400e3
+        : u === 'mo' ? 30 * 86400e3
+        : 365 * 86400e3;
+      return safeDateIsoFromMs(now - n * mult);
+    }
+
+    return null;
+  }
+
+  function detectPageAccount(platform) {
+    const path = window.location.pathname || '';
+    try {
+      switch (platform) {
+        case 'x': {
+          const m = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(path);
+          if (m && !/^(home|explore|notifications|messages|bookmarks|settings|compose|search|i)$/i.test(m[1])) {
+            const nameEl = document.querySelector('[data-testid="UserName"] span');
+            return {
+              handle: `@${m[1]}`,
+              displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}`,
+            };
+          }
+          break;
+        }
+        case 'linkedin': {
+          const companyMatch = /^\/company\/([^/?#]+)/i.exec(path);
+          if (companyMatch) {
+            const h1 = document.querySelector('h1');
+            return {
+              handle: companyMatch[1],
+              displayName: cleanText(h1?.textContent, 80) || companyMatch[1],
+            };
+          }
+          const inMatch = /^\/in\/([^/?#]+)/i.exec(path);
+          if (inMatch && inMatch[1].toLowerCase() !== 'me') {
+            const h1 = document.querySelector('h1');
+            return {
+              handle: inMatch[1],
+              displayName: cleanText(h1?.textContent, 80) || inMatch[1],
+            };
+          }
+          const profileEl = document.querySelector(
+            '.feed-identity-module__actor-meta a, .profile-card-name, a[href*="/in/"] .t-bold, [class*="profile"] h1, [class*="identity"] a[href*="/in/"]'
+          );
+          if (profileEl) {
+            const href = profileEl.getAttribute?.('href') || profileEl.closest?.('a')?.getAttribute?.('href') || '';
+            const slugMatch = /\/in\/([^/?#]+)/.exec(href);
+            const slug = slugMatch && slugMatch[1] !== 'me' ? slugMatch[1] : undefined;
+            const name = cleanText(profileEl.textContent, 80);
+            if (name || slug) return { handle: slug, displayName: name || slug };
+          }
+          break;
+        }
+        case 'instagram': {
+          const m = /^\/([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
+          if (m && !/^(explore|reels|direct|accounts|p|reel|stories)$/i.test(m[1])) {
+            return { handle: `@${m[1]}`, displayName: m[1] };
+          }
+          break;
+        }
+        case 'tiktok': {
+          const m = /^\/@([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
+          if (m) {
+            const nameEl = document.querySelector('[data-e2e="user-subtitle"], h1, h2');
+            return { handle: `@${m[1]}`, displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}` };
+          }
+          break;
+        }
+        case 'reddit': {
+          const m = /^\/(?:user|u)\/([A-Za-z0-9_-]{2,40})(?:\/|$)/i.exec(path);
+          if (m && m[1].toLowerCase() !== 'me') {
+            return { handle: `u/${m[1]}`, displayName: `u/${m[1]}` };
+          }
+          break;
+        }
+        case 'xiaohongshu':
+        case 'douyin':
+        case 'bilibili':
+        case 'wechat_mp': {
+          const nameEl = document.querySelector(
+            '.user-name, .nick-name, .nickname, .account-name, .weui-desktop-account__nickname, [class*="user-name"], [class*="nickname"], [class*="author-name"]'
+          );
+          const name = cleanText(nameEl?.textContent, 80);
+          if (name) return { handle: name, displayName: name };
+          break;
+        }
+        case 'facebook': {
+          const h1 = document.querySelector('h1');
+          const name = cleanText(h1?.textContent, 80);
+          if (name && !/^facebook$/i.test(name)) return { handle: name, displayName: name };
+          break;
+        }
+      }
+    } catch {
+      // ignore detection errors
+    }
+    return null;
   }
 
   function extractTitleExcerpt(rawText, fallbackTitle) {
-    const full = cleanText(rawText, 400);
+    const full = cleanPreviewText(rawText, 1200);
     if (!full) return { title: fallbackTitle, excerpt: '' };
+    const singleLine = full.replace(/\s+/g, ' ').trim();
     return {
-      title: full.slice(0, 90),
-      excerpt: full.slice(0, 140),
+      title: singleLine.slice(0, 90),
+      excerpt: full.slice(0, 1200),
     };
   }
 
@@ -114,24 +385,32 @@
       if (!existing) {
         map.set(item.externalKey, item);
       } else {
-        // Keep whichever version has richer metrics or text
+        // Keep whichever version has richer metrics, date, or text
         const scoreOld =
           (existing.metrics?.views || 0) +
           (existing.metrics?.likes || 0) +
           (existing.metrics?.comments || 0) +
-          (existing.thumbnailUrl ? 10 : 0);
+          (existing.thumbnailUrl ? 10 : 0) +
+          (existing.publishedAt ? 5 : 0);
         const scoreNew =
           (item.metrics?.views || 0) +
           (item.metrics?.likes || 0) +
           (item.metrics?.comments || 0) +
-          (item.thumbnailUrl ? 10 : 0);
-        if (scoreNew > scoreOld) {
+          (item.thumbnailUrl ? 10 : 0) +
+          (item.publishedAt ? 5 : 0);
+        if (scoreNew >= scoreOld) {
           map.set(item.externalKey, {
             ...existing,
             ...item,
             title: item.title || existing.title,
-            excerpt: item.excerpt || existing.excerpt,
+            excerpt:
+              (item.excerpt || '').length >= (existing.excerpt || '').length
+                ? item.excerpt
+                : existing.excerpt,
             thumbnailUrl: item.thumbnailUrl || existing.thumbnailUrl,
+            publishedAt: item.publishedAt || existing.publishedAt || '',
+            accountHandle: item.accountHandle || existing.accountHandle,
+            accountName: item.accountName || existing.accountName,
           });
         }
       }
@@ -162,11 +441,18 @@
         : null;
       const hasVideo = Boolean(article.querySelector('video, [data-testid="videoPlayer"]'));
       const { title, excerpt } = extractTitleExcerpt(textEl?.textContent, `X Post ${idMatch[1]}`);
+      const authorMatch = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/status\//i.exec(canonical);
+      const authorHandle = authorMatch ? `@${authorMatch[1]}` : undefined;
+      const publishedAt =
+        parseDateIso(timeEl?.getAttribute('datetime')) ||
+        decodeXSnowflakeIso(idMatch[1]) ||
+        '';
       items.push({
         platform: 'x',
         externalKey: `url:${canonical}`,
         externalId: idMatch[1],
         externalUrl: canonical,
+        accountHandle: authorHandle,
         title,
         excerpt,
         thumbnailUrl: thumbnailUrl || undefined,
@@ -178,7 +464,7 @@
           comments: parseCompactCount(replyEl?.getAttribute('aria-label') || replyEl?.textContent),
           shares: parseCompactCount(retweetEl?.getAttribute('aria-label') || retweetEl?.textContent),
         },
-        publishedAt: parseDateIso(timeEl?.getAttribute('datetime')),
+        publishedAt,
       });
     }
     return items;
@@ -245,12 +531,11 @@
   }
 
   function cleanLinkedInPostText(raw) {
-    return cleanText(
+    return cleanPreviewText(
       String(raw || '')
         .replace(/(\.\.\.\s*)?(see more|show more|view analytics|boost|promote|edit post|delete post|more actions|copy link|open menu)/gi, ' ')
-        .replace(/\b\d+(?:[.,]\d+)?\s*[kKmM]?\s*(impressions?|views?|reactions?|likes?|comments?|reposts?|shares?)\b/gi, ' ')
-        .replace(/\s+/g, ' '),
-      360
+        .replace(/\b\d+(?:[.,]\d+)?\s*[kKmM]?\s*(impressions?|views?|reactions?|likes?|comments?|reposts?|shares?)\b/gi, ' '),
+      1200
     );
   }
 
@@ -345,18 +630,29 @@
 
     const thumbnailUrl = safeThumbUrl(pickLinkedInMediaImg(card));
     const { title, excerpt } = extractTitleExcerpt(cleaned, `LinkedIn Post ${extId}`);
+    const actorNameEl = card.querySelector('.update-components-actor__name span[aria-hidden="true"], .update-components-actor__name');
+    const actorLinkEl = card.querySelector('a[href*="/in/"], a[href*="/company/"]');
+    const actorHref = actorLinkEl?.getAttribute('href') || '';
+    const actorSlugMatch = /\/(?:in|company)\/([^/?#]+)/i.exec(actorHref);
+    const publishedAt =
+      decodeLinkedInSnowflakeIso(urn || canonical) ||
+      parseDateIso(dateRaw) ||
+      parseDateIso(card.textContent) ||
+      '';
     return {
       platform: 'linkedin',
       externalKey: `url:${canonical}`,
       externalId: extId,
       externalUrl: canonical,
+      accountHandle: actorSlugMatch ? actorSlugMatch[1] : undefined,
+      accountName: cleanText(actorNameEl?.textContent, 80) || undefined,
       title,
       excerpt,
       thumbnailUrl: thumbnailUrl || undefined,
       mediaType: card.querySelector('video') ? 'video' : thumbnailUrl ? 'image' : 'text',
       platformStatus: 'published',
       metrics: { views, likes, comments, shares },
-      publishedAt: parseDateIso(dateRaw || card.textContent),
+      publishedAt,
     };
   }
 
@@ -446,13 +742,15 @@
       const bodyEl = post.querySelector('[slot="text-body"]');
       const mediaImg = post.querySelector('img[slot="post-media-container"], faceplate-img img, img');
       const thumbnailUrl = safeThumbUrl(mediaImg);
+      const authorAttr = post.getAttribute('author') || '';
       items.push({
         platform: 'reddit',
         externalKey: `url:${canonical}`,
         externalId: extId,
         externalUrl: canonical,
+        accountHandle: authorAttr ? `u/${authorAttr.replace(/^u\//i, '')}` : undefined,
         title: postTitle || `Reddit Post ${extId}`,
-        excerpt: cleanText(bodyEl?.textContent || postTitle, 140),
+        excerpt: cleanPreviewText(bodyEl?.textContent || postTitle, 1200),
         thumbnailUrl: thumbnailUrl || undefined,
         mediaType: post.getAttribute('post-type') === 'video' ? 'video' : thumbnailUrl ? 'image' : 'text',
         platformStatus: 'published',
@@ -462,7 +760,7 @@
           comments: parseCompactCount(post.getAttribute('comment-count')),
           shares: 0,
         },
-        publishedAt: parseDateIso(post.getAttribute('created-timestamp')),
+        publishedAt: parseDateIso(post.getAttribute('created-timestamp')) || '',
       });
     }
     // Fallback for old.reddit.com
@@ -476,13 +774,15 @@
         const commentsEl = thing.querySelector('a.comments');
         const timeEl = thing.querySelector('time[datetime]');
         const thumbEl = thing.querySelector('a.thumbnail img');
+        const author = thing.getAttribute('data-author') || '';
         items.push({
           platform: 'reddit',
           externalKey: `url:${canonical}`,
           externalId: thing.getAttribute('data-fullname') || canonical.slice(-16),
           externalUrl: canonical,
+          accountHandle: author ? `u/${author}` : undefined,
           title: cleanText(titleEl?.textContent, 120) || 'Reddit Post',
-          excerpt: cleanText(titleEl?.textContent, 140),
+          excerpt: cleanPreviewText(titleEl?.textContent, 1200),
           thumbnailUrl: safeThumbUrl(thumbEl) || undefined,
           mediaType: 'image',
           platformStatus: 'published',
@@ -492,7 +792,7 @@
             comments: parseCompactCount(commentsEl?.textContent),
             shares: 0,
           },
-          publishedAt: parseDateIso(timeEl?.getAttribute('datetime')),
+          publishedAt: parseDateIso(timeEl?.getAttribute('datetime')) || '',
         });
       }
     }
@@ -508,13 +808,19 @@
       const match = /\/(p|reel)\/([A-Za-z0-9_-]+)/.exec(canonical);
       if (!match) continue;
       const img = a.querySelector('img');
-      const alt = cleanText(img?.getAttribute('alt') || a.textContent, 140);
+      const alt = cleanPreviewText(img?.getAttribute('alt') || a.textContent, 1200);
+      const timeEl = a.closest('article')?.querySelector('time[datetime]');
+      const altDateMatch = /on\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})/i.exec(img?.getAttribute('alt') || '');
+      const publishedAt =
+        parseDateIso(timeEl?.getAttribute('datetime')) ||
+        (altDateMatch ? parseDateIso(altDateMatch[1]) : null) ||
+        '';
       items.push({
         platform: 'instagram',
         externalKey: `url:${canonical}`,
         externalId: match[2],
         externalUrl: canonical,
-        title: alt ? alt.slice(0, 90) : `Instagram ${match[1] === 'reel' ? 'Reel' : 'Post'} ${match[2]}`,
+        title: alt ? alt.replace(/\s+/g, ' ').slice(0, 90) : `Instagram ${match[1] === 'reel' ? 'Reel' : 'Post'} ${match[2]}`,
         excerpt: alt,
         thumbnailUrl: safeThumbUrl(img) || undefined,
         mediaType: match[1] === 'reel' ? 'video' : 'image',
@@ -525,7 +831,7 @@
           comments: extractMetricByKeywords(a.textContent, ['comments', 'comment', '评论']),
           shares: 0,
         },
-        publishedAt: new Date().toISOString(),
+        publishedAt,
       });
     }
     return items;
@@ -543,13 +849,19 @@
       const img = card.querySelector('img');
       const viewsEl = card.querySelector('[data-e2e="video-views"]');
       const cardText = card.textContent || '';
-      const rawTitle = cleanText(img?.getAttribute('alt') || a.textContent || cardText, 140);
+      const rawTitle = cleanPreviewText(img?.getAttribute('alt') || a.textContent || cardText, 1200);
+      const userMatch = /^https:\/\/[^/]*tiktok\.com\/@([A-Za-z0-9._]+)/i.exec(canonical);
+      const publishedAt =
+        parseDateIso(cardText) ||
+        decodeTikTokStyleSnowflakeIso(match[2]) ||
+        '';
       items.push({
         platform: 'tiktok',
         externalKey: `url:${canonical}`,
         externalId: match[2],
         externalUrl: canonical,
-        title: rawTitle ? rawTitle.slice(0, 90) : `TikTok ${match[1]} ${match[2]}`,
+        accountHandle: userMatch ? `@${userMatch[1]}` : undefined,
+        title: rawTitle ? rawTitle.replace(/\s+/g, ' ').slice(0, 90) : `TikTok ${match[1]} ${match[2]}`,
         excerpt: rawTitle,
         thumbnailUrl: safeThumbUrl(img) || undefined,
         mediaType: match[1] === 'video' ? 'video' : 'image',
@@ -562,7 +874,7 @@
           comments: extractMetricByKeywords(cardText, ['comments', 'comment', '评论']),
           shares: extractMetricByKeywords(cardText, ['shares', 'share', '分享']),
         },
-        publishedAt: parseDateIso(cardText),
+        publishedAt,
       });
     }
     return items;
@@ -575,18 +887,22 @@
       const url = link ? safeHttpsUrl(link.getAttribute('href')) : null;
       if (!url) continue;
       const canonical = url.includes('story_fbid=') ? url : url.split('?')[0];
-      const text = cleanText(article.textContent, 300);
+      const text = cleanPreviewText(article.textContent, 1200);
       const img = Array.from(article.querySelectorAll('img')).find((el) => {
         const rect = el.getBoundingClientRect();
         return rect.width === 0 || rect.width >= 100;
       });
+      const publishedAt =
+        parseDateIso(link?.getAttribute('aria-label') || link?.textContent) ||
+        parseDateIso(text) ||
+        '';
       items.push({
         platform: 'facebook',
         externalKey: `url:${canonical}`,
         externalId: canonical.slice(-24),
         externalUrl: canonical,
-        title: text.slice(0, 90) || 'Facebook Post',
-        excerpt: text.slice(0, 140),
+        title: text.replace(/\s+/g, ' ').slice(0, 90) || 'Facebook Post',
+        excerpt: text,
         thumbnailUrl: safeThumbUrl(img) || undefined,
         mediaType: article.querySelector('video') ? 'video' : 'image',
         platformStatus: 'published',
@@ -596,7 +912,7 @@
           comments: extractMetricByKeywords(text, ['comments', 'comment']),
           shares: extractMetricByKeywords(text, ['shares', 'share']),
         },
-        publishedAt: parseDateIso(text),
+        publishedAt,
       });
     }
     return items;
@@ -618,13 +934,19 @@
       const img = card.querySelector('img');
       const titleEl = card.querySelector('.title, [class*="title"], h3, h4, a');
       const title = cleanText(titleEl?.textContent || img?.getAttribute('alt') || cardText, 100);
+      const timeEl = card.querySelector('time[datetime], [class*="time"], [class*="date"]');
+      const publishedAt =
+        parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
+        parseDateIso(cardText) ||
+        (platform === 'douyin' ? decodeTikTokStyleSnowflakeIso(match[1]) : null) ||
+        '';
       items.push({
         platform,
         externalKey: `url:${canonical}`,
         externalId: match[1],
         externalUrl: canonical || `${urlPrefix}${match[1]}`,
         title: title || `${platform} ${match[1]}`,
-        excerpt: cleanText(cardText, 140),
+        excerpt: cleanPreviewText(cardText, 1200),
         thumbnailUrl: safeThumbUrl(img) || undefined,
         mediaType: platform === 'douyin' || platform === 'bilibili' ? 'video' : 'image',
         platformStatus: 'published',
@@ -634,7 +956,7 @@
           comments: extractMetricByKeywords(cardText, ['评论', 'comment']),
           shares: extractMetricByKeywords(cardText, ['分享', '转发', 'share']),
         },
-        publishedAt: parseDateIso(cardText),
+        publishedAt,
       });
     }
     return items;
@@ -708,11 +1030,17 @@
       break;
   }
 
-  const items = dedupeItems(rawItems);
+  const account = detectPageAccount(platform);
+  const items = dedupeItems(rawItems).map((item) => ({
+    ...item,
+    accountHandle: item.accountHandle || account?.handle || undefined,
+    accountName: item.accountName || account?.displayName || undefined,
+  }));
   return {
     ok: true,
     platform,
     pageUrl: window.location.href,
+    account: account || undefined,
     items,
     diag: items.length === 0 ? collectSyncDiag(platform) : undefined,
   };

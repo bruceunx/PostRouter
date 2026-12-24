@@ -912,7 +912,7 @@
     return { attached: 0, method: 'unavailable' };
   }
 
-  function showStatusBanner({ title, message, tone, copyText, reminders }) {
+  function showStatusBanner({ title, message, tone, copyText, reminders, autoCloseMs }) {
     const existing = document.getElementById('postrouter-fill-banner');
     if (existing) existing.remove();
 
@@ -1016,6 +1016,32 @@
     }
 
     document.body.appendChild(card);
+
+    const delayMs =
+      typeof autoCloseMs === 'number'
+        ? autoCloseMs
+        : tone === 'success' && !copyText
+          ? 12000
+          : 0;
+    if (delayMs > 0) {
+      let timer = null;
+      const startTimer = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (card.isConnected) card.remove();
+        }, delayMs);
+      };
+      const pauseTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+      card.addEventListener('mouseenter', pauseTimer);
+      card.addEventListener('mouseleave', startTimer);
+      closeBtn.addEventListener('click', pauseTimer);
+      startTimer();
+    }
   }
 
   function isXiaohongshuPlatform(payload) {
@@ -3016,6 +3042,7 @@
               message: `Added ${url} to PostRouter automatically.`,
               tone: 'success',
               reminders: [],
+              autoCloseMs: 10000,
             });
           } else {
             const reason = runtimeErr || response?.error || 'Could not reach PostRouter.';

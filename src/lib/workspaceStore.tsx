@@ -173,6 +173,8 @@ interface WorkspaceContextValue {
   revokeApiKey: (keyId: string) => void;
   updateAccount: (accountId: string, patch: Partial<SocialAccount>) => void;
   addAccount: (account: Omit<SocialAccount, 'id' | 'lastSyncedAt'>) => void;
+  deleteAccount: (accountId: string) => void;
+  updateSyncedPost: (syncedPostId: string, patch: Partial<SyncedExternalPost>) => void;
   resetWorkspace: () => void;
 }
 
@@ -523,7 +525,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const targetVariant = targetPost?.variants.find((v) => v.id === variantId);
             if (targetVariant) {
               const extKey = publishedUrl ? `url:${publishedUrl}` : `id:local_${variantId}`;
-              const accountId = targetVariant.socialAccountId ?? `acc_${platform}`;
+              const fallbackAcc = prev.accounts.find((a) => a.platform === platform);
+              const matchedAcc =
+                (targetVariant.socialAccountId
+                  ? prev.accounts.find((a) => a.id === targetVariant.socialAccountId)
+                  : undefined) || fallbackAcc;
+              const accountId = matchedAcc?.id ?? targetVariant.socialAccountId ?? `acc_${platform}`;
               const existingIdx = syncedPosts.findIndex(
                 (sp) =>
                   sp.socialAccountId === accountId &&
@@ -535,25 +542,39 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   {
                     id: uid('sync'),
                     socialAccountId: accountId,
+                    accountHandle: matchedAcc?.handle || undefined,
+                    accountName: matchedAcc?.displayName || undefined,
                     platform: targetVariant.platform,
                     externalKey: extKey,
                     externalUrl: publishedUrl || undefined,
                     title: targetVariant.title || targetPost?.title || 'Published post',
-                    excerpt: targetVariant.body.slice(0, 140),
+                    excerpt: targetVariant.body.slice(0, 1200),
                     thumbnailUrl: thumb,
                     mediaType: 'image',
                     platformStatus: 'published',
                     metrics: { views: 0, likes: 0, comments: 0, shares: 0 },
                     source: syncSource ?? (eventType === 'url_captured' ? 'extension_publish_capture' : 'manual'),
                     linkedVariantId: variantId,
-                    publishedAt: now,
+                    publishedAt: targetVariant.publishedAt ?? now,
                     syncedAt: now,
                   },
                   ...syncedPosts,
                 ];
-              } else if (!syncedPosts[existingIdx].thumbnailUrl && thumb) {
+              } else {
+                const existing = syncedPosts[existingIdx];
                 syncedPosts = syncedPosts.map((sp, i) =>
-                  i === existingIdx ? { ...sp, thumbnailUrl: thumb } : sp
+                  i === existingIdx
+                    ? {
+                        ...sp,
+                        thumbnailUrl: existing.thumbnailUrl || thumb,
+                        accountHandle: existing.accountHandle || matchedAcc?.handle || undefined,
+                        accountName: existing.accountName || matchedAcc?.displayName || undefined,
+                        excerpt:
+                          targetVariant.body.length > existing.excerpt.length
+                            ? targetVariant.body.slice(0, 1200)
+                            : existing.excerpt,
+                      }
+                    : sp
                 );
               }
             }
@@ -646,12 +667,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             });
             if (idx >= 0) {
               const existing = nextList[idx];
+              const existingPubMs = existing.publishedAt ? Date.parse(existing.publishedAt) : NaN;
+              const existingSyncMs = existing.syncedAt ? Date.parse(existing.syncedAt) : NaN;
+              const existingLooksLikeSyncTime =
+                !existing.publishedAt ||
+                !Number.isFinite(existingPubMs) ||
+                (existing.source === 'extension_page_sync' &&
+                  Number.isFinite(existingSyncMs) &&
+                  Math.abs(existingPubMs - existingSyncMs) < 2 * 60 * 1000);
+              const candPubMs = cand.publishedAt ? Date.parse(cand.publishedAt) : NaN;
+              const nextPublishedAt =
+                Number.isFinite(candPubMs) && existingLooksLikeSyncTime
+                  ? new Date(candPubMs).toISOString()
+                  : existing.publishedAt || (Number.isFinite(candPubMs) ? new Date(candPubMs).toISOString() : '');
+              const candExcerpt = cand.excerpt?.trim() || '';
+              const existingExcerpt = existing.excerpt?.trim() || '';
+              const nextExcerpt =
+                candExcerpt.length > existingExcerpt.length ? candExcerpt : existingExcerpt || candExcerpt;
+              const hasRealExistingAccount = prev.accounts.some((a) => a.id === existing.socialAccountId);
+              const hasRealCandAccount = prev.accounts.some((a) => a.id === cand.socialAccountId);
+              const nextAccountId =
+                hasRealCandAccount && (!hasRealExistingAccount || existing.source === 'extension_page_sync')
+                  ? cand.socialAccountId
+                  : existing.socialAccountId;
               nextList[idx] = {
                 ...existing,
+                socialAccountId: nextAccountId,
+                accountHandle: cand.accountHandle || existing.accountHandle,
+                accountName: cand.accountName || existing.accountName,
                 externalUrl: cand.externalUrl || existing.externalUrl,
                 externalId: cand.externalId || existing.externalId,
                 title: cand.title?.trim() ? cand.title : existing.title,
-                excerpt: cand.excerpt?.trim() ? cand.excerpt : existing.excerpt,
+                excerpt: nextExcerpt,
                 thumbnailUrl: existing.thumbnailUrl || cand.thumbnailUrl,
                 linkedVariantId: existing.linkedVariantId ?? cand.linkedVariantId ?? null,
                 source:
@@ -665,9 +712,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   comments: cand.metrics.comments > 0 ? cand.metrics.comments : existing.metrics.comments,
                   shares: cand.metrics.shares > 0 ? cand.metrics.shares : existing.metrics.shares,
                 },
+                publishedAt: nextPublishedAt,
                 syncedAt: now,
               };
-              touchedAccountIds.add(existing.socialAccountId);
+              touchedAccountIds.add(nextAccountId);
               updated += 1;
             } else {
               nextList.unshift({ ...cand, id: uid('sync'), syncedAt: now });
@@ -793,6 +841,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         commit((prev) => ({ ...prev, accounts: [...prev.accounts, account] }));
         notify(`Connected ${account.displayName}`, 'success');
       },
+      deleteAccount: (accountId) => {
+        commit((prev) => ({
+          ...prev,
+          accounts: prev.accounts.filter((a) => a.id !== accountId),
+          posts: prev.posts.map((p) => ({
+            ...p,
+            variants: p.variants.map((v) =>
+              v.socialAccountId === accountId ? { ...v, socialAccountId: null } : v
+            ),
+          })),
+        }));
+        notify('Account removed');
+      },
+      updateSyncedPost: (syncedPostId, patch) => {
+        commit((prev) => ({
+          ...prev,
+          syncedPosts: prev.syncedPosts.map((sp) =>
+            sp.id === syncedPostId ? { ...sp, ...patch } : sp
+          ),
+        }));
+      },
       addPendingCapture,
       removePendingCapture,
       extVersion,
@@ -855,9 +924,59 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         const batchIds: string[] = [];
         const candidates: Omit<SyncedExternalPost, 'id' | 'syncedAt'>[] = [];
+        const normHandle = (h?: unknown) =>
+          typeof h === 'string'
+            ? h
+                .trim()
+                .toLowerCase()
+                .replace(/^@+/, '')
+                .replace(/^(?:u|user)\//i, '')
+                .replace(/\/+$/, '')
+            : '';
+        const normPageUrl = (u?: unknown) => {
+          if (typeof u !== 'string' || !u.trim()) return '';
+          try {
+            const p = new URL(u.trim());
+            return `${p.origin.toLowerCase()}${p.pathname.toLowerCase().replace(/\/+$/, '')}`;
+          } catch {
+            return '';
+          }
+        };
+        const matchAccount = (
+          platform: Platform,
+          rawHandle: unknown,
+          rawName: unknown,
+          pageUrl: unknown
+        ): SocialAccount | undefined => {
+          const platformAccounts = accountsRef.current.filter((a) => a.platform === platform);
+          if (platformAccounts.length === 0) return undefined;
+          const targetHandle = normHandle(rawHandle);
+          if (targetHandle) {
+            const byHandle = platformAccounts.find((a) => normHandle(a.handle) === targetHandle);
+            if (byHandle) return byHandle;
+          }
+          const targetPage = normPageUrl(pageUrl);
+          if (targetPage) {
+            const byUrl = platformAccounts.find((a) => {
+              const pUrl = normPageUrl(a.profileUrl);
+              const cUrl = normPageUrl(a.creatorUrl);
+              return (pUrl && targetPage.startsWith(pUrl)) || (cUrl && targetPage.startsWith(cUrl));
+            });
+            if (byUrl) return byUrl;
+          }
+          const targetName = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+          if (targetName) {
+            const byName = platformAccounts.find((a) => a.displayName.trim().toLowerCase() === targetName);
+            if (byName) return byName;
+          }
+          return platformAccounts[0];
+        };
+
         for (const batch of batches) {
           if (!batch || typeof batch !== 'object' || typeof batch.id !== 'string') continue;
           batchIds.push(batch.id);
+          const batchAccount =
+            batch.account && typeof batch.account === 'object' ? (batch.account as Record<string, unknown>) : null;
           const rawItems = Array.isArray(batch.items) ? batch.items : [];
           for (const raw of rawItems) {
             if (!raw || typeof raw !== 'object') continue;
@@ -879,7 +998,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   ? `url:${externalUrl}`
                   : '';
             if (!externalKey) continue;
-            const matchingAcc = accountsRef.current.find((a) => a.platform === typedPlatform);
+            const rawHandle =
+              typeof raw.accountHandle === 'string' && raw.accountHandle.trim()
+                ? raw.accountHandle.trim()
+                : typeof batchAccount?.handle === 'string' && batchAccount.handle.trim()
+                  ? batchAccount.handle.trim()
+                  : undefined;
+            const rawName =
+              typeof raw.accountName === 'string' && raw.accountName.trim()
+                ? raw.accountName.trim()
+                : typeof batchAccount?.displayName === 'string' && batchAccount.displayName.trim()
+                  ? batchAccount.displayName.trim()
+                  : undefined;
+            const matchingAcc = matchAccount(typedPlatform, rawHandle, rawName, batch.pageUrl);
             const safeNum = (v: unknown) => {
               const n = Number(v);
               return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
@@ -888,14 +1019,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               raw.mediaType === 'video' || raw.mediaType === 'text' || raw.mediaType === 'document'
                 ? raw.mediaType
                 : 'image';
+            const parsedPublished =
+              typeof raw.publishedAt === 'string' && raw.publishedAt.trim() && Number.isFinite(Date.parse(raw.publishedAt))
+                ? new Date(Date.parse(raw.publishedAt)).toISOString()
+                : '';
             candidates.push({
               socialAccountId: matchingAcc?.id ?? `acc_${typedPlatform}`,
+              accountHandle: rawHandle || matchingAcc?.handle || undefined,
+              accountName: rawName || matchingAcc?.displayName || undefined,
               platform: typedPlatform,
               externalKey,
               externalId: typeof raw.externalId === 'string' ? raw.externalId : undefined,
               externalUrl,
               title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 120) : `${PLATFORM_SPECS[typedPlatform].shortName} post`,
-              excerpt: typeof raw.excerpt === 'string' ? raw.excerpt.trim().slice(0, 200) : '',
+              excerpt: typeof raw.excerpt === 'string' ? raw.excerpt.trim().slice(0, 1200) : '',
               thumbnailUrl,
               mediaType,
               platformStatus: 'published',
@@ -907,10 +1044,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               },
               source: 'extension_page_sync',
               linkedVariantId: null,
-              publishedAt:
-                typeof raw.publishedAt === 'string' && Number.isFinite(Date.parse(raw.publishedAt))
-                  ? new Date(Date.parse(raw.publishedAt)).toISOString()
-                  : new Date().toISOString(),
+              publishedAt: parsedPublished,
             });
           }
         }

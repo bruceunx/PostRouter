@@ -27,6 +27,7 @@ import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceSto
 import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
+import { resolveSyncedPostAccount, SyncedPostPreviewModal } from '@/src/components/SyncedPostPreviewModal';
 
 const col = createColumnHelper<SyncedExternalPost>();
 
@@ -34,11 +35,13 @@ export function FeedPage() {
   const { lang, t } = useI18n();
   const { data, extVersion, requestExtensionSyncPull } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
+  const [accountFilter, setAccountFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
   const [timeframe, setTimeframe] = useState<TimeframeValue>('all');
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'publishedAt', desc: true }]);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [previewPost, setPreviewPost] = useState<SyncedExternalPost | null>(null);
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
@@ -55,10 +58,11 @@ export function FeedPage() {
     const q = search.trim().toLowerCase();
     return data.syncedPosts.filter((p) => {
       if (platformFilter !== 'all' && p.platform !== platformFilter) return false;
+      if (accountFilter !== 'all' && p.socialAccountId !== accountFilter) return false;
       if (sourceFilter !== 'all' && p.source !== sourceFilter) return false;
       if (
         !isInTimeframe(
-          p.publishedAt || p.syncedAt,
+          p.publishedAt || null,
           timeframe,
           nowMs,
           currentYearMonth,
@@ -69,12 +73,19 @@ export function FeedPage() {
       ) {
         return false;
       }
-      if (q && !`${p.title} ${p.excerpt} ${p.externalKey}`.toLowerCase().includes(q)) return false;
+      if (q) {
+        const { label, handle } = resolveSyncedPostAccount(p, data.accounts);
+        if (!`${p.title} ${p.excerpt} ${p.externalKey} ${label} ${handle}`.toLowerCase().includes(q)) {
+          return false;
+        }
+      }
       return true;
     });
   }, [
+    accountFilter,
     currentYearMonth,
     customRange,
+    data.accounts,
     data.syncedPosts,
     data.timezone,
     nowMs,
@@ -102,6 +113,7 @@ export function FeedPage() {
         header: t.feed.colPost,
         cell: (info) => {
           const item = info.row.original;
+          const { label, handle } = resolveSyncedPostAccount(item, data.accounts);
           return (
             <div className="flex min-w-[260px] items-center gap-3">
               <SafeImage
@@ -119,6 +131,7 @@ export function FeedPage() {
                       href={item.externalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="text-[#667085] hover:text-[#1D4ED8] shrink-0"
                       aria-label="Open live post"
                     >
@@ -127,7 +140,18 @@ export function FeedPage() {
                   )}
                 </div>
                 <div className="truncate text-xs text-[#667085] dark:text-[#94A3B8]">
-                  {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name} · {item.platformStatus.replace(/_/g, ' ')}
+                  {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
+                  {label && (
+                    <>
+                      {' · '}
+                      <span className="text-[#344054] dark:text-[#CBD5E1]">{label}</span>
+                    </>
+                  )}
+                  {handle && !label.includes(handle) && (
+                    <span className="ml-1 font-mono text-[11px] opacity-80">{handle}</span>
+                  )}
+                  {' · '}
+                  {item.platformStatus.replace(/_/g, ' ')}
                 </div>
               </div>
             </div>
@@ -171,14 +195,27 @@ export function FeedPage() {
       }),
       col.accessor('publishedAt', {
         header: t.feed.colPublished,
-        cell: (info) => (
-          <span className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
-            {formatDateShort(info.getValue())}
-          </span>
-        ),
+        cell: (info) => {
+          const val = info.getValue();
+          const valid = Boolean(val && Number.isFinite(Date.parse(val)));
+          return (
+            <span
+              className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap"
+              title={
+                valid
+                  ? undefined
+                  : lang === 'zh'
+                    ? '平台页面未提供发布时间'
+                    : 'Published date not provided by platform'
+              }
+            >
+              {valid ? formatDateShort(val) : '—'}
+            </span>
+          );
+        },
       }),
     ],
-    [data.media, data.posts, lang, t]
+    [data.accounts, data.media, data.posts, lang, t]
   );
 
   const table = useReactTable({
@@ -190,17 +227,32 @@ export function FeedPage() {
     getSortedRowModel: getSortedRowModel(),
   });
 
-  const syncDestinations = useMemo(
-    () =>
-      PLATFORM_VALUES.map((platform) => {
-        const acc = data.accounts.find((a) => a.platform === platform);
-        return {
+  const syncDestinations = useMemo(() => {
+    const entries: Array<{ key: string; platform: Platform; label: string; url: string }> = [];
+    for (const platform of PLATFORM_VALUES) {
+      const platformName = lang === 'zh' ? PLATFORM_SPECS[platform].nativeName : PLATFORM_SPECS[platform].shortName;
+      const accounts = data.accounts.filter((a) => a.platform === platform);
+      if (accounts.length <= 1) {
+        const acc = accounts[0];
+        entries.push({
+          key: platform,
           platform,
-          url: getPlatformSyncUrl(platform, acc?.handle),
-        };
-      }),
-    [data.accounts]
-  );
+          label: platformName,
+          url: getPlatformSyncUrl(platform, acc?.handle, acc?.creatorUrl || acc?.profileUrl),
+        });
+      } else {
+        for (const acc of accounts) {
+          entries.push({
+            key: acc.id,
+            platform,
+            label: `${platformName} · ${acc.displayName}`,
+            url: getPlatformSyncUrl(platform, acc.handle, acc.creatorUrl || acc.profileUrl),
+          });
+        }
+      }
+    }
+    return entries;
+  }, [data.accounts, lang]);
 
   return (
     <div className="space-y-6">
@@ -276,15 +328,15 @@ export function FeedPage() {
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {syncDestinations.map(({ platform, url }) => (
+          {syncDestinations.map(({ key, label, url }) => (
             <a
-              key={platform}
+              key={key}
               href={url}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2.5 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
             >
-              <span>{lang === 'zh' ? PLATFORM_SPECS[platform].nativeName : PLATFORM_SPECS[platform].shortName}</span>
+              <span>{label}</span>
               <ExternalLink className="h-3 w-3 opacity-65" />
             </a>
           ))}
@@ -297,7 +349,10 @@ export function FeedPage() {
           <Select
             aria-label="Filter by platform"
             value={platformFilter}
-            onChange={(e) => setPlatformFilter(e.target.value as 'all' | Platform)}
+            onChange={(e) => {
+              setPlatformFilter(e.target.value as 'all' | Platform);
+              setAccountFilter('all');
+            }}
             className="py-1.5 text-xs"
           >
             <option value="all">{t.feed.allPlatforms}</option>
@@ -307,6 +362,24 @@ export function FeedPage() {
               </option>
             ))}
           </Select>
+
+          {data.accounts.length > 0 && (
+            <Select
+              aria-label="Filter by account"
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value)}
+              className="py-1.5 text-xs"
+            >
+              <option value="all">{lang === 'zh' ? '所有账号' : 'All accounts'}</option>
+              {data.accounts
+                .filter((a) => platformFilter === 'all' || a.platform === platformFilter)
+                .map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {PLATFORM_SPECS[acc.platform].shortName} · {acc.displayName} ({acc.handle})
+                  </option>
+                ))}
+            </Select>
+          )}
 
           <Select
             aria-label="Filter by source"
@@ -375,7 +448,11 @@ export function FeedPage() {
                 </tr>
               ) : (
                 table.getRowModel().rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                  <tr
+                    key={row.id}
+                    onClick={() => setPreviewPost(row.original)}
+                    className="cursor-pointer hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
+                  >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-middle">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -437,17 +514,15 @@ export function FeedPage() {
           </ol>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
-            {syncDestinations.map(({ platform, url }) => (
+            {syncDestinations.map(({ key, label, url }) => (
               <a
-                key={platform}
+                key={key}
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-2 text-xs font-medium text-[#101828] hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA]"
               >
-                <span className="truncate">
-                  {lang === 'zh' ? PLATFORM_SPECS[platform].nativeName : PLATFORM_SPECS[platform].shortName}
-                </span>
+                <span className="truncate">{label}</span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
               </a>
             ))}
@@ -470,6 +545,11 @@ export function FeedPage() {
           </div>
         </div>
       </Modal>
+
+      <SyncedPostPreviewModal
+        post={previewPost ? data.syncedPosts.find((p) => p.id === previewPost.id) ?? previewPost : null}
+        onClose={() => setPreviewPost(null)}
+      />
     </div>
   );
 }

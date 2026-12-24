@@ -196,6 +196,8 @@ export interface MasterPost {
 export interface SyncedExternalPost {
   id: string;
   socialAccountId: string;
+  accountHandle?: string;
+  accountName?: string;
   platform: Platform;
   externalKey: string;
   externalId?: string;
@@ -641,7 +643,23 @@ export const PLATFORM_SYNC_URLS: Record<Platform, string> = {
   wechat_mp: 'https://mp.weixin.qq.com/',
 };
 
-export function getPlatformSyncUrl(platform: Platform, handle?: string | null): string {
+export function getPlatformSyncUrl(
+  platform: Platform,
+  handle?: string | null,
+  customUrl?: string | null
+): string {
+  const trimmedCustom = (customUrl || '').trim();
+  if (trimmedCustom) {
+    try {
+      const parsed = new URL(trimmedCustom);
+      if (parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+    } catch {
+      // fall through to generated URL
+    }
+  }
+
   const cleanHandle = (handle || '')
     .trim()
     .replace(/^@+/, '')
@@ -653,6 +671,7 @@ export function getPlatformSyncUrl(platform: Platform, handle?: string | null): 
     if (platform === 'x') return `https://x.com/${encodeURIComponent(cleanHandle)}`;
     if (platform === 'instagram') return `https://www.instagram.com/${encodeURIComponent(cleanHandle)}/`;
     if (platform === 'reddit') return `https://www.reddit.com/user/${encodeURIComponent(cleanHandle)}/submitted/`;
+    if (platform === 'tiktok') return `https://www.tiktok.com/@${encodeURIComponent(cleanHandle)}`;
   }
   return PLATFORM_SYNC_URLS[platform];
 }

@@ -652,6 +652,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           id: `syb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
           platform: extracted.platform,
           pageUrl: extracted.pageUrl,
+          account: extracted.account || null,
           syncedAt: new Date().toISOString(),
           items,
         };

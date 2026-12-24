@@ -120,6 +120,7 @@ export function PostEditorPage({
   const [activeHandoffError, setActiveHandoffError] = useState<string | null>(null);
   const [extVersion, setExtVersion] = useState<string | null>(null);
   const [issuingHandoff, setIssuingHandoff] = useState(false);
+  const [autoCloseSec, setAutoCloseSec] = useState<number | null>(null);
   const [publishUrlInput, setPublishUrlInput] = useState('');
   const [addVariantOpen, setAddVariantOpen] = useState(false);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
@@ -270,7 +271,35 @@ export function PostEditorPage({
     lang,
     notify,
     recordPublishEvent,
+    removePendingCapture,
   ]);
+
+  // Auto-close the Open & Fill handoff modal a few seconds after extension confirms launch/fill
+  useEffect(() => {
+    const shouldAutoClose =
+      handoffModalOpen &&
+      !activeHandoffError &&
+      (fillStep === 'sent' || fillStep === 'filled');
+    if (!shouldAutoClose) {
+      setAutoCloseSec(null);
+      return;
+    }
+    const initialSec = fillStep === 'filled' ? 3 : 4;
+    setAutoCloseSec(initialSec);
+    const interval = window.setInterval(() => {
+      setAutoCloseSec((prev) => {
+        if (prev === null || prev <= 1) {
+          window.clearInterval(interval);
+          setHandoffModalOpen(false);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [activeHandoffError, fillStep, handoffModalOpen]);
 
   const variantEvents = useMemo(
     () =>
@@ -1010,7 +1039,31 @@ export function PostEditorPage({
                       {t.variantStatus[activeVariant.status]}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {data.accounts.filter((a) => a.platform === activeVariant.platform).length > 1 && (
+                      <Select
+                        aria-label={lang === 'zh' ? '选择发布账号' : 'Target account'}
+                        value={
+                          activeVariant.socialAccountId ??
+                          data.accounts.find((a) => a.platform === activeVariant.platform)?.id ??
+                          ''
+                        }
+                        onChange={(e) =>
+                          updateVariant(existingPost.id, activeVariant.id, {
+                            socialAccountId: e.target.value || null,
+                          })
+                        }
+                        className="py-1 text-xs"
+                      >
+                        {data.accounts
+                          .filter((a) => a.platform === activeVariant.platform)
+                          .map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.displayName} ({acc.handle})
+                            </option>
+                          ))}
+                      </Select>
+                    )}
                     <Button variant="secondary" size="sm" onClick={handleMarkReady}>
                       {t.editor.markReady}
                     </Button>
@@ -1802,9 +1855,20 @@ export function PostEditorPage({
                     : lang === 'zh'
                       ? '扩展完成后会自动更新此状态，不会自动点击发布。'
                       : 'Status updates automatically when the extension finishes. Never clicks Publish.'}
+                {autoCloseSec !== null && (
+                  <span className="ml-1.5 font-mono text-[#15803D] dark:text-[#4ADE80]">
+                    {lang === 'zh' ? `· ${autoCloseSec}秒后自动关闭` : `· Closing in ${autoCloseSec}s`}
+                  </span>
+                )}
               </div>
               <Button variant="secondary" size="sm" onClick={() => setHandoffModalOpen(false)}>
-                {lang === 'zh' ? '关闭' : 'Close'}
+                {autoCloseSec !== null
+                  ? lang === 'zh'
+                    ? `关闭 (${autoCloseSec}s)`
+                    : `Close (${autoCloseSec}s)`
+                  : lang === 'zh'
+                    ? '关闭'
+                    : 'Close'}
               </Button>
             </div>
 

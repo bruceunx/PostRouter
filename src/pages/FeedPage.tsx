@@ -7,7 +7,7 @@ import {
   type SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { ArrowUpDown, Calendar, ExternalLink, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpDown, Calendar, ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react';
 import {
   type ExternalPostSource,
   getPlatformSyncUrl,
@@ -33,7 +33,7 @@ const col = createColumnHelper<SyncedExternalPost>();
 
 export function FeedPage() {
   const { lang, t } = useI18n();
-  const { data, extVersion, requestExtensionSyncPull } = useWorkspace();
+  const { data, extVersion, requestExtensionSyncPull, deleteSyncedPost, deleteSyncedPosts } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
@@ -42,6 +42,10 @@ export function FeedPage() {
   const [sorting, setSorting] = useState<SortingState>([{ id: 'publishedAt', desc: true }]);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [previewPost, setPreviewPost] = useState<SyncedExternalPost | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [clearModalMode, setClearModalMode] = useState<'selected' | 'clear' | null>(null);
+  const [clearScope, setClearScope] = useState<'filtered' | 'all'>('filtered');
+  const [onlyPageSync, setOnlyPageSync] = useState(false);
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
@@ -102,6 +106,25 @@ export function FeedPage() {
     { value: 'all', label: t.overview.filterAll },
   ];
 
+  const filteredIdSet = useMemo(() => new Set(filtered.map((p) => p.id)), [filtered]);
+  const selectedInView = useMemo(
+    () => Array.from(selectedIds).filter((id) => filteredIdSet.has(id)),
+    [filteredIdSet, selectedIds]
+  );
+  const selectedInViewSet = useMemo(() => new Set(selectedInView), [selectedInView]);
+  const allFilteredSelected = filtered.length > 0 && selectedInView.length === filtered.length;
+
+  const isFilteredNarrowed = filtered.length < data.syncedPosts.length;
+  const clearCandidateIds = useMemo(() => {
+    if (clearModalMode === 'selected') {
+      return selectedInView;
+    }
+    const base = clearScope === 'filtered' && isFilteredNarrowed ? filtered : data.syncedPosts;
+    return base
+      .filter((p) => !onlyPageSync || p.source === 'extension_page_sync')
+      .map((p) => p.id);
+  }, [clearModalMode, clearScope, data.syncedPosts, filtered, isFilteredNarrowed, onlyPageSync, selectedInView]);
+
   const activeTimeframeLabel =
     timeframe === 'custom'
       ? `${customRange.start} – ${customRange.end}`
@@ -109,6 +132,45 @@ export function FeedPage() {
 
   const columns = useMemo(
     () => [
+      col.display({
+        id: 'select',
+        header: () => (
+          <input
+            type="checkbox"
+            aria-label={lang === 'zh' ? '全选当前列表' : 'Select all visible posts'}
+            checked={allFilteredSelected}
+            onChange={(e) => {
+              if (e.target.checked) {
+                setSelectedIds(new Set(filtered.map((p) => p.id)));
+              } else {
+                setSelectedIds(new Set());
+              }
+            }}
+            className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+          />
+        ),
+        cell: (info) => {
+          const id = info.row.original.id;
+          const checked = selectedInViewSet.has(id);
+          return (
+            <input
+              type="checkbox"
+              aria-label={lang === 'zh' ? '选择此条' : 'Select post'}
+              checked={checked}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (e.target.checked) next.add(id);
+                  else next.delete(id);
+                  return next;
+                });
+              }}
+              className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+            />
+          );
+        },
+      }),
       col.accessor('title', {
         header: t.feed.colPost,
         cell: (info) => {
@@ -219,8 +281,33 @@ export function FeedPage() {
           );
         },
       }),
+      col.display({
+        id: 'actions',
+        header: () => <span className="sr-only">{lang === 'zh' ? '操作' : 'Actions'}</span>,
+        cell: (info) => (
+          <button
+            type="button"
+            title={lang === 'zh' ? '移除此条目' : 'Remove item'}
+            aria-label={lang === 'zh' ? '移除此条目' : 'Remove item'}
+            onClick={(e) => {
+              e.stopPropagation();
+              const id = info.row.original.id;
+              deleteSyncedPost(id);
+              setSelectedIds((prev) => {
+                if (!prev.has(id)) return prev;
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+              });
+            }}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#667085] transition-colors hover:bg-[#FEF3F2] hover:text-[#B42318] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#7F1D1D]/30 dark:hover:text-[#FCA5A5]"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        ),
+      }),
     ],
-    [data.accounts, data.media, data.posts, lang, t]
+    [allFilteredSelected, data.accounts, data.media, data.posts, deleteSyncedPost, filtered, lang, selectedInViewSet, t]
   );
 
   const table = useReactTable({
@@ -265,10 +352,27 @@ export function FeedPage() {
         title={t.feed.title}
         description={t.feed.desc}
         actions={
-          <Button variant="primary" size="sm" onClick={() => setSyncModalOpen(true)}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {lang === 'zh' ? '通过扩展同步' : 'Sync via Extension'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {data.syncedPosts.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setClearScope(isFilteredNarrowed ? 'filtered' : 'all');
+                  setOnlyPageSync(false);
+                  setClearModalMode('clear');
+                }}
+                className="text-[#B42318] hover:border-[#FDA29B] hover:bg-[#FEF3F2] hover:text-[#912018] dark:text-[#FCA5A5] dark:hover:border-[#7F1D1D] dark:hover:bg-[#7F1D1D]/25"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {lang === 'zh' ? '清理列表' : 'Clear Feed'}
+              </Button>
+            )}
+            <Button variant="primary" size="sm" onClick={() => setSyncModalOpen(true)}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              {lang === 'zh' ? '通过扩展同步' : 'Sync via Extension'}
+            </Button>
+          </div>
         }
       />
 
@@ -411,6 +515,38 @@ export function FeedPage() {
         </div>
       </div>
 
+      {selectedInView.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
+          <span className="font-medium text-[#1E3A8A] dark:text-[#DBEAFE]">
+            {lang === 'zh'
+              ? `已选中 ${selectedInView.length} 条记录`
+              : `${selectedInView.length} post${selectedInView.length === 1 ? '' : 's'} selected`}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+              className="h-7 px-2 text-xs"
+            >
+              {lang === 'zh' ? '取消选择' : 'Clear selection'}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setOnlyPageSync(false);
+                setClearModalMode('selected');
+              }}
+              className="h-7 px-2.5 text-xs text-[#B42318] border-[#FDA29B] hover:bg-[#FEF3F2] dark:border-[#7F1D1D] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]/30"
+            >
+              <Trash2 className="h-3 w-3" />
+              {lang === 'zh' ? '删除所选' : 'Remove Selected'}
+            </Button>
+          </div>
+        </div>
+      )}
+
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -422,19 +558,24 @@ export function FeedPage() {
                 >
                   {hg.headers.map((header) => {
                     const isNum = ['views', 'likes', 'shares'].includes(header.id);
+                    const isControlCol = header.id === 'select' || header.id === 'actions';
                     return (
                       <th
                         key={header.id}
-                        className={`px-4 py-3 whitespace-nowrap ${isNum ? 'text-right' : ''}`}
+                        className={`px-4 py-3 whitespace-nowrap ${isNum ? 'text-right' : ''} ${header.id === 'select' ? 'w-10 pr-2' : ''} ${header.id === 'actions' ? 'w-12 text-right' : ''}`}
                       >
-                        <button
-                          type="button"
-                          onClick={header.column.getToggleSortingHandler()}
-                          className={`inline-flex items-center gap-1 hover:text-[#101828] cursor-pointer dark:hover:text-[#F8FAFC] ${isNum ? 'justify-end' : ''}`}
-                        >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                          <ArrowUpDown className="h-3 w-3 opacity-60" />
-                        </button>
+                        {isControlCol ? (
+                          flexRender(header.column.columnDef.header, header.getContext())
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={header.column.getToggleSortingHandler()}
+                            className={`inline-flex items-center gap-1 hover:text-[#101828] cursor-pointer dark:hover:text-[#F8FAFC] ${isNum ? 'justify-end' : ''}`}
+                          >
+                            {flexRender(header.column.columnDef.header, header.getContext())}
+                            <ArrowUpDown className="h-3 w-3 opacity-60" />
+                          </button>
+                        )}
                       </th>
                     );
                   })}
@@ -546,6 +687,111 @@ export function FeedPage() {
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {lang === 'zh' ? '立即拉取已同步队列' : 'Pull Queued Posts'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={clearModalMode !== null}
+        onClose={() => setClearModalMode(null)}
+        title={
+          clearModalMode === 'selected'
+            ? lang === 'zh'
+              ? '确认删除所选同步记录？'
+              : 'Remove selected synced posts?'
+            : lang === 'zh'
+              ? '清理已发布汇总列表'
+              : 'Clear All Published Feed'
+        }
+        description={
+          clearModalMode === 'selected'
+            ? lang === 'zh'
+              ? '这只会移除 PostRouter 汇总列表中的本地记录，不会影响各社交平台上的原帖。'
+              : 'This removes the selected records from PostRouter only — live posts on social platforms are untouched.'
+            : lang === 'zh'
+              ? '移除后可随时重新打开平台主页并用浏览器扩展重新同步；原平台上的已发布内容不受影响。'
+              : 'Cleared items are removed from PostRouter only (live social posts remain intact) and can be re-synced anytime.'
+        }
+      >
+        <div className="space-y-4 text-sm text-[#475467] dark:text-[#CBD5E1]">
+          {clearModalMode === 'clear' && isFilteredNarrowed && (
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+                <span className="flex items-center gap-2 font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <input
+                    type="radio"
+                    name="clearScope"
+                    checked={clearScope === 'filtered'}
+                    onChange={() => setClearScope('filtered')}
+                  />
+                  {lang === 'zh' ? '仅清理当前筛选结果' : 'Clear currently filtered view only'}
+                </span>
+                <span className="font-mono tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                  {filtered.length}
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+                <span className="flex items-center gap-2 font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <input
+                    type="radio"
+                    name="clearScope"
+                    checked={clearScope === 'all'}
+                    onChange={() => setClearScope('all')}
+                  />
+                  {lang === 'zh' ? '清空全部已同步内容' : 'Clear all synced posts across every platform'}
+                </span>
+                <span className="font-mono tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                  {data.syncedPosts.length}
+                </span>
+              </label>
+            </div>
+          )}
+
+          {clearModalMode === 'clear' && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#475467] dark:text-[#CBD5E1]">
+              <input
+                type="checkbox"
+                checked={onlyPageSync}
+                onChange={(e) => setOnlyPageSync(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-[#D0D5DD]"
+              />
+              <span>
+                {lang === 'zh'
+                  ? '仅移除“扩展单页同步”条目（保留人工确认与发布捕获记录）'
+                  : 'Only remove Extension Page Sync entries (keep Manual & Capture history)'}
+              </span>
+            </label>
+          )}
+
+          <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#7F1D1D]/20 dark:text-[#FECACA]">
+            {clearCandidateIds.length === 0
+              ? lang === 'zh'
+                ? '当前范围内没有可清理的条目。'
+                : 'No posts match the selected clear option.'
+              : lang === 'zh'
+                ? `即将移除 ${clearCandidateIds.length} 条记录。`
+                : `${clearCandidateIds.length} post${clearCandidateIds.length === 1 ? '' : 's'} will be removed.`}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <Button variant="secondary" onClick={() => setClearModalMode(null)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={clearCandidateIds.length === 0}
+              onClick={() => {
+                deleteSyncedPosts(clearCandidateIds);
+                setSelectedIds(new Set());
+                setClearModalMode(null);
+              }}
+              className="bg-[#DC2626] hover:bg-[#B91C1C] dark:bg-[#DC2626] dark:hover:bg-[#B91C1C]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {lang === 'zh'
+                ? `确认移除 (${clearCandidateIds.length})`
+                : `Remove (${clearCandidateIds.length})`}
             </Button>
           </div>
         </div>

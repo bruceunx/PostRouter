@@ -177,6 +177,8 @@ interface WorkspaceContextValue {
   addAccount: (account: Omit<SocialAccount, 'id' | 'lastSyncedAt'>) => void;
   deleteAccount: (accountId: string) => void;
   updateSyncedPost: (syncedPostId: string, patch: Partial<SyncedExternalPost>) => void;
+  deleteSyncedPost: (syncedPostId: string) => void;
+  deleteSyncedPosts: (syncedPostIds: string[]) => number;
   resetWorkspace: () => void;
 }
 
@@ -670,6 +672,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
             return null;
           };
+          const matchedExistingIds = new Set<string>();
           for (const cand of candidates) {
             const candNormUrl = normalizeSocialPostUrl(cand.externalUrl);
             const candCanonicalId =
@@ -702,6 +705,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const matchedVariantThumb = matchedVariant ? resolveVariantThumbnailUrl(matchedVariant, prev.media) : undefined;
             if (idx >= 0) {
               const existing = nextList[idx];
+              matchedExistingIds.add(existing.id);
               const existingPubMs = existing.publishedAt ? Date.parse(existing.publishedAt) : NaN;
               const existingSyncMs = existing.syncedAt ? Date.parse(existing.syncedAt) : NaN;
               const existingLooksLikeSyncTime =
@@ -725,6 +729,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 hasRealCandAccount && (!hasRealExistingAccount || existing.source === 'extension_page_sync')
                   ? cand.socialAccountId
                   : existing.socialAccountId;
+              const clearBogusThumb =
+                existing.source === 'extension_page_sync' &&
+                cand.source === 'extension_page_sync' &&
+                cand.mediaType === 'text' &&
+                !cand.thumbnailUrl &&
+                !matchedVariantThumb;
               nextList[idx] = {
                 ...existing,
                 socialAccountId: nextAccountId,
@@ -734,7 +744,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 externalId: cand.externalId || existing.externalId,
                 title: cand.title?.trim() ? cand.title : existing.title,
                 excerpt: nextExcerpt,
-                thumbnailUrl: existing.thumbnailUrl || cand.thumbnailUrl || matchedVariantThumb,
+                thumbnailUrl: clearBogusThumb
+                  ? undefined
+                  : cand.thumbnailUrl || existing.thumbnailUrl || matchedVariantThumb,
+                mediaType: cand.mediaType || existing.mediaType,
                 linkedVariantId: existing.linkedVariantId ?? cand.linkedVariantId ?? matchedVariant?.id ?? null,
                 source:
                   existing.source === 'extension_publish_capture' || existing.source === 'manual'
@@ -753,9 +766,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               touchedAccountIds.add(nextAccountId);
               updated += 1;
             } else {
+              const createdId = uid('sync');
+              matchedExistingIds.add(createdId);
               nextList.unshift({
                 ...cand,
-                id: uid('sync'),
+                id: createdId,
                 thumbnailUrl: cand.thumbnailUrl || matchedVariantThumb,
                 linkedVariantId: cand.linkedVariantId ?? matchedVariant?.id ?? null,
                 syncedAt: now,
@@ -764,10 +779,43 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               inserted += 1;
             }
           }
+
+          // Clean up stale duplicated-image Facebook /photo/?fbid= artifacts from older extension versions
+          const hasFacebookSync = candidates.some((c) => c.platform === 'facebook' && c.source === 'extension_page_sync');
+          let cleanedList = nextList;
+          if (hasFacebookSync) {
+            const thumbCounts = new Map<string, number>();
+            for (const p of nextList) {
+              if (
+                p.platform === 'facebook' &&
+                p.source === 'extension_page_sync' &&
+                touchedAccountIds.has(p.socialAccountId) &&
+                p.thumbnailUrl &&
+                /facebook\.com\/photo\/\?fbid=/i.test(p.externalUrl || '')
+              ) {
+                thumbCounts.set(p.thumbnailUrl, (thumbCounts.get(p.thumbnailUrl) || 0) + 1);
+              }
+            }
+            cleanedList = nextList.filter((p) => {
+              if (
+                p.platform === 'facebook' &&
+                p.source === 'extension_page_sync' &&
+                touchedAccountIds.has(p.socialAccountId) &&
+                !matchedExistingIds.has(p.id) &&
+                p.thumbnailUrl &&
+                /facebook\.com\/photo\/\?fbid=/i.test(p.externalUrl || '') &&
+                (thumbCounts.get(p.thumbnailUrl) || 0) >= 2
+              ) {
+                return false;
+              }
+              return true;
+            });
+          }
+
           const accounts = prev.accounts.map((a) =>
             touchedAccountIds.has(a.id) ? { ...a, lastSyncedAt: now } : a
           );
-          return { ...prev, syncedPosts: nextList, accounts };
+          return { ...prev, syncedPosts: cleanedList, accounts };
         });
         notify(`Sync complete: ${inserted} new, ${updated} updated`, 'success');
         return { inserted, updated };
@@ -902,6 +950,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             sp.id === syncedPostId ? { ...sp, ...patch } : sp
           ),
         }));
+      },
+      deleteSyncedPost: (syncedPostId) => {
+        commit((prev) => ({
+          ...prev,
+          syncedPosts: prev.syncedPosts.filter((sp) => sp.id !== syncedPostId),
+        }));
+        notify('Synced post removed');
+      },
+      deleteSyncedPosts: (syncedPostIds) => {
+        const idSet = new Set(syncedPostIds);
+        if (idSet.size === 0) return 0;
+        let removed = 0;
+        commit((prev) => {
+          const next = prev.syncedPosts.filter((sp) => !idSet.has(sp.id));
+          removed = prev.syncedPosts.length - next.length;
+          return removed > 0 ? { ...prev, syncedPosts: next } : prev;
+        });
+        if (removed > 0) {
+          notify(`Removed ${removed} synced post${removed === 1 ? '' : 's'}`);
+        }
+        return removed;
       },
       addPendingCapture,
       removePendingCapture,

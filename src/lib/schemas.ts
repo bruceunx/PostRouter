@@ -205,7 +205,7 @@ export interface SyncedExternalPost {
   title: string;
   excerpt: string;
   thumbnailUrl?: string;
-  mediaType: MediaType;
+  mediaType: MediaType | 'text';
   platformStatus: 'published' | 'under_review' | 'private' | 'draft';
   metrics: {
     views: number;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Image as ImageIcon, X } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { getSessionToken } from '@/src/lib/auth';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -96,6 +97,18 @@ export function Surface({
   );
 }
 
+function isProtectedMediaApiUrl(raw?: string | null): boolean {
+  if (!raw) return false;
+  if (raw.startsWith('/api/media/')) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/media/');
+  } catch {
+    return false;
+  }
+}
+
 export function SafeImage({
   src,
   alt,
@@ -110,12 +123,84 @@ export function SafeImage({
   fallbackSrc?: string;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [blobSrc, setBlobSrc] = useState<string | null>(null);
+
+  const needsAuthFetch = isProtectedMediaApiUrl(src);
 
   useEffect(() => {
     setFailedSrc(null);
-  }, [src]);
+    if (!src || !needsAuthFetch) {
+      setBlobSrc(null);
+      return;
+    }
 
-  const effectiveSrc = !src || failedSrc === src ? fallbackSrc || null : src;
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
+    let active = true;
+    setBlobSrc(null);
+
+    const headers = new Headers();
+    headers.set('X-Requested-With', 'PostRouter');
+    const token = getSessionToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    fetch(src, {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (
+          contentType.includes('application/json') ||
+          contentType.includes('text/html') ||
+          contentType.includes('text/plain')
+        ) {
+          throw new Error(`Unexpected content-type: ${contentType}`);
+        }
+        const blob = await res.blob();
+        if (!blob.size) {
+          throw new Error('Empty image body');
+        }
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBlobSrc(objectUrl);
+      })
+      .catch((err) => {
+        if (!active || controller.signal.aborted) return;
+        console.warn('[PostRouter] Failed to load media image:', src, err instanceof Error ? err.message : String(err));
+        setFailedSrc(src);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [src, needsAuthFetch]);
+
+  if (needsAuthFetch && !blobSrc && failedSrc !== src) {
+    return (
+      <div
+        className={cn(
+          'animate-pulse bg-gradient-to-br from-[#F1F5F9] to-[#E2E8F0] dark:from-[#1E293B] dark:to-[#0F172A]',
+          className
+        )}
+        aria-busy="true"
+      />
+    );
+  }
+
+  const resolvedPrimary = needsAuthFetch ? blobSrc : src;
+  const effectiveSrc = !src || failedSrc === src || !resolvedPrimary ? fallbackSrc || null : resolvedPrimary;
 
   if (!effectiveSrc) {
     return (
@@ -134,10 +219,10 @@ export function SafeImage({
     <img
       src={effectiveSrc}
       alt={alt}
-      referrerPolicy="no-referrer"
+      referrerPolicy={needsAuthFetch ? undefined : 'no-referrer'}
       onError={() => {
-        if (effectiveSrc !== fallbackSrc) {
-          setFailedSrc(effectiveSrc);
+        if (src && effectiveSrc !== fallbackSrc) {
+          setFailedSrc(src);
         }
       }}
       className={cn('object-cover', className)}

@@ -176,11 +176,12 @@ function mapMediaRow(row: {
       ? row.external_provider
       : null;
   const externalUrl = row.external_url || null;
+  const isImage = row.media_type === 'image' || parseMediaMime(row.mime_type).startsWith('image/');
   const previewUrl = row.storage_deleted_at
     ? null
     : externalUrl
       ? deriveExternalThumbnail(externalProvider, externalUrl)
-      : row.media_type === 'image'
+      : isImage
         ? `/api/media/${row.id}/file`
         : null;
   return {
@@ -1044,9 +1045,27 @@ async function startServer(): Promise<void> {
       return;
     }
     const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
-    res.setHeader('Content-Type', row.mime_type);
+    const rawMime = parseMediaMime(row.mime_type);
+    const ext = (row.original_filename.split('.').pop() || '').toLowerCase();
+    const extMimeMap: Record<string, string> = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp',
+      gif: 'image/gif',
+      mp4: 'video/mp4',
+      webm: 'video/webm',
+      mov: 'video/quicktime',
+      pdf: 'application/pdf',
+    };
+    const contentType =
+      rawMime && rawMime !== 'application/octet-stream' && rawMime !== 'binary/octet-stream'
+        ? rawMime
+        : extMimeMap[ext] || 'application/octet-stream';
+    res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Vary', 'Authorization, Cookie');
     res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
     res.sendFile(filePath);
   });

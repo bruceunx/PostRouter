@@ -102,6 +102,45 @@ function parseMediaMime(raw: string | null): string {
   return base;
 }
 
+const GENERIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+function inferMimeFromFilename(filename: string): string | null {
+  const ext = (filename.split('.').pop() || '').toLowerCase();
+  switch (ext) {
+    case 'png':
+      return 'image/png';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'mp4':
+      return 'video/mp4';
+    case 'webm':
+      return 'video/webm';
+    case 'mov':
+      return 'video/quicktime';
+    case 'pdf':
+      return 'application/pdf';
+    default:
+      return null;
+  }
+}
+
+function resolveServedMediaContentType(
+  objectContentType: string | undefined,
+  rowMimeType: string,
+  filename: string
+): string {
+  const httpMime = parseMediaMime(objectContentType || null);
+  if (!GENERIC_MIME_TYPES.has(httpMime)) return httpMime;
+  const dbMime = parseMediaMime(rowMimeType);
+  if (!GENERIC_MIME_TYPES.has(dbMime)) return dbMime;
+  return inferMimeFromFilename(filename) || 'application/octet-stream';
+}
+
 function userWorkspaceId(userId: string): string {
   return `ws_${userId}`;
 }
@@ -199,11 +238,12 @@ function mapMediaRow(row: {
       ? row.external_provider
       : null;
   const externalUrl = row.external_url || null;
+  const isImage = row.media_type === 'image' || parseMediaMime(row.mime_type).startsWith('image/');
   const previewUrl = row.storage_deleted_at
     ? null
     : externalUrl
       ? deriveExternalThumbnail(externalProvider, externalUrl)
-      : row.media_type === 'image'
+      : isImage
         ? `/api/media/${row.id}/file`
         : null;
   return {
@@ -1359,12 +1399,18 @@ export default {
         return jsonResponse({ error: 'Media object not found in R2.' }, 404);
       }
       const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const contentType = resolveServedMediaContentType(
+        object.httpMetadata?.contentType,
+        row.mime_type,
+        row.original_filename
+      );
       return new Response(object.body, {
         status: 200,
         headers: {
-          'content-type': object.httpMetadata?.contentType || row.mime_type,
+          'content-type': contentType,
           'x-content-type-options': 'nosniff',
           'cache-control': 'private, max-age=300',
+          'vary': 'Authorization, Cookie',
           'content-disposition': `inline; filename="${safeName}"`,
         },
       });

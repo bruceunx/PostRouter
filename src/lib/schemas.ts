@@ -336,7 +336,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     officialApiStatus: 'Pages only',
     officialApiCostNote: 'r_organization_social only; personal profiles closed',
     composerUrl: 'https://www.linkedin.com/feed/',
-    listUrl: 'https://www.linkedin.com/in/me/recent-activity/all/',
+    listUrl: 'https://www.linkedin.com/creator/grow/manage-content/posts/',
     aiChecklist: ['Disclose AI-assisted media or research summaries where material'],
   },
   facebook: {
@@ -637,27 +637,40 @@ export const PLATFORM_SYNC_URLS: Record<Platform, string> = {
   instagram: 'https://www.instagram.com/',
   tiktok: 'https://www.tiktok.com/tiktokstudio/content',
   reddit: 'https://www.reddit.com/user/me/submitted/',
-  xiaohongshu: 'https://creator.xiaohongshu.com/creator/notemanage',
+  xiaohongshu: 'https://creator.xiaohongshu.com/new/note-manager',
   douyin: 'https://creator.douyin.com/creator-micro/content/manage',
   bilibili: 'https://member.bilibili.com/platform/upload-manager/article',
   wechat_mp: 'https://mp.weixin.qq.com/',
 };
 
+function isValidSyncListUrl(platform: Platform, raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase().replace(/\/+$/, '');
+    // WeChat MP content management lives behind the root logged-in portal
+    if (platform === 'wechat_mp') return host === 'mp.weixin.qq.com';
+    // Reject bare home/feed pages and composer/upload/submit/publish routes
+    if (path === '' || path === '/home' || path === '/feed') return false;
+    if (/\/(compose|submit|upload|publish|login|signin)(\/|$)/.test(path) && !path.includes('upload-manager')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getPlatformSyncUrl(
   platform: Platform,
   handle?: string | null,
-  customUrl?: string | null
+  customUrl?: string | null,
+  accountType?: AccountType | null
 ): string {
   const trimmedCustom = (customUrl || '').trim();
-  if (trimmedCustom) {
-    try {
-      const parsed = new URL(trimmedCustom);
-      if (parsed.protocol === 'https:') {
-        return parsed.toString();
-      }
-    } catch {
-      // fall through to generated URL
-    }
+  if (trimmedCustom && isValidSyncListUrl(platform, trimmedCustom)) {
+    return trimmedCustom;
   }
 
   const cleanHandle = (handle || '')
@@ -671,7 +684,90 @@ export function getPlatformSyncUrl(
     if (platform === 'x') return `https://x.com/${encodeURIComponent(cleanHandle)}`;
     if (platform === 'instagram') return `https://www.instagram.com/${encodeURIComponent(cleanHandle)}/`;
     if (platform === 'reddit') return `https://www.reddit.com/user/${encodeURIComponent(cleanHandle)}/submitted/`;
-    if (platform === 'tiktok') return `https://www.tiktok.com/@${encodeURIComponent(cleanHandle)}`;
+    if (platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(cleanHandle)}`;
+    if (platform === 'linkedin' && accountType === 'page') {
+      return `https://www.linkedin.com/company/${encodeURIComponent(cleanHandle)}/posts/`;
+    }
   }
   return PLATFORM_SYNC_URLS[platform];
+}
+
+export function normalizeSocialPostUrl(raw?: string | null): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    let host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, '');
+    if (host === 'twitter.com') host = 'x.com';
+    if (host === 'rednote.com') host = 'xiaohongshu.com';
+    if (host.endsWith('facebook.com') && parsed.searchParams.has('story_fbid')) {
+      const fbid = parsed.searchParams.get('story_fbid') || '';
+      const id = parsed.searchParams.get('id') || '';
+      return `https://facebook.com/permalink.php?story_fbid=${encodeURIComponent(fbid)}${id ? `&id=${encodeURIComponent(id)}` : ''}`;
+    }
+    const path = parsed.pathname.replace(/\/+$/, '').replace(/\/(photo|video|analytics).*$/, '');
+    return `https://${host}${path}`;
+  } catch {
+    return raw.trim().replace(/\/+$/, '');
+  }
+}
+
+export function extractCanonicalPostId(platform: Platform, raw?: string | null): string | null {
+  if (!raw) return null;
+  let decoded = String(raw);
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // keep raw
+  }
+  switch (platform) {
+    case 'x': {
+      const m = /\/status\/(\d+)/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'linkedin': {
+      const urn = /urn:li:(?:activity|ugcPost|share):(\d+)/i.exec(decoded);
+      if (urn) return urn[1];
+      const act = /activity[-_](\d{15,22})/i.exec(decoded);
+      return act ? act[1] : null;
+    }
+    case 'instagram': {
+      const m = /\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'tiktok': {
+      const m = /\/(?:video|photo)\/(\d+)/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'reddit': {
+      const m = /\/comments\/([a-z0-9]+)/i.exec(decoded);
+      return m ? m[1].toLowerCase() : null;
+    }
+    case 'xiaohongshu': {
+      const m = /\/(?:explore|discovery\/item)\/([a-zA-Z0-9]{12,})/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'douyin': {
+      const m = /\/(?:video|note)\/(\d{8,})/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'bilibili': {
+      const m = /(BV[0-9A-Za-z]+|cv\d+)/.exec(decoded);
+      if (m) return m[1];
+      const dyn = /t\.bilibili\.com\/(\d{10,})/.exec(decoded);
+      return dyn ? dyn[1] : null;
+    }
+    case 'wechat_mp': {
+      const m = /\/s\/([A-Za-z0-9_-]+)/.exec(decoded);
+      return m ? m[1] : null;
+    }
+    case 'facebook': {
+      const fbid = /[?&]story_fbid=([A-Za-z0-9]+)/.exec(decoded);
+      if (fbid) return fbid[1];
+      const p = /\/(?:posts|permalink)\/([A-Za-z0-9._-]+)/.exec(decoded);
+      return p ? p[1] : null;
+    }
+    default:
+      return null;
+  }
 }

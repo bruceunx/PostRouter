@@ -238,7 +238,7 @@ export function FeedPage() {
           key: platform,
           platform,
           label: platformName,
-          url: getPlatformSyncUrl(platform, acc?.handle, acc?.creatorUrl || acc?.profileUrl),
+          url: getPlatformSyncUrl(platform, acc?.handle, acc?.creatorUrl, acc?.accountType),
         });
       } else {
         for (const acc of accounts) {
@@ -246,7 +246,7 @@ export function FeedPage() {
             key: acc.id,
             platform,
             label: `${platformName} · ${acc.displayName}`,
-            url: getPlatformSyncUrl(platform, acc.handle, acc.creatorUrl || acc.profileUrl),
+            url: getPlatformSyncUrl(platform, acc.handle, acc.creatorUrl, acc.accountType),
           });
         }
       }

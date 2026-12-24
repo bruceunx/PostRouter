@@ -59,7 +59,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar HQ',
         handle: '@northstar_hq',
         profileUrl: 'https://x.com/northstar_hq',
-        creatorUrl: 'https://x.com/home',
+        creatorUrl: 'https://x.com/northstar_hq',
         lastSyncedAt: isoOffset(-1, 14, 20),
       },
       {
@@ -70,7 +70,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar Studio',
         handle: 'northstar-studio',
         profileUrl: 'https://www.linkedin.com/company/northstar-studio',
-        creatorUrl: 'https://www.linkedin.com/feed/',
+        creatorUrl: 'https://www.linkedin.com/company/northstar-studio/posts/',
         lastSyncedAt: isoOffset(-2, 9, 45),
       },
       {
@@ -81,7 +81,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar Global',
         handle: 'northstarglobal',
         profileUrl: 'https://www.facebook.com/northstarglobal',
-        creatorUrl: 'https://www.facebook.com/',
+        creatorUrl: 'https://www.facebook.com/northstarglobal',
         lastSyncedAt: isoOffset(-4, 16, 10),
       },
       {
@@ -92,7 +92,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar Design',
         handle: '@northstar.design',
         profileUrl: 'https://www.instagram.com/northstar.design',
-        creatorUrl: 'https://www.instagram.com/',
+        creatorUrl: 'https://www.instagram.com/northstar.design/',
         lastSyncedAt: isoOffset(-1, 18, 0),
       },
       {
@@ -103,7 +103,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'Northstar Studio TikTok',
         handle: '@northstar_studio',
         profileUrl: 'https://www.tiktok.com/@northstar_studio',
-        creatorUrl: 'https://www.tiktok.com/tiktokstudio/upload?from=webapp',
+        creatorUrl: 'https://www.tiktok.com/tiktokstudio/content',
         lastSyncedAt: isoOffset(-1, 20, 15),
       },
       {
@@ -114,7 +114,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: 'u/linchen_builds',
         handle: 'u/linchen_builds',
         profileUrl: 'https://www.reddit.com/user/linchen_builds',
-        creatorUrl: 'https://old.reddit.com/r/SaaS/submit',
+        creatorUrl: 'https://www.reddit.com/user/linchen_builds/submitted/',
         lastSyncedAt: isoOffset(-3, 21, 30),
       },
       {
@@ -125,7 +125,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: '北辰设计笔记',
         handle: 'northstar_cn',
         profileUrl: 'https://www.xiaohongshu.com/',
-        creatorUrl: 'https://creator.xiaohongshu.com/publish/publish',
+        creatorUrl: 'https://creator.xiaohongshu.com/new/note-manager',
         lastSyncedAt: isoOffset(0, 6, 30),
       },
       {
@@ -136,7 +136,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: '北辰工作室',
         handle: 'northstar_dy',
         profileUrl: 'https://www.douyin.com/',
-        creatorUrl: 'https://creator.douyin.com/creator-micro/content/upload',
+        creatorUrl: 'https://creator.douyin.com/creator-micro/content/manage',
         lastSyncedAt: isoOffset(-2, 11, 15),
       },
       {
@@ -147,7 +147,7 @@ export function createSeedWorkspace(): WorkspaceState {
         displayName: '北辰Studio',
         handle: 'UID 48291042',
         profileUrl: 'https://space.bilibili.com/',
-        creatorUrl: 'https://member.bilibili.com/platform/upload/video/frame',
+        creatorUrl: 'https://member.bilibili.com/platform/upload-manager/article',
         lastSyncedAt: isoOffset(-5, 13, 0),
       },
       {

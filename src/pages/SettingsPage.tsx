@@ -561,7 +561,7 @@ export function SettingsPage() {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <a
-                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl || acc.profileUrl)}
+                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl, acc.accountType)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
@@ -711,7 +711,7 @@ export function SettingsPage() {
             <Input
               value={accCreatorUrl}
               onChange={(e) => setAccCreatorUrl(e.target.value)}
-              placeholder={getPlatformSyncUrl(accPlatform, accHandle)}
+              placeholder={getPlatformSyncUrl(accPlatform, accHandle, null, accType)}
             />
             <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
               {lang === 'zh'

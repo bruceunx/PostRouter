@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import {
+  extractCanonicalPostId,
+  normalizeSocialPostUrl,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
   type ApiKeyRecord,
@@ -531,11 +533,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   ? prev.accounts.find((a) => a.id === targetVariant.socialAccountId)
                   : undefined) || fallbackAcc;
               const accountId = matchedAcc?.id ?? targetVariant.socialAccountId ?? `acc_${platform}`;
-              const existingIdx = syncedPosts.findIndex(
-                (sp) =>
-                  sp.socialAccountId === accountId &&
-                  (sp.externalKey === extKey || (Boolean(publishedUrl) && sp.linkedVariantId === variantId && sp.externalUrl === publishedUrl))
-              );
+              const pubNorm = normalizeSocialPostUrl(publishedUrl);
+              const pubId = extractCanonicalPostId(platform, publishedUrl);
+              const existingIdx = syncedPosts.findIndex((sp) => {
+                if (sp.socialAccountId === accountId && sp.externalKey === extKey) return true;
+                if (sp.platform !== platform) return false;
+                if (publishedUrl && sp.linkedVariantId === variantId && sp.externalUrl === publishedUrl) return true;
+                if (pubId && (extractCanonicalPostId(platform, sp.externalUrl) === pubId || extractCanonicalPostId(platform, sp.externalId) === pubId)) return true;
+                if (pubNorm && normalizeSocialPostUrl(sp.externalUrl) === pubNorm) return true;
+                return false;
+              });
               const thumb = resolveVariantThumbnailUrl(targetVariant, prev.media);
               if (existingIdx < 0) {
                 syncedPosts = [
@@ -638,33 +645,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       importSyncedPosts: (candidates) => {
         const now = new Date().toISOString();
-        const normalizeUrl = (raw?: string | null): string => {
-          if (!raw) return '';
-          try {
-            const parsed = new URL(raw);
-            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
-            if (parsed.searchParams.has('story_fbid')) return parsed.toString();
-            return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
-          } catch {
-            return raw.trim().replace(/\/+$/, '');
-          }
-        };
         let inserted = 0;
         let updated = 0;
         commit((prev) => {
           const nextList = [...prev.syncedPosts];
           const touchedAccountIds = new Set<string>();
+          const findMatchingVariant = (platform: Platform, extUrl?: string, extId?: string) => {
+            const normUrl = normalizeSocialPostUrl(extUrl);
+            const postId = extractCanonicalPostId(platform, extUrl) || extractCanonicalPostId(platform, extId);
+            if (!normUrl && !postId) return null;
+            for (const mp of prev.posts) {
+              for (const v of mp.variants) {
+                if (v.platform !== platform || !v.publishedUrl) continue;
+                if (postId && extractCanonicalPostId(platform, v.publishedUrl) === postId) return v;
+                if (normUrl && normalizeSocialPostUrl(v.publishedUrl) === normUrl) return v;
+              }
+            }
+            return null;
+          };
           for (const cand of candidates) {
-            const candNormUrl = normalizeUrl(cand.externalUrl);
+            const candNormUrl = normalizeSocialPostUrl(cand.externalUrl);
+            const candCanonicalId =
+              extractCanonicalPostId(cand.platform, cand.externalUrl) ||
+              extractCanonicalPostId(cand.platform, cand.externalId);
             const idx = nextList.findIndex((p) => {
               if (p.socialAccountId === cand.socialAccountId && p.externalKey === cand.externalKey) {
                 return true;
               }
-              if (p.platform === cand.platform && candNormUrl && normalizeUrl(p.externalUrl) === candNormUrl) {
+              if (p.platform !== cand.platform) return false;
+              if (candNormUrl && normalizeSocialPostUrl(p.externalUrl) === candNormUrl) {
                 return true;
+              }
+              if (candCanonicalId) {
+                const existingId =
+                  extractCanonicalPostId(p.platform, p.externalUrl) ||
+                  extractCanonicalPostId(p.platform, p.externalId);
+                if (existingId && existingId === candCanonicalId) return true;
               }
               return false;
             });
+            const matchedVariant = findMatchingVariant(cand.platform, cand.externalUrl, cand.externalId);
+            const matchedVariantThumb = matchedVariant ? resolveVariantThumbnailUrl(matchedVariant, prev.media) : undefined;
             if (idx >= 0) {
               const existing = nextList[idx];
               const existingPubMs = existing.publishedAt ? Date.parse(existing.publishedAt) : NaN;
@@ -699,8 +720,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 externalId: cand.externalId || existing.externalId,
                 title: cand.title?.trim() ? cand.title : existing.title,
                 excerpt: nextExcerpt,
-                thumbnailUrl: existing.thumbnailUrl || cand.thumbnailUrl,
-                linkedVariantId: existing.linkedVariantId ?? cand.linkedVariantId ?? null,
+                thumbnailUrl: existing.thumbnailUrl || cand.thumbnailUrl || matchedVariantThumb,
+                linkedVariantId: existing.linkedVariantId ?? cand.linkedVariantId ?? matchedVariant?.id ?? null,
                 source:
                   existing.source === 'extension_publish_capture' || existing.source === 'manual'
                     ? existing.source
@@ -718,7 +739,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               touchedAccountIds.add(nextAccountId);
               updated += 1;
             } else {
-              nextList.unshift({ ...cand, id: uid('sync'), syncedAt: now });
+              nextList.unshift({
+                ...cand,
+                id: uid('sync'),
+                thumbnailUrl: cand.thumbnailUrl || matchedVariantThumb,
+                linkedVariantId: cand.linkedVariantId ?? matchedVariant?.id ?? null,
+                syncedAt: now,
+              });
               touchedAccountIds.add(cand.socialAccountId);
               inserted += 1;
             }

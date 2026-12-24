@@ -1528,7 +1528,7 @@ export default {
       'apiKeys',
     ] as const;
     const VALID_WORKSPACE_MODES = new Set(['unified', 'marketing', 'personal']);
-    const MAX_WORKSPACE_BYTES = 512 * 1024;
+    const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024;
 
     if (url.pathname === '/api/workspace' && request.method === 'GET') {
       if (!env.DB || !env.BETTER_AUTH_SECRET) {
@@ -1572,7 +1572,7 @@ export default {
       }
       const rawText = await request.text();
       if (rawText.length > MAX_WORKSPACE_BYTES) {
-        return jsonResponse({ error: 'Workspace data exceeds the 512 KB limit.' }, 413);
+        return jsonResponse({ error: 'Workspace data exceeds the 2 MB limit.' }, 413);
       }
       let parsedBody: { state?: unknown } = {};
       try {
@@ -1601,7 +1601,7 @@ export default {
       }
       const stateJson = JSON.stringify(sanitized);
       if (stateJson.length > MAX_WORKSPACE_BYTES) {
-        return jsonResponse({ error: 'Workspace data exceeds the 512 KB limit.' }, 413);
+        return jsonResponse({ error: 'Workspace data exceeds the 2 MB limit.' }, 413);
       }
       const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
       const now = new Date().toISOString();

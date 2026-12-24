@@ -764,8 +764,14 @@ export function extractCanonicalPostId(platform: Platform, raw?: string | null):
     case 'facebook': {
       const fbid = /[?&]story_fbid=([A-Za-z0-9]+)/.exec(decoded);
       if (fbid) return fbid[1];
+      const photoFbid = /[?&]fbid=(\d{6,})/.exec(decoded);
+      if (photoFbid) return photoFbid[1];
       const p = /\/(?:posts|permalink)\/([A-Za-z0-9._-]+)/.exec(decoded);
-      return p ? p[1] : null;
+      if (p) return p[1];
+      const share = /\/share\/[prv]\/([A-Za-z0-9_-]+)/i.exec(decoded);
+      if (share) return share[1];
+      const vid = /\/(?:videos|reel)\/(\d{6,})/i.exec(decoded);
+      return vid ? vid[1] : null;
     }
     default:
       return null;

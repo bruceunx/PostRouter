@@ -271,6 +271,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  const notifyRef = useRef<(message: string, tone?: ToastItem['tone']) => void>(() => {});
+
   const scheduleServerSave = useCallback(
     (nextState: WorkspaceState, expectedUserId: string | null) => {
       if (!expectedUserId) return;
@@ -280,7 +282,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
         if (activeUserIdRef.current !== expectedUserId) return;
-        void saveWorkspaceSnapshot(nextState);
+        void saveWorkspaceSnapshot(nextState).then((res) => {
+          if (!res.ok && activeUserIdRef.current === expectedUserId) {
+            notifyRef.current(res.error || 'Failed to save workspace changes to server.', 'error');
+          }
+        });
       }, 400);
     },
     []
@@ -310,6 +316,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     []
   );
+  notifyRef.current = notify;
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {

@@ -639,7 +639,7 @@ async function startServer(): Promise<void> {
     return authHandler(req, res);
   });
 
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   // Health endpoint
   app.get('/api/health', (_req, res) => {
@@ -1158,7 +1158,7 @@ async function startServer(): Promise<void> {
     'apiKeys',
   ] as const;
   const VALID_WORKSPACE_MODES = new Set(['unified', 'marketing', 'personal']);
-  const MAX_WORKSPACE_BYTES = 512 * 1024;
+  const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024;
 
   app.get('/api/workspace', async (req, res) => {
     const ctx = await getAuthedContext(req);
@@ -1218,7 +1218,7 @@ async function startServer(): Promise<void> {
     }
     const stateJson = JSON.stringify(sanitized);
     if (stateJson.length > MAX_WORKSPACE_BYTES) {
-      res.status(413).json({ error: 'Workspace data exceeds the 512 KB limit.' });
+      res.status(413).json({ error: 'Workspace data exceeds the 2 MB limit.' });
       return;
     }
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);

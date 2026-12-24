@@ -666,12 +666,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const nextBatches = [batch, ...existing].slice(0, 10);
         await chrome.storage.local.set({ [SYNC_BATCHES_KEY]: nextBatches });
 
-        // Push immediately to any open PostRouter tabs
+        // Push immediately to any open signed-in PostRouter tabs (skip /login so batches stay clearly queued)
         let deliveredToTab = false;
         try {
           const prTabs = await chrome.tabs.query({ url: POSTROUTER_TAB_PATTERNS });
           for (const prTab of prTabs) {
             if (prTab.id == null) continue;
+            const isLoginTab = typeof prTab.url === 'string' && /\/login(?:[/?#]|$)/i.test(prTab.url);
+            if (isLoginTab) continue;
             try {
               await chrome.tabs.sendMessage(prTab.id, {
                 type: 'POSTROUTER_PUSH_SYNC_BATCH',

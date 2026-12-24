@@ -1784,6 +1784,77 @@
     return null;
   }
 
+  function clickTikTokTab(wantsVideo) {
+    const targets = wantsVideo
+      ? ['videos', 'video', 'upload video', '视频', '上传视频']
+      : ['photos', 'photo', 'images', 'image', 'photo post', '图片', '图文', '上传图文', '照片'];
+    const roots = collectDeepRoots(document);
+    for (const root of roots) {
+      for (const el of root.querySelectorAll('[role="tab"], button, a, div[role="button"], span, div')) {
+        if (!isVisible(el)) continue;
+        if (el.closest('#postrouter-fill-banner, header')) continue;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (!targets.includes(text)) continue;
+        if (el.children.length > 2) continue;
+        const clickable = el.closest('[role="tab"], button, a, div[role="button"]') || el;
+        try {
+          singleClick(clickable);
+          return true;
+        } catch {
+          // try next match
+        }
+      }
+    }
+    return false;
+  }
+
+  function listTikTokFileAccepts() {
+    const accepts = [];
+    for (const root of collectDeepRoots(document)) {
+      for (const el of root.querySelectorAll('input[type="file"]')) {
+        const a = String(el.getAttribute('accept') || '').trim();
+        accepts.push(a || '(any)');
+      }
+    }
+    return accepts;
+  }
+
+  async function findTikTokFileInput(wantsVideo, mediaSelectors) {
+    const orderedSelectors = wantsVideo
+      ? [
+          'input[type="file"][accept*="video"]',
+          'input[type="file"][accept*="mp4"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ]
+      : [
+          'input[type="file"][accept*="image"]',
+          'input[type="file"][accept*="png"]',
+          'input[type="file"][accept*="jpg"]',
+          ...(Array.isArray(mediaSelectors) ? mediaSelectors : []),
+          'input[type="file"]',
+        ];
+
+    const findMatching = () =>
+      queryDeepFirst(orderedSelectors, document, (el) => inputAcceptMatches(el, wantsVideo));
+
+    let matched = findMatching();
+    if (matched) return matched;
+
+    const switched = clickTikTokTab(wantsVideo);
+    if (switched) {
+      await sleep(750);
+      const start = Date.now();
+      while (Date.now() - start < 5000) {
+        matched = findMatching();
+        if (matched) return matched;
+        await sleep(350);
+      }
+    }
+
+    return findMatching();
+  }
+
   function isTikTokLoginScreen() {
     if (queryDeepFirst(['input[type="file"]'], document)) return false;
     const path = window.location.pathname || '/';
@@ -2147,12 +2218,13 @@
       redditNeedsLogin = true;
     }
 
-    // 0h. TikTok Studio: upload-first video workflow (caption editor mounts only after video attaches)
+    // 0h. TikTok Studio: upload-first workflow (supports video and photo/image when account enables it)
+    let tiktokDiag = '';
     if (isTikTok && !editorEl) {
       editorEl = findTikTokBodyEditor(serverBodySelectors);
       if (!editorEl) {
         const waitStart = Date.now();
-        while (Date.now() - waitStart < 4500) {
+        while (Date.now() - waitStart < 5000) {
           editorEl = findTikTokBodyEditor(serverBodySelectors);
           if (editorEl || queryDeepFirst(['input[type="file"]'], document)) break;
           await sleep(350);
@@ -2165,29 +2237,39 @@
           const videoFiles = fileObjects.filter((f) =>
             String(f.type || '').toLowerCase().startsWith('video/')
           );
-          if (videoFiles.length > 0) {
+          const imageFiles = fileObjects.filter((f) =>
+            String(f.type || '').toLowerCase().startsWith('image/')
+          );
+          const wantsVideo = videoFiles.length > 0;
+          const uploadFiles = wantsVideo ? videoFiles : imageFiles.length > 0 ? imageFiles : fileObjects;
+
+          if (uploadFiles.length > 0) {
             const mediaSelectors = selectors?.fields?.media?.selectors || [
               'input[type="file"][accept*="video"]',
+              'input[type="file"][accept*="image"]',
               'input[type="file"]',
             ];
-            const ttInput = await waitForDeepSelector(
-              mediaSelectors,
-              5000,
-              document,
-              (el) => inputAcceptMatches(el, true)
-            ) || queryDeepFirst(['input[type="file"]'], document);
+            const ttInput = await findTikTokFileInput(wantsVideo, mediaSelectors);
             if (ttInput) {
               try {
-                setFileInputFiles(ttInput, videoFiles, ['input', 'change']);
-                mediaResult = { attached: videoFiles.length, method: 'file_input' };
+                setFileInputFiles(ttInput, uploadFiles, ['input', 'change']);
+                mediaResult = { attached: uploadFiles.length, method: 'file_input' };
                 mediaAlreadyAttached = true;
+                editorEl = await waitForTikTokBodyEditor(serverBodySelectors, 25000);
+                if (editorEl) {
+                  await sleep(600);
+                }
               } catch {
                 mediaResult = { attached: 0, method: 'unavailable' };
               }
-            }
-            editorEl = await waitForTikTokBodyEditor(serverBodySelectors, 25000);
-            if (editorEl) {
-              await sleep(600);
+            } else {
+              const accepts = listTikTokFileAccepts();
+              if (!wantsVideo && accepts.length > 0) {
+                tiktokNeedsVideo = true;
+                tiktokDiag = `TikTok Studio web upload on this account only accepts [${accepts.join(', ')}], but ${imageFiles.length} image(s) were sent (path=${window.location.pathname})`;
+              } else {
+                tiktokDiag = `TikTok file input not found (inputs=${accepts.length}, accepts=[${accepts.join(', ')}], path=${window.location.pathname})`;
+              }
             }
           } else {
             editorEl = await waitForTikTokBodyEditor(serverBodySelectors, 3000);
@@ -2529,7 +2611,11 @@
       } else if (tiktokNeedsLogin) {
         reasons.push('please sign in to TikTok first, then click Open & Fill again');
       } else if (tiktokNeedsVideo) {
-        reasons.push('TikTok web uploader requires a video file before the caption editor appears');
+        reasons.push(
+          tiktokDiag || 'TikTok web uploader requires a video file (or photo-post enabled account) before the caption editor appears'
+        );
+      } else if (tiktokDiag) {
+        reasons.push(tiktokDiag);
       } else if (instagramNeedsMedia) {
         reasons.push(
           instagramDiag

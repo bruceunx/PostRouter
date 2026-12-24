@@ -221,7 +221,7 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
   tiktok: {
     platform: 'tiktok',
     surface: 'composer',
-    version: 1,
+    version: 2,
     matchHosts: ['www.tiktok.com', 'tiktok.com'],
     fields: {
       body: {
@@ -240,6 +240,7 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
         selectors: [
           'input[type="file"][accept*="video"]',
           'input[type="file"][accept*="mp4"]',
+          'input[type="file"][accept*="image"]',
           'input[type="file"]',
         ],
         mode: 'file_transfer',

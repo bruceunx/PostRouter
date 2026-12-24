@@ -1204,8 +1204,8 @@ export function PostEditorPage({
                         <span className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
                           {activeVariant.platform === 'tiktok'
                             ? lang === 'zh'
-                              ? 'TikTok 网页发布需要至少选择 1 个已上传的视频文件'
-                              : 'Select at least 1 real video file before Open & Fill'
+                              ? 'TikTok 网页发布需要至少选择 1 个真实视频文件（部分账号也支持图文图片）'
+                              : 'Select at least 1 real video file (or photo if enabled on your TikTok Studio)'
                             : lang === 'zh'
                               ? `${spec.nativeName} 需至少选择 1 张真实图片或视频后才会显示正文输入框（占位视频不可传输）`
                               : `${spec.name} requires at least 1 real photo or video file before Open & Fill`}

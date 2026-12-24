@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Pencil, Plus, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { CheckCircle2, Download, ExternalLink, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
   type AccountAuthMode,
   type AccountType,
@@ -89,6 +90,7 @@ export function SettingsPage() {
   const [adminStack, setAdminStack] = useState<AdminStackInfo | null>(null);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
   const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
+  const [extVersion, setExtVersion] = useState<string | null>(null);
 
   // Social Account add / edit modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -213,6 +215,19 @@ export function SettingsPage() {
       active = false;
     };
   }, [isAdmin]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (msg && typeof msg === 'object' && msg.type === 'POSTROUTER_EXTENSION_READY') {
+        setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   const handleAvatarFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -492,6 +507,49 @@ export function SettingsPage() {
             <Button type="submit" variant="primary" size="sm">{t.common.saveChanges}</Button>
           </div>
         </form>
+      </Surface>
+
+      {/* Browser Companion Extension */}
+      <Surface className="p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Puzzle className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                {lang === 'zh' ? '浏览器扩展（PostRouter Open & Fill）' : 'Browser Extension (PostRouter Open & Fill)'}
+              </h2>
+              {extVersion && (
+                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {lang === 'zh' ? `已连接 v${extVersion}` : `Connected v${extVersion}`}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+              {lang === 'zh'
+                ? '下载 Chrome 扩展（MV3），在各平台创作者页面自动预填文案与媒体文件并同步已发布内容。解压后在 chrome://extensions 中开启开发者模式并加载已解压的文件夹。'
+                : 'Download the Chrome extension (MV3) to auto-fill drafts and media and sync published posts from creator pages. Unzip, enable Developer mode at chrome://extensions, and click Load unpacked.'}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {isAdmin && (
+              <Link
+                to="/extension"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-2 text-xs font-medium text-[#344054] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+              >
+                {lang === 'zh' ? '扩展配置' : 'Extension Setup'}
+              </Link>
+            )}
+            <a
+              href="/api/extension/download"
+              download="postrouter-extension.zip"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {lang === 'zh' ? '下载扩展 (.zip)' : 'Download Extension (.zip)'}
+            </a>
+          </div>
+        </div>
       </Surface>
 
       {/* Connected Social Accounts */}

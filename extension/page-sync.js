@@ -709,10 +709,38 @@
     return null;
   }
 
+  function isLinkedInDateOrMetaText(raw) {
+    const s = String(raw || '').replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '').replace(/\s+/g, ' ').trim();
+    if (!s) return true;
+    const lower = s.toLowerCase();
+    // "Posted May 13", "Posted on May 13, 2026", "Published May 13", "Reposted May 13", "已发布 5月13日", "2d • Edited"
+    if (
+      /^(?:re)?(?:posted|published|scheduled|edited|created|drafted)\s*(?:on|for|at)?\s*(?:[a-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?|\d{1,2}\s+[a-z]{3,9}\.?(?:\s+\d{4})?|\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,3}\s*(?:s|m|h|d|w|mo|yr|y|sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?|days?|weeks?|months?|years?)(?:\s+ago)?|yesterday|today|just now)(?:\s*[•·|,-]\s*(?:edited|已编辑|public|visible to anyone|globe))?\.?$/i.test(
+        lower
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:已发布|发布于|编辑于|创建于|草稿)\s*[:：]?\s*\d{1,4}.*$/i.test(s) && s.length <= 36) {
+      return true;
+    }
+    if (/^(?:visible to anyone|public|edited|promoted|sponsored|view analytics|show more|see more|boost|copy link|more actions|open menu)$/i.test(lower)) {
+      return true;
+    }
+    if (/^\d+(?:[.,]\d+)?\s*[kKmMwW]?\s*(?:impressions?|views?|reactions?|likes?|comments?|reposts?|shares?|展示|浏览|点赞|赞|评论|转发|分享)?$/i.test(lower)) {
+      return true;
+    }
+    if (s.length <= 24 && /^(?:\d{1,3}(?:mo|yr|y|w|d|h|m)|yesterday|just now|today)(?:\s*[•·]\s*edited)?$/i.test(lower)) {
+      return true;
+    }
+    return false;
+  }
+
   function cleanLinkedInPostText(raw) {
     return cleanPreviewText(
       String(raw || '')
         .replace(/(\.\.\.\s*)?(see more|show more|view analytics|boost|promote|edit post|delete post|more actions|copy link|open menu)/gi, ' ')
+        .replace(/\b(?:re)?(?:posted|published|scheduled)\s+(?:on\s+)?(?:[a-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?|\d{1,2}\s+[a-z]{3,9}\.?(?:\s+\d{4})?|\d{4}[-/]\d{1,2}[-/]\d{1,2})(?:\s*[•·|,-])?/gi, ' ')
         .replace(/\b\d+(?:[.,]\d+)?\s*[kKmM]?\s*(impressions?|views?|reactions?|likes?|comments?|reposts?|shares?)\b/gi, ' '),
       1200
     );
@@ -776,13 +804,73 @@
     });
   }
 
+  function extractLinkedInPostText(card, colMap, cells) {
+    const dateCell = colMap?.date != null && cells?.[colMap.date] ? cells[colMap.date] : null;
+    const isMetaNode = (el) => {
+      if (!el) return true;
+      if (dateCell && dateCell.contains(el)) return true;
+      if (el.closest('time, .update-components-actor__sub-description, .social-details-social-counts, button')) return true;
+      return false;
+    };
+
+    const primarySelectors = [
+      '.feed-shared-update-v2__description',
+      '.update-components-text',
+      '[class*="commentary"]',
+      '[class*="post-text"]',
+      '[class*="description"]',
+    ];
+    for (const sel of primarySelectors) {
+      for (const el of card.querySelectorAll(sel)) {
+        if (isMetaNode(el)) continue;
+        const raw = el.textContent || '';
+        if (isLinkedInDateOrMetaText(raw)) continue;
+        const cleaned = cleanLinkedInPostText(raw);
+        if (cleaned && !isLinkedInDateOrMetaText(cleaned)) {
+          return cleaned;
+        }
+      }
+    }
+
+    let best = '';
+    for (const el of card.querySelectorAll('[dir="ltr"], p, span, a')) {
+      if (isMetaNode(el)) continue;
+      const raw = el.textContent || '';
+      if (isLinkedInDateOrMetaText(raw)) continue;
+      const cleaned = cleanLinkedInPostText(raw);
+      if (!cleaned || isLinkedInDateOrMetaText(cleaned)) continue;
+      if (cleaned.length > best.length) {
+        best = cleaned;
+      }
+    }
+    if (best) return best;
+
+    const fallback = cleanLinkedInPostText(card.textContent || '');
+    return isLinkedInDateOrMetaText(fallback) ? '' : fallback;
+  }
+
+  function extractLinkedInDateLabelFromCard(card) {
+    const direct =
+      card.querySelector('time[datetime]')?.getAttribute?.('datetime') ||
+      card.querySelector('time, .update-components-actor__sub-description')?.textContent ||
+      '';
+    if (direct) return direct;
+    for (const el of card.querySelectorAll('p, span, div')) {
+      if (el.children.length > 0) continue;
+      const txt = (el.textContent || '').trim();
+      if (/^(?:re)?(?:posted|published)\s+/i.test(txt) && txt.length <= 48) {
+        return txt;
+      }
+    }
+    return '';
+  }
+
   function buildLinkedInItem(card, canonical, urn) {
     const extId = urn || /(activity-\d+)/.exec(canonical)?.[1] || canonical.slice(-24);
-    const descEl = card.querySelector(
-      '.feed-shared-update-v2__description, .update-components-text, [class*="commentary"], [class*="post-text"], [class*="description"], [dir="ltr"], p'
-    );
-    const rawText = descEl?.textContent || card.textContent || '';
-    const cleaned = cleanLinkedInPostText(rawText);
+    const isRow = card.tagName === 'TR' || card.getAttribute('role') === 'row';
+    const colMap = isRow ? getLinkedInTableColumnMap(card) : null;
+    const cells = isRow ? Array.from(card.querySelectorAll('td, [role="cell"]')) : [];
+    const cleaned = extractLinkedInPostText(card, colMap, cells);
     const likesEl = card.querySelector('.social-details-social-counts__reactions-count, button[aria-label*="reaction" i]');
     const countsText = card.querySelector('.social-details-social-counts')?.textContent || card.textContent || '';
 
@@ -792,19 +880,14 @@
       extractMetricByKeywords(countsText, ['reactions', 'reaction', 'likes', 'like', '赞']);
     let comments = extractMetricByKeywords(countsText, ['comments', 'comment', '评论']);
     let shares = extractMetricByKeywords(countsText, ['reposts', 'repost', 'shares', 'share', '转发']);
-    let dateRaw = card.querySelector('time[datetime], .update-components-actor__sub-description')?.getAttribute?.('datetime') ||
-      card.querySelector('time, .update-components-actor__sub-description')?.textContent || '';
+    let dateRaw = extractLinkedInDateLabelFromCard(card);
 
-    if (card.tagName === 'TR' || card.getAttribute('role') === 'row') {
-      const colMap = getLinkedInTableColumnMap(card);
-      const cells = Array.from(card.querySelectorAll('td, [role="cell"]'));
-      if (colMap && cells.length > 0) {
-        if (!views && colMap.views != null && cells[colMap.views]) views = parseCompactCount(cells[colMap.views].textContent);
-        if (!likes && colMap.likes != null && cells[colMap.likes]) likes = parseCompactCount(cells[colMap.likes].textContent);
-        if (!comments && colMap.comments != null && cells[colMap.comments]) comments = parseCompactCount(cells[colMap.comments].textContent);
-        if (!shares && colMap.shares != null && cells[colMap.shares]) shares = parseCompactCount(cells[colMap.shares].textContent);
-        if (!dateRaw && colMap.date != null && cells[colMap.date]) dateRaw = cells[colMap.date].textContent || '';
-      }
+    if (colMap && cells.length > 0) {
+      if (!views && colMap.views != null && cells[colMap.views]) views = parseCompactCount(cells[colMap.views].textContent);
+      if (!likes && colMap.likes != null && cells[colMap.likes]) likes = parseCompactCount(cells[colMap.likes].textContent);
+      if (!comments && colMap.comments != null && cells[colMap.comments]) comments = parseCompactCount(cells[colMap.comments].textContent);
+      if (!shares && colMap.shares != null && cells[colMap.shares]) shares = parseCompactCount(cells[colMap.shares].textContent);
+      if (!dateRaw && colMap.date != null && cells[colMap.date]) dateRaw = cells[colMap.date].textContent || '';
     }
 
     const thumbnailUrl = safeThumbUrl(pickLinkedInMediaImg(card));

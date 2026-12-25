@@ -4044,48 +4044,69 @@
 
   function normalizeWechatThumbUrl(raw) {
     if (!raw || typeof raw !== 'string') return null;
-    const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
+    const trimmed = raw
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .replace(/&amp;/g, '&');
     if (!trimmed || /^data:/i.test(trimmed)) return null;
     const upgraded = trimmed
       .replace(/^\/\//, 'https://')
       .replace(/^http:\/\/([a-z0-9.-]*(?:qpic\.cn|qlogo\.cn|weixin\.qq\.com))(\/|$)/i, 'https://$1$2');
     const url = safeHttpsUrl(upgraded);
     if (!url) return null;
-    if (/avatar|headimg|emoji|\/icon|\/logo|1x1|blank\.gif|spacer\.gif|\/cgi-bin\/getheadimg/i.test(url)) {
+    const isWxCdn = /qpic\.cn|qlogo\.cn/i.test(url);
+    if (isWxCdn) {
+      if (/1x1|blank\.gif|spacer\.gif|emoji/i.test(url)) return null;
+      return url;
+    }
+    if (/avatar|headimg|emoji|\/icon|\/logo|1x1|blank\.gif|spacer\.gif|\/cgi-bin\/getheadimg|res\.wx\.qq\.com\/mpres/i.test(url)) {
       return null;
     }
     return url;
   }
 
+  function isWechatThumbSizeOk(node) {
+    if (!node || !node.getBoundingClientRect) return true;
+    const r = node.getBoundingClientRect();
+    // Accept compact WeChat 2.35:1 covers (e.g. 64x27, 70x30) while ignoring tiny icons
+    return r.width === 0 || (r.width >= 32 && r.height >= 20);
+  }
+
   function extractWechatThumbFromNode(scope) {
     if (!scope || !scope.querySelectorAll) return null;
-    // 1. <img> tags including lazy data-src / data-original / http qpic URLs
+    // 1. <img> tags — test each attribute individually so a rejected data-src never skips src/currentSrc
     const imgs = Array.from(scope.querySelectorAll('img'));
+    const imgAttrs = ['data-src', 'data-original', 'data-lazy-src', 'data-cover', 'data-thumb'];
     for (const img of imgs) {
-      const raw =
-        img.getAttribute('data-src') ||
-        img.getAttribute('data-original') ||
-        img.getAttribute('data-lazy-src') ||
-        img.currentSrc ||
-        img.getAttribute('src') ||
-        '';
-      const url = normalizeWechatThumbUrl(raw);
-      if (!url) continue;
-      const r = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0 };
-      if (r.width === 0 || (r.width >= 32 && r.height >= 32)) {
-        return url;
+      if (!isWechatThumbSizeOk(img)) continue;
+      const candidates = [
+        ...imgAttrs.map((a) => img.getAttribute(a)),
+        img.currentSrc,
+        img.getAttribute('src'),
+      ];
+      for (const raw of candidates) {
+        const url = normalizeWechatThumbUrl(raw);
+        if (url) return url;
       }
     }
-    // 2. CSS background-image on WeUI thumb/cover elements (e.g. <i class="weui-desktop-mass-appmsg__thumb">)
+    // 2. Explicit cover/thumb data attributes & CSS background-image on WeUI thumb/cover elements
     const bgNodes = [
       scope,
       ...Array.from(
         scope.querySelectorAll(
-          '[style*="background" i], .weui-desktop-mass-appmsg__thumb, .weui-desktop-mass-media__thumb, .appmsg_thumb, [class*="thumb" i], [class*="cover" i], [class*="poster" i], [class*="media" i]'
+          '[style*="background" i], .weui-desktop-mass-appmsg__thumb, .weui-desktop-mass-media__thumb, .weui-desktop-mass-appmsg__hd, .appmsg_thumb, [data-cover], [data-thumb], [data-bg], [class*="thumb" i], [class*="cover" i], [class*="poster" i], [class*="pic" i], [class*="img" i], [class*="media" i]'
         )
-      ).slice(0, 20),
+      ).slice(0, 36),
     ];
     for (const node of bgNodes) {
+      if (!isWechatThumbSizeOk(node)) continue;
+      for (const attr of ['data-cover', 'data-thumb', 'data-bg', 'data-src']) {
+        const val = node.getAttribute?.(attr);
+        if (val && /qpic\.cn|qlogo\.cn|\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(val)) {
+          const url = normalizeWechatThumbUrl(val);
+          if (url) return url;
+        }
+      }
       let bg = node.getAttribute?.('style') || '';
       if (!/url\(/i.test(bg)) {
         try {
@@ -4094,13 +4115,12 @@
           bg = '';
         }
       }
-      const m = /url\((?:["']?)([^"')]+)(?:["']?)\)/i.exec(bg);
-      if (!m) continue;
-      const url = normalizeWechatThumbUrl(m[1]);
-      if (!url) continue;
-      const r = node.getBoundingClientRect ? node.getBoundingClientRect() : { width: 0, height: 0 };
-      if (r.width === 0 || (r.width >= 32 && r.height >= 32)) {
-        return url;
+      if (!bg || !/url\(/i.test(bg)) continue;
+      const urlRe = /url\((?:["']?)([^"')]+)(?:["']?)\)/gi;
+      let m;
+      while ((m = urlRe.exec(bg)) !== null) {
+        const url = normalizeWechatThumbUrl(m[1]);
+        if (url) return url;
       }
     }
     return null;
@@ -4109,7 +4129,19 @@
   function extractWechatThumbUrl(card) {
     const direct = extractWechatThumbFromNode(card);
     if (direct) return direct;
-    // WeUI frequently places the cover thumb inside a sibling __hd wrapper next to __bd
+    // Check immediate cover siblings (e.g. .weui-desktop-mass-appmsg__hd next to __bd)
+    for (const sib of [card?.previousElementSibling, card?.nextElementSibling]) {
+      if (!sib || isInsideWechatIgnoredChrome(sib)) continue;
+      const sibCls = typeof sib.className === 'string' ? sib.className : '';
+      const looksLikeCover =
+        /thumb|cover|hd\b|pic|img|media|poster/i.test(sibCls) ||
+        Boolean(sib.querySelector?.('img, [style*="background" i], .weui-desktop-mass-appmsg__thumb'));
+      if (!looksLikeCover) continue;
+      if (countWechatArticleLinks(sib) > 1 || countWechatDateMarkers(sib) > 1) continue;
+      const fromSib = extractWechatThumbFromNode(sib);
+      if (fromSib) return fromSib;
+    }
+    // WeUI frequently places the cover thumb inside a parent wrapper around __bd
     let anc = card?.parentElement;
     for (let d = 0; d < 2 && anc; d++) {
       if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
@@ -4347,12 +4379,25 @@
     accountHandle: item.accountHandle || account?.handle || undefined,
     accountName: item.accountName || account?.displayName || undefined,
   }));
+
+  let emptyMessage;
+  if (items.length === 0 && platform === 'bilibili') {
+    const pageText = String(document.body?.innerText || document.body?.textContent || '').replace(/\s+/g, ' ');
+    if (
+      /你还没有投过一个稿件|暂无稿件|全部稿件\s*0\b[\s\S]{0,80}已发布\s*0\b/.test(pageText)
+    ) {
+      emptyMessage =
+        'No published videos found on this Bilibili account yet (全部稿件 0). Upload a video or switch to the 图文管理 tab to sync image posts.';
+    }
+  }
+
   return {
     ok: true,
     platform,
     pageUrl: window.location.href,
     account: account || undefined,
     items,
-    diag: items.length === 0 ? collectSyncDiag(platform) : undefined,
+    emptyMessage,
+    diag: items.length === 0 && !emptyMessage ? collectSyncDiag(platform) : undefined,
   };
 })();

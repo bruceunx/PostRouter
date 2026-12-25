@@ -641,6 +641,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const items = Array.isArray(extracted.items) ? extracted.items : [];
         if (items.length === 0) {
+          if (extracted.emptyMessage) {
+            sendResponse({
+              ok: false,
+              platform: extracted.platform,
+              error: extracted.emptyMessage,
+            });
+            return;
+          }
           const diagSuffix = extracted.diag ? ` [${extracted.diag}]` : '';
           sendResponse({
             ok: false,

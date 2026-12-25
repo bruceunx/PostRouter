@@ -1201,16 +1201,32 @@
       let pubLabels = 0;
       let editBtns = 0;
       let xOriginFrames = 0;
+      let shadowHosts = 0;
       let bodyLen = 0;
       const postLinkDiag = [];
+      const iframeSrcs = [];
+      const contentSnippets = [];
       for (const root of roots) {
         const rootText = root.body ? root.body.textContent : root.textContent;
         bodyLen += (rootText || '').trim().length;
-        const matchedLinks = root.querySelectorAll('a[href*="/opus/"], a[href*="/video/BV"], a[href*="/video/av"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]');
+        try {
+          for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) shadowHosts++;
+          }
+        } catch {
+          // ignore
+        }
+        const matchedLinks = Array.from(
+          root.querySelectorAll('a[href*="/opus/"], a[href*="/video/BV"], a[href*="/video/av"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]')
+        ).filter((a) => {
+          const h = String(a.getAttribute('href') || '');
+          if (/\/opus\/|\/video\/BV|\/video\/av|\/read\/cv/i.test(h)) return true;
+          return /(?:^|\/\/)t\.bilibili\.com\//i.test(h);
+        });
         biliPostLinks += matchedLinks.length;
         for (const a of matchedLinks) {
           if (postLinkDiag.length >= 6) break;
-          const raw = String(a.getAttribute('href') || '').split('?')[0].replace(/^https?:\/\//i, '').slice(0, 40);
+          const raw = String(a.getAttribute('href') || '').split('?')[0].replace(/^https?:\/\//i, '').slice(0, 44);
           let reason = 'ok';
           if (isInsideBilibiliNavChrome(a)) {
             const blocker = a.closest('nav, header, [role="tablist"], [class*="sidebar" i], [class*="nav-header" i], [class*="mini-header" i], [class*="side-menu" i]');
@@ -1234,11 +1250,15 @@
           /hdslb|bilibili|bilivideo|biliimg/i.test(i.currentSrc || i.getAttribute('src') || '')
         ).length;
         for (const f of root.querySelectorAll('iframe')) {
+          const fSrc = String(f.getAttribute('src') || 'about:blank').split('?')[0].replace(/^https?:\/\//i, '').slice(0, 50);
+          let xo = false;
           try {
-            if (!f.contentDocument) xOriginFrames++;
+            if (!f.contentDocument) xo = true;
           } catch {
-            xOriginFrames++;
+            xo = true;
           }
+          if (xo) xOriginFrames++;
+          if (iframeSrcs.length < 4) iframeSrcs.push(`${fSrc}${xo ? '(xo)' : '(so)'}`);
         }
         for (const el of root.querySelectorAll('span, div, p, button, a')) {
           if (el.children.length > 0) continue;
@@ -1246,8 +1266,20 @@
           if (/发布于|投稿于|\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(t)) pubLabels++;
           if (/^(?:编辑|删除|数据|查看数据|置顶|取消置顶|管理|查看)$/.test(t)) editBtns++;
         }
+        if (contentSnippets.length < 2) {
+          const mainEl =
+            root.querySelector?.('main, [class*="micro" i], [class*="content-wrap" i], [class*="cc-content" i], [class*="article-wrp" i], [class*="manager" i]') ||
+            root.body;
+          if (mainEl) {
+            const cloneTxt = String(mainEl.innerText || mainEl.textContent || '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 140);
+            if (cloneTxt) contentSnippets.push(cloneTxt);
+          }
+        }
       }
-      biliExtra = ` biliPostLinks=${biliPostLinks} cardEls=${cardEls} biliImgs=${biliImgs} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames} bodyLen=${bodyLen}${postLinkDiag.length ? ` pl=[${postLinkDiag.join('|')}]` : ''}`;
+      biliExtra = ` biliPostLinks=${biliPostLinks} cardEls=${cardEls} biliImgs=${biliImgs} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames} shadow=${shadowHosts} bodyLen=${bodyLen}${iframeSrcs.length ? ` ifr=[${iframeSrcs.join('|')}]` : ''}${postLinkDiag.length ? ` pl=[${postLinkDiag.join('|')}]` : ''}${contentSnippets.length ? ` txt=[${contentSnippets.join('||')}]` : ''}`;
     }
     let wxExtra = '';
     if (platform === 'wechat_mp') {
@@ -3690,6 +3722,7 @@
     for (let d = 0; d < 2 && anc; d++) {
       if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
       if (countWechatDateMarkers(anc) > 1 || countWechatArticleLinks(anc) > 1) break;
+      if (anc.querySelectorAll('.weui-desktop-mass-appmsg__bd, .weui-desktop-mass-appmsg__item, .appmsg_item').length > 1) break;
       const found = readFromEl(anc);
       if (found) return found;
       anc = anc.parentElement;
@@ -3705,16 +3738,16 @@
     const s = String(line || '').trim();
     if (!s) return true;
     if (
-      /^(?:编辑|删除|群发|发表|已发表|已群发|未群发|草稿|草稿箱|定时发表|预览|数据|查看数据|转载|置顶|取消置顶|设为星标|更多|复制链接|分享|查看|全部|查看全部|近期发表|最近发表|创作|新的创作|立即创作|图文消息|图文|文字|图片|视频|音频|合集|留言|赞赏|原创|未原创|已删除|发表失败|审核中|未通过|开启留言|关闭留言|评论|回复|详情|官方公告|系统消息|暂无|暂无数据|edit|delete|data|preview|more|published|draft)$/i.test(
+      /^(?:编辑|删除|群发|发表|已发表|已群发|未群发|草稿|草稿箱|定时发表|定时发送|预览|数据|查看数据|转载|置顶|取消置顶|设为星标|更多|复制链接|分享|查看|查看详情|全部|查看全部|全部发表|发表记录|近期发表|最近发表|创作|新的创作|立即创作|图文消息|小绿书|图片消息|视频消息|音频消息|图文|文字|图片|视频|音频|文章|合集|留言|赞赏|原创|未原创|已声明原创|未声明原创|已修改|已删除|仅自己可见|群发通知|发表通知|看一看|发表失败|审核中|未通过|开启留言|关闭留言|评论|回复|详情|官方公告|系统消息|暂无|暂无数据|edit|delete|data|preview|more|published|draft)$/i.test(
         s
       )
     ) {
       return true;
     }
-    if (/^(?:发表于|发布于|编辑于|更新于|已发表|已群发|定时于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
-    if (/^(?:今天|昨天|前天|星期[一二三四五六日天])\s*(?:\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^(?:发表于|发布于|编辑于|更新于|已发表|已群发|定时于|published|posted)\s*[:：]?\s*(?:\d|今天|昨天|前天|星期|周)/i.test(s)) return true;
+    if (/^(?:今天|昨天|前天|星期[一二三四五六日天]|周[一二三四五六日天])(?:\s*\d{1,2}:\d{2})?$/.test(s)) return true;
     if (/^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(s) && s.length <= 32) return true;
-    if (/^\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s+\d{1,2}:\d{2})?$/.test(s)) return true;
     if (/^\d{1,2}:\d{2}$/.test(s)) return true;
     if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
     if (
@@ -3910,14 +3943,39 @@
   }
 
   function extractWechatTitleFromCard(card) {
-    const preferred = card.querySelectorAll(
-      '.weui-desktop-mass-appmsg__title, .weui-desktop-mass-media__title, .appmsg_title, .publish_title, .title, [class*="title" i], a[href*="/s/"], a[href*="/s?"], h3, h4'
+    const pickFromSelector = (selector, excludePattern) => {
+      for (const el of card.querySelectorAll(selector)) {
+        if (isInsideWechatIgnoredChrome(el)) continue;
+        if (excludePattern) {
+          const cls = typeof el.className === 'string' ? el.className : '';
+          if (excludePattern.test(cls)) continue;
+        }
+        const txt = cleanText(el.textContent, 120);
+        if (txt && txt.length >= 2 && !isWechatUiNoiseLine(txt)) return txt;
+        const attrTitle = cleanText(el.getAttribute?.('title'), 120);
+        if (attrTitle && attrTitle.length >= 2 && !isWechatUiNoiseLine(attrTitle)) return attrTitle;
+      }
+      return '';
+    };
+
+    // Priority tier 1: exact WeUI/WeChat article title classes
+    const tier1 = pickFromSelector(
+      '.weui-desktop-mass-appmsg__title, .weui-desktop-mass-media__title, .weui-desktop-mass-appmsg__title-text, .appmsg_title, .publish_title, .weui-desktop-vm_primary'
     );
-    for (const el of preferred) {
-      if (isInsideWechatIgnoredChrome(el)) continue;
-      const txt = cleanText(el.textContent, 120);
-      if (txt && txt.length >= 2 && !isWechatUiNoiseLine(txt)) return txt;
-    }
+    if (tier1) return tier1;
+
+    // Priority tier 2: direct article permalink anchors
+    const tier2 = pickFromSelector('a[href*="/s/"], a[href*="/s?"]');
+    if (tier2) return tier2;
+
+    // Priority tier 3: generic titles inside the card, skipping panel/section/overview/status titles
+    const tier3 = pickFromSelector(
+      '.title, [class*="title" i], h3, h4',
+      /panel__title|section|overview|status|sub[-_]?title|dialog|modal|hd__title|empty/i
+    );
+    if (tier3) return tier3;
+
+    // Priority tier 4: first non-noise line
     const rawLines = String(card.innerText || card.textContent || '')
       .split(/\r?\n+/)
       .map((l) => l.trim())
@@ -4057,6 +4115,7 @@
       if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
       if (isInsideWechatIgnoredChrome(anc)) break;
       if (countWechatArticleLinks(anc) > 1 || countWechatDateMarkers(anc) > 1) break;
+      if (anc.querySelectorAll('.weui-desktop-mass-appmsg__bd, .weui-desktop-mass-appmsg__thumb').length > 1) break;
       const fromParent = extractWechatThumbFromNode(anc);
       if (fromParent) return fromParent;
       anc = anc.parentElement;
@@ -4103,8 +4162,15 @@
   }
 
   function findWechatCardForLink(linkEl) {
+    // Prefer the per-article container first so multi-article mass-sends produce one card per article
+    const perArticle = linkEl.closest?.(
+      '.weui-desktop-mass-appmsg__item, .weui-desktop-mass-appmsg, .weui-desktop-mass-appmsg__bd, .appmsg_item, .weui-desktop-mass-media__item, .publish_item, .weui-desktop-table__row, tr, li, [class*="publish_item"], [class*="publish-item"], [class*="appmsg-item"]'
+    );
+    if (perArticle && countWechatArticleLinks(perArticle) <= 1) {
+      return perArticle;
+    }
     const preferred = linkEl.closest?.(
-      '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-mass-media__item, .publish_item, .appmsg_item, .weui-desktop-block__item, .weui-desktop-table__row, tr, li, [class*="publish_item"], [class*="publish-item"], [class*="mass__item"], [class*="mass-item"]'
+      '.weui-desktop-mass__item, .weui-desktop-block__item, [class*="mass__item"], [class*="mass-item"]'
     );
     if (preferred && countWechatArticleLinks(preferred) <= 1 && countWechatDateMarkers(preferred) <= 1) {
       return preferred;
@@ -4151,7 +4217,7 @@
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-media__item, .publish_item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"]'
+          '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-mass-appmsg, .weui-desktop-mass-appmsg__bd, .weui-desktop-media__item, .publish_item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"]'
         );
         for (const el of els) {
           if (isInsideWechatIgnoredChrome(el)) continue;

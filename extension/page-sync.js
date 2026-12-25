@@ -1577,31 +1577,75 @@
     });
   }
 
+  function findFacebookTimestampPlaceholder(unit) {
+    const anchors = unit.querySelectorAll('a[href="#"]');
+    for (const a of anchors) {
+      if (isInsideFacebookDialogOrForm(a)) continue;
+      if (
+        a.closest(
+          'h1, h2, h3, h4, [data-ad-rendering-role="profile_name"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"], [data-ad-rendering-role="share_button"]'
+        )
+      ) {
+        continue;
+      }
+      const closestArticle = a.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) continue;
+      // Never touch avatar/icon links (those trigger Facebook's profile hovercard popovers)
+      if (a.querySelector('img, svg, image')) continue;
+      const rect = a.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const label = cleanInvisibleText(a.getAttribute('aria-label') || a.getAttribute('title') || '').trim();
+      const visText = cleanInvisibleText(typeof a.innerText === 'string' ? a.innerText : a.textContent || '').trim();
+      if (visText.length > 40) continue;
+      if (parseDateIso(label) || parseDateIso(visText)) {
+        return a;
+      }
+    }
+    return null;
+  }
+
   async function hydrateFacebookLazyLinks(units) {
-    let triggered = 0;
+    const hydrated = new Map();
+    const touched = [];
     for (const unit of units) {
-      const anchors = unit.querySelectorAll('a[href="#"], a[role="link"]:not([href*="/posts/"])');
-      let unitCount = 0;
-      for (const a of anchors) {
-        if (unitCount >= 6) break;
-        const rect = a.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) continue;
+      // Skip units that already have a real post permalink
+      if (pickFacebookLinkForUnit(unit, false)) continue;
+      const tsAnchor = findFacebookTimestampPlaceholder(unit);
+      if (!tsAnchor) continue;
+      try {
+        tsAnchor.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, cancelable: true }));
+        tsAnchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
+        touched.push({ unit, anchor: tsAnchor });
+      } catch {
+        // ignore synthetic event errors
+      }
+    }
+    if (touched.length === 0) return hydrated;
+
+    await new Promise((resolve) => setTimeout(resolve, 140));
+
+    for (const { unit, anchor } of touched) {
+      try {
+        const parsed = parseFacebookPostUrl(anchor.getAttribute('href'), true);
+        if (parsed) {
+          hydrated.set(unit, { a: anchor, ...parsed });
+        } else {
+          const picked = pickFacebookLinkForUnit(unit, false);
+          if (picked) hydrated.set(unit, picked);
+        }
+      } finally {
+        // Always dismiss any hover state/tooltip so nothing stays popped up on the page
         try {
-          a.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, cancelable: true }));
-          a.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, cancelable: true }));
-          a.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
-          a.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true }));
-          a.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-          triggered++;
-          unitCount++;
+          anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true }));
+          anchor.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, cancelable: true }));
+          anchor.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, cancelable: true }));
+          anchor.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false, cancelable: true }));
         } catch {
           // ignore synthetic event errors
         }
       }
     }
-    if (triggered > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 180));
-    }
+    return hydrated;
   }
 
   function buildFacebookItem(unit, picked) {
@@ -1645,16 +1689,14 @@
     const roots = collectSyncRoots(document);
     const units = collectTopLevelFacebookUnits(roots);
 
-    if (units.length > 0) {
-      await hydrateFacebookLazyLinks(units);
-    }
+    const hydratedLinks = units.length > 0 ? await hydrateFacebookLazyLinks(units) : new Map();
 
     const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
 
     // Pass 1: isolated top-level timeline units (covers text-only, photo, video, and shared posts)
     for (const unit of units) {
       const msg = extractFacebookMessage(unit);
-      let picked = pickFacebookLinkForUnit(unit, true);
+      let picked = hydratedLinks.get(unit) || pickFacebookLinkForUnit(unit, true);
       if (!picked) {
         const hasActionBar = hasFacebookActionBar(unit);
         const hasPostMedia = Boolean(

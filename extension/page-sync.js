@@ -3648,9 +3648,9 @@
       if (node.children.length > 0) continue;
       const t = (node.textContent || '').trim();
       if (
-        /^(?:发表于|发布于|更新于|已发表|已群发)\s*\d/i.test(t) ||
+        /^(?:发表于|发布于|更新于|已发表|已群发)\s*(?:\d|今天|昨天|前天|星期|周)/i.test(t) ||
         /\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(t) ||
-        /^(?:今天|昨天|前天|星期[一二三四五六日天])\s*\d{1,2}:\d{2}/.test(t) ||
+        /^(?:今天|昨天|前天|星期[一二三四五六日天]|周[一二三四五六日天])(?:\s+\d{1,2}:\d{2})?$/.test(t) ||
         /^\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t)
       ) {
         count++;
@@ -3728,37 +3728,185 @@
     return false;
   }
 
-  function parseWechatDateText(raw) {
+  function applyOptionalHm(dateObj, text) {
+    const hm = /(\d{1,2}):(\d{2})/.exec(text);
+    if (hm) {
+      const h = Number(hm[1]);
+      const m = Number(hm[2]);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        dateObj.setHours(h, m, 0, 0);
+      }
+    }
+    return safeDateIsoFromMs(dateObj.getTime());
+  }
+
+  function parseWechatDateText(raw, allowTimeOnly = false) {
     const s = String(raw || '').trim();
     if (!s) return null;
-    if (/今天|today/i.test(s)) {
-      const d = new Date();
-      const hm = /(\d{1,2}):(\d{2})/.exec(s);
-      if (hm) d.setHours(Number(hm[1]), Number(hm[2]), 0, 0);
-      return d.toISOString();
+
+    // Pure unix timestamp (seconds or ms)
+    if (/^\d{10,13}$/.test(s)) {
+      const num = Number(s);
+      return safeDateIsoFromMs(s.length === 10 ? num * 1000 : num);
     }
+
+    // YYYY年MM月DD日 [HH:MM] / YYYY-MM-DD [HH:MM] / YYYY/MM/DD [HH:MM] / YYYY.MM.DD [HH:MM]
+    const ymd = /(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?(?:\s+(\d{1,2}):(\d{2}))?/.exec(s);
+    if (ymd) {
+      const d = new Date(
+        Number(ymd[1]),
+        Number(ymd[2]) - 1,
+        Number(ymd[3]),
+        ymd[4] != null ? Number(ymd[4]) : 0,
+        ymd[5] != null ? Number(ymd[5]) : 0,
+        0,
+        0
+      );
+      const safe = safeDateIsoFromMs(d.getTime());
+      if (safe) return safe;
+    }
+
+    // MM月DD日 [HH:MM]
+    const mdZh = /(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s+(\d{1,2}):(\d{2}))?/.exec(s);
+    if (mdZh) {
+      const now = new Date();
+      let year = now.getFullYear();
+      let d = new Date(
+        year,
+        Number(mdZh[1]) - 1,
+        Number(mdZh[2]),
+        mdZh[3] != null ? Number(mdZh[3]) : 0,
+        mdZh[4] != null ? Number(mdZh[4]) : 0,
+        0,
+        0
+      );
+      if (d.getTime() > Date.now() + 2 * 24 * 60 * 60 * 1000) {
+        year -= 1;
+        d = new Date(
+          year,
+          Number(mdZh[1]) - 1,
+          Number(mdZh[2]),
+          mdZh[3] != null ? Number(mdZh[3]) : 0,
+          mdZh[4] != null ? Number(mdZh[4]) : 0,
+          0,
+          0
+        );
+      }
+      const safe = safeDateIsoFromMs(d.getTime());
+      if (safe) return safe;
+    }
+
+    // 今天 / 昨天 / 前天 [HH:MM]
+    if (/今天|today/i.test(s)) {
+      return applyOptionalHm(new Date(), s);
+    }
+    if (/昨天|昨日|yesterday/i.test(s)) {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return applyOptionalHm(d, s);
+    }
+    if (/前天/.test(s)) {
+      const d = new Date();
+      d.setDate(d.getDate() - 2);
+      return applyOptionalHm(d, s);
+    }
+
+    // 星期一..星期日/天 or 周一..周日/天 [HH:MM] (WeChat MP uses this for posts within the past week)
+    const wdMatch = /(?:星期|周)([一二三四五六日天])/.exec(s);
+    if (wdMatch) {
+      const map = { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
+      const target = map[wdMatch[1]];
+      if (target != null) {
+        const d = new Date();
+        let diff = d.getDay() - target;
+        if (diff < 0) diff += 7;
+        d.setDate(d.getDate() - diff);
+        const hm = applyOptionalHm(d, s);
+        if (hm) return hm;
+      }
+    }
+
+    // Standalone HH:MM inside a dedicated time element (WeChat MP /cgi-bin/home shows time-only for today)
+    if (allowTimeOnly) {
+      const hmOnly = /^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(s);
+      if (hmOnly) {
+        const d = new Date();
+        d.setHours(Number(hmOnly[1]), Number(hmOnly[2]), Number(hmOnly[3] || 0), 0);
+        const safe = safeDateIsoFromMs(d.getTime());
+        if (safe) return safe;
+      }
+    }
+
     return parseDateIso(s);
   }
 
-  function extractWechatDateFromCard(card, rawText) {
-    const timeEl = card.querySelector?.(
-      '.weui-desktop-mass__time, .publish_time, time[datetime], [class*="time" i], [class*="date" i]'
-    );
-    const timeText = timeEl?.getAttribute?.('datetime') || timeEl?.textContent || '';
-    if (timeText) {
-      const parsed = parseWechatDateText(timeText);
+  function extractWechatDateFromScope(scope, allowLooseText) {
+    if (!scope || !scope.querySelectorAll) return null;
+    // 1. Check explicit timestamp attributes on scope or descendants
+    const tsAttrs = ['data-publish-time', 'data-create-time', 'data-update-time', 'data-time', 'datetime'];
+    const readTs = (el) => {
+      if (!el || !el.getAttribute) return null;
+      for (const attr of tsAttrs) {
+        const val = el.getAttribute(attr);
+        if (val) {
+          const parsed = parseWechatDateText(val, false);
+          if (parsed) return parsed;
+        }
+      }
+      return null;
+    };
+    const directTs = readTs(scope);
+    if (directTs) return directTs;
+
+    // 2. Check dedicated WeUI/WeChat time & overview elements
+    const timeSelectors =
+      'time[datetime], [data-publish-time], [data-create-time], [data-time], .weui-desktop-mass__time, .publish_time, .weui-desktop-mass__overview, .weui-desktop-mass__status, [class*="publish-time" i], [class*="publish_time" i], [class*="mass__time" i], [class*="time" i], [class*="date" i]';
+    for (const el of scope.querySelectorAll(timeSelectors)) {
+      if (isInsideWechatIgnoredChrome(el)) continue;
+      const fromAttr = readTs(el);
+      if (fromAttr) return fromAttr;
+      const txt = (el.textContent || '').trim();
+      if (!txt || txt.length > 64) continue;
+      const parsed = parseWechatDateText(txt, true);
       if (parsed) return parsed;
     }
+
+    if (!allowLooseText) return null;
+    const rawText = String(scope.innerText || scope.textContent || '');
     const lineMatch =
-      /(?:发表于|发布于|更新于|已发表|已群发)\s*[:：]?\s*([^\n]{2,32})/.exec(rawText) ||
-      /((?:今天|昨天|前天|星期[一二三四五六日天])\s*\d{1,2}:\d{2})/.exec(rawText) ||
+      /(?:发表于|发布于|更新于|已发表|已群发)\s*[:：]?\s*([^\n]{2,36})/.exec(rawText) ||
+      /((?:今天|昨天|前天|星期[一二三四五六日天]|周[一二三四五六日天])(?:\s*\d{1,2}:\d{2})?)/.exec(rawText) ||
       /(\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}(?:\s*日)?(?:\s+\d{1,2}:\d{2})?)/.exec(rawText) ||
       /(\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s+\d{1,2}:\d{2})?)/.exec(rawText);
     if (lineMatch) {
-      const parsed = parseWechatDateText(lineMatch[1]);
+      const parsed = parseWechatDateText(lineMatch[1], false);
       if (parsed) return parsed;
     }
-    return parseWechatDateText(rawText) || '';
+    return parseWechatDateText(rawText, false);
+  }
+
+  function extractWechatDateFromCard(card, rawText) {
+    const direct = extractWechatDateFromScope(card, true);
+    if (direct) return direct;
+
+    // Walk up up to 3 ancestors to pick up WeUI sibling header dates (.weui-desktop-mass__overview / .weui-desktop-mass__time)
+    // Multi-article mass-sends share one header timestamp, so allow ancestors that contain at most 1 time element.
+    let anc = card?.parentElement;
+    for (let d = 0; d < 3 && anc; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (isInsideWechatIgnoredChrome(anc)) break;
+      const timeCount = anc.querySelectorAll(
+        '.weui-desktop-mass__time, .publish_time, time[datetime], [class*="publish-time" i], [class*="publish_time" i], [class*="mass__time" i]'
+      ).length;
+      if (timeCount > 1) break;
+      if (timeCount === 1 || countWechatDateMarkers(anc) <= 1) {
+        const fromAnc = extractWechatDateFromScope(anc, false);
+        if (fromAnc) return fromAnc;
+      }
+      if (countWechatDateMarkers(anc) > 1) break;
+      anc = anc.parentElement;
+    }
+    return parseWechatDateText(rawText, false) || '';
   }
 
   function extractWechatTitleFromCard(card) {
@@ -4003,7 +4151,7 @@
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-media__item, .publish_item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"], .weui-desktop-mass-appmsg__bd'
+          '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-media__item, .publish_item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"]'
         );
         for (const el of els) {
           if (isInsideWechatIgnoredChrome(el)) continue;

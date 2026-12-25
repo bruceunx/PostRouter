@@ -1098,7 +1098,7 @@ export default {
         database: { provider: 'Cloudflare D1', binding: 'DB', name: 'postrouter-db' },
         media: { provider: 'Cloudflare R2', binding: 'MEDIA_BUCKET' },
         kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
-        runtime: { provider: 'Workers + Cron', detail: 'Bun build · hourly/daily' },
+        runtime: { provider: 'Workers + Cron', detail: 'Bun build · daily' },
       });
     }
 
@@ -2371,17 +2371,6 @@ export default {
           .run();
       }
       return;
-    }
-
-    // Hourly — Mark due reminder_jobs as sent (wire Resend/Webhook secret when deploying)
-    if (controller.cron === '0 * * * *') {
-      const now = new Date().toISOString();
-      await env.DB.prepare(
-        `UPDATE reminder_jobs SET sent_at = ?1
-         WHERE sent_at IS NULL AND due_at <= ?1`
-      )
-        .bind(now)
-        .run();
     }
   },
 };

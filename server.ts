@@ -748,7 +748,7 @@ async function startServer(): Promise<void> {
       database: { provider: 'Cloudflare D1', binding: 'DB', name: 'postrouter-db' },
       media: { provider: 'Cloudflare R2', binding: 'MEDIA_BUCKET' },
       kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
-      runtime: { provider: 'Workers + Cron', detail: 'Bun build · hourly/daily' },
+      runtime: { provider: 'Workers + Cron', detail: 'Bun build · daily' },
     });
   });
 

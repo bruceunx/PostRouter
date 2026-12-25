@@ -354,7 +354,7 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
     .prepare(
       'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?, ?, ?, ?, ?)'
     )
-    .run(wsId, `${user.name}'s Workspace`, user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC');
+    .run(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC');
   return wsId;
 }
 
@@ -1067,7 +1067,7 @@ async function startServer(): Promise<void> {
         : extMimeMap[ext] || 'application/octet-stream';
     res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
     res.setHeader('Vary', 'Authorization, Cookie');
     res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
     res.sendFile(filePath);
@@ -1233,7 +1233,7 @@ async function startServer(): Promise<void> {
     sqlite
       .prepare('UPDATE workspaces SET name = ?, owner_name = ?, owner_role = ?, timezone = ? WHERE id = ?')
       .run(
-        (sanitized.workspaceName as string) || `${ctx.user.name}'s Workspace`,
+        (sanitized.workspaceName as string) || '',
         sanitized.ownerName as string,
         sanitized.ownerRole as string,
         sanitized.timezone as string,

@@ -360,7 +360,7 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     .prepare(
       'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?1, ?2, ?3, ?4, ?5)'
     )
-    .bind(wsId, `${user.name}'s Workspace`, user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC')
+    .bind(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC')
     .run();
   return wsId;
 }
@@ -1429,7 +1429,7 @@ export default {
         headers: {
           'content-type': contentType,
           'x-content-type-options': 'nosniff',
-          'cache-control': 'private, max-age=300',
+          'cache-control': 'private, max-age=86400, immutable',
           'vary': 'Authorization, Cookie',
           'content-disposition': `inline; filename="${safeName}"`,
         },
@@ -1616,7 +1616,7 @@ export default {
         `UPDATE workspaces SET name = ?1, owner_name = ?2, owner_role = ?3, timezone = ?4 WHERE id = ?5`
       )
         .bind(
-          (sanitized.workspaceName as string) || `${ctx.user.name}'s Workspace`,
+          (sanitized.workspaceName as string) || '',
           sanitized.ownerName as string,
           sanitized.ownerRole as string,
           sanitized.timezone as string,

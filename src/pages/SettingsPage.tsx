@@ -269,7 +269,7 @@ export function SettingsPage() {
   const handleSaveWorkspace = (e: React.FormEvent) => {
     e.preventDefault();
     updateWorkspaceSettings({
-      workspaceName: wsName.trim() || 'Northstar Studio',
+      workspaceName: wsName.trim(),
       ownerName: ownerName.trim() || 'Lin Chen',
       ownerRole: ownerRole.trim() || 'Marketing Manager',
       timezone,

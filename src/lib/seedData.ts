@@ -26,7 +26,7 @@ export function createEmptyWorkspace(user?: {
   }
   const ownerName = user?.name?.trim() || 'Workspace Owner';
   return {
-    workspaceName: `${ownerName}'s Workspace`,
+    workspaceName: '',
     ownerName,
     ownerRole: user?.role === 'admin' ? 'Admin' : 'Member',
     timezone: detectedTz,
@@ -45,7 +45,7 @@ export function createEmptyWorkspace(user?: {
 
 export function createSeedWorkspace(): WorkspaceState {
   return {
-    workspaceName: 'Northstar Studio',
+    workspaceName: '',
     ownerName: 'Lin Chen',
     ownerRole: 'Marketing Manager',
     timezone: 'Asia/Shanghai',

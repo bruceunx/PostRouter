@@ -110,6 +110,127 @@ function isProtectedMediaApiUrl(raw?: string | null): boolean {
   }
 }
 
+const MEDIA_CACHE_NAME = 'postrouter-media-v1';
+const MAX_MEDIA_CACHE_ENTRIES = 150;
+const mediaBlobUrlCache = new Map<string, string>();
+const mediaBlobInFlight = new Map<string, Promise<string>>();
+
+function getCachedMediaUrl(src: string): string | null {
+  const existing = mediaBlobUrlCache.get(src);
+  if (!existing) return null;
+  // Refresh LRU position
+  mediaBlobUrlCache.delete(src);
+  mediaBlobUrlCache.set(src, existing);
+  return existing;
+}
+
+function setCachedMediaUrl(src: string, objectUrl: string): void {
+  const prev = mediaBlobUrlCache.get(src);
+  if (prev && prev !== objectUrl) {
+    URL.revokeObjectURL(prev);
+  }
+  mediaBlobUrlCache.delete(src);
+  mediaBlobUrlCache.set(src, objectUrl);
+  while (mediaBlobUrlCache.size > MAX_MEDIA_CACHE_ENTRIES) {
+    const oldestKey = mediaBlobUrlCache.keys().next().value;
+    if (oldestKey == null) break;
+    const oldestUrl = mediaBlobUrlCache.get(oldestKey);
+    mediaBlobUrlCache.delete(oldestKey);
+    if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+  }
+}
+
+export function clearProtectedMediaCache(): void {
+  for (const url of mediaBlobUrlCache.values()) {
+    URL.revokeObjectURL(url);
+  }
+  mediaBlobUrlCache.clear();
+  mediaBlobInFlight.clear();
+  if (typeof caches !== 'undefined') {
+    void caches.delete(MEDIA_CACHE_NAME).catch(() => {});
+  }
+}
+
+function isValidImageResponse(res: Response): boolean {
+  if (!res.ok) return false;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (
+    contentType.includes('application/json') ||
+    contentType.includes('text/html') ||
+    contentType.includes('text/plain')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function loadProtectedMediaObjectUrl(src: string): Promise<string> {
+  const memHit = getCachedMediaUrl(src);
+  if (memHit) return Promise.resolve(memHit);
+
+  const pending = mediaBlobInFlight.get(src);
+  if (pending) return pending;
+
+  const task = (async () => {
+    const canUseCacheApi = typeof caches !== 'undefined';
+    let cache: Cache | null = null;
+    if (canUseCacheApi) {
+      try {
+        cache = await caches.open(MEDIA_CACHE_NAME);
+        const cached = await cache.match(src);
+        if (cached && isValidImageResponse(cached)) {
+          const blob = await cached.blob();
+          if (blob.size > 0) {
+            const url = URL.createObjectURL(blob);
+            setCachedMediaUrl(src, url);
+            return url;
+          }
+        }
+      } catch {
+        cache = null;
+      }
+    }
+
+    const headers = new Headers();
+    headers.set('X-Requested-With', 'PostRouter');
+    const token = getSessionToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const res = await fetch(src, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'force-cache',
+      headers,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    if (!isValidImageResponse(res)) {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      throw new Error(`Unexpected content-type: ${contentType}`);
+    }
+
+    if (cache) {
+      void cache.put(src, res.clone()).catch(() => {});
+    }
+
+    const blob = await res.blob();
+    if (!blob.size) {
+      throw new Error('Empty image body');
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    setCachedMediaUrl(src, objectUrl);
+    return objectUrl;
+  })().finally(() => {
+    mediaBlobInFlight.delete(src);
+  });
+
+  mediaBlobInFlight.set(src, task);
+  return task;
+}
+
 export function SafeImage({
   src,
   alt,
@@ -123,10 +244,11 @@ export function SafeImage({
   fallbackLabel?: string;
   fallbackSrc?: string;
 }) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const [blobSrc, setBlobSrc] = useState<string | null>(null);
-
   const needsAuthFetch = isProtectedMediaApiUrl(src);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [blobSrc, setBlobSrc] = useState<string | null>(() =>
+    src && needsAuthFetch ? getCachedMediaUrl(src) : null
+  );
 
   useEffect(() => {
     setFailedSrc(null);
@@ -135,56 +257,28 @@ export function SafeImage({
       return;
     }
 
-    const controller = new AbortController();
-    let objectUrl: string | null = null;
+    const memHit = getCachedMediaUrl(src);
+    if (memHit) {
+      setBlobSrc(memHit);
+      return;
+    }
+
     let active = true;
     setBlobSrc(null);
 
-    const headers = new Headers();
-    headers.set('X-Requested-With', 'PostRouter');
-    const token = getSessionToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-
-    fetch(src, {
-      method: 'GET',
-      credentials: 'include',
-      headers,
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (
-          contentType.includes('application/json') ||
-          contentType.includes('text/html') ||
-          contentType.includes('text/plain')
-        ) {
-          throw new Error(`Unexpected content-type: ${contentType}`);
-        }
-        const blob = await res.blob();
-        if (!blob.size) {
-          throw new Error('Empty image body');
-        }
+    loadProtectedMediaObjectUrl(src)
+      .then((objectUrl) => {
         if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
         setBlobSrc(objectUrl);
       })
       .catch((err) => {
-        if (!active || controller.signal.aborted) return;
+        if (!active) return;
         console.warn('[PostRouter] Failed to load media image:', src, err instanceof Error ? err.message : String(err));
         setFailedSrc(src);
       });
 
     return () => {
       active = false;
-      controller.abort();
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     };
   }, [src, needsAuthFetch]);
 
@@ -220,6 +314,8 @@ export function SafeImage({
     <img
       src={effectiveSrc}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy={needsAuthFetch ? undefined : 'no-referrer'}
       onError={() => {
         if (src && effectiveSrc !== fallbackSrc) {

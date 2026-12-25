@@ -24,7 +24,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
 import { BrandLogo } from './BrandMark';
-import { Button, SafeImage } from './ui';
+import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
@@ -55,6 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const handleSignOut = async () => {
+    clearProtectedMediaCache();
     await signOut();
     navigate({ to: '/login', replace: true });
   };
@@ -221,13 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="hidden text-[#667085] sm:inline whitespace-nowrap dark:text-[#64748B]">
-                {data.workspaceName}
-              </span>
-              <span className="hidden text-[#D0D5DD] sm:inline dark:text-[#334155]" aria-hidden="true">
-                /
-              </span>
+            <div className="flex min-w-0 items-center text-sm">
               <span className="truncate font-medium text-[#101828] whitespace-nowrap dark:text-[#F8FAFC]">
                 {breadcrumbLabel}
               </span>

@@ -1107,21 +1107,48 @@
     if (platform === 'xiaohongshu') {
       let noteEls = 0;
       let xhsImgs = 0;
+      let bgImgs = 0;
       let dataIds = 0;
       let pubLabels = 0;
       let editBtns = 0;
+      let shadowRoots = 0;
+      let sameOriginFrames = 0;
+      let xOriginFrames = 0;
+      let bodyLen = 0;
+      const sampleCls = [];
       for (const root of roots) {
-        noteEls += root.querySelectorAll('.note, .note-card, [class*="note-card"], [class*="note-item"], [class*="note_item"]').length;
+        if (root !== document && root.host) shadowRoots++;
+        const rootText = root.body ? root.body.textContent : root.textContent;
+        bodyLen += (rootText || '').trim().length;
+        noteEls += root.querySelectorAll(
+          '.note, .note-card, [class*="note-card" i], [class*="note_card" i], [class*="noteCard"], [class*="note-item" i], [class*="note_item" i], [class*="noteItem"], [class*="content-item" i]'
+        ).length;
         xhsImgs += Array.from(root.querySelectorAll('img')).filter((i) => /xhscdn|xiaohongshu|rednote/i.test(i.currentSrc || i.getAttribute('src') || '')).length;
-        dataIds += root.querySelectorAll('[data-note-id], [data-id], [data-impression]').length;
+        bgImgs += Array.from(root.querySelectorAll('[style*="background" i]')).filter((el) => /url\([^)]*(?:xhscdn|xiaohongshu|rednote|http)/i.test(el.getAttribute('style') || '')).length;
+        dataIds += root.querySelectorAll('[data-note-id], [data-id], [data-impression], [data-track-info]').length;
+        for (const f of root.querySelectorAll('iframe')) {
+          try {
+            if (f.contentDocument) sameOriginFrames++;
+            else xOriginFrames++;
+          } catch {
+            xOriginFrames++;
+          }
+        }
         for (const el of root.querySelectorAll('span, div, p, button, a')) {
           if (el.children.length > 0) continue;
           const t = (el.textContent || '').trim();
-          if (/发布于\s*\d|Published\s+\d/i.test(t)) pubLabels++;
-          if (/^(?:编辑|删除|Edit|Delete|权限设置|置顶)$/i.test(t)) editBtns++;
+          const isPub = /^(?:发布于|编辑于|published|posted)/i.test(t) || /\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(t) || /^(?:今天|昨天)\s*\d{1,2}:\d{2}/.test(t);
+          const isEdit = /^(?:编辑|删除|Edit|Delete|权限设置|置顶|查看数据)$/i.test(t);
+          if (isPub) pubLabels++;
+          if (isEdit) editBtns++;
+          if ((isPub || isEdit) && sampleCls.length < 4) {
+            const target = el.parentElement?.parentElement || el.parentElement || el;
+            const cls = String(target?.className || '').trim().split(/\s+/).slice(0, 2).join('.').slice(0, 32);
+            if (cls && !sampleCls.includes(cls)) sampleCls.push(cls);
+          }
         }
       }
-      xhsExtra = ` noteEls=${noteEls} xhsImgs=${xhsImgs} dataIds=${dataIds} pubLabels=${pubLabels} editBtns=${editBtns}`;
+      xhsExtra = ` noteEls=${noteEls} xhsImgs=${xhsImgs} bgImgs=${bgImgs} dataIds=${dataIds} pubLabels=${pubLabels} editBtns=${editBtns} shadow=${shadowRoots} soFrames=${sameOriginFrames} xoFrames=${xOriginFrames} bodyLen=${bodyLen}${sampleCls.length ? ` cls=[${sampleCls.join('|')}]` : ''}`;
     }
     let douyinExtra = '';
     if (platform === 'douyin') {
@@ -2312,14 +2339,56 @@
     return safeDateIsoFromMs(sec * 1000);
   }
 
+  function extractXhsBackgroundUrl(el) {
+    if (!el) return null;
+    const candidates = [el, ...(el.querySelectorAll ? Array.from(el.querySelectorAll('[style*="background" i], [class*="cover" i], [class*="media" i], [class*="thumb" i], [class*="poster" i]')).slice(0, 12) : [])];
+    for (const node of candidates) {
+      let bg = node.getAttribute?.('style') || '';
+      if (!/url\(/i.test(bg)) {
+        try {
+          bg = window.getComputedStyle(node).backgroundImage || '';
+        } catch {
+          bg = '';
+        }
+      }
+      const m = /url\(["']?([^"')]+)["']?\)/i.exec(bg);
+      if (!m) continue;
+      const url = safeHttpsUrl(m[1]);
+      if (!url || /avatar|emoji|icon|logo|1x1|data:/i.test(url)) continue;
+      const r = node.getBoundingClientRect ? node.getBoundingClientRect() : { width: 0, height: 0 };
+      if (r.width === 0 || (r.width >= 40 && r.height >= 40)) {
+        return url;
+      }
+    }
+    return null;
+  }
+
   function extractXhsNoteIdFromCard(card) {
     const attrs = ['data-note-id', 'data-id', 'data-impression', 'data-track-info', 'data-row-key'];
+    const readFromEl = (el) => {
+      if (!el || !el.getAttribute) return null;
+      for (const attr of attrs) {
+        const val = el.getAttribute(attr) || '';
+        if (!val) continue;
+        if (/^[a-f0-9]{24}$/i.test(val.trim())) return val.trim();
+        const m = /"(?:note_?id|target_?id|id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val) || /\b([a-f0-9]{24})\b/i.exec(val);
+        if (m) return m[1];
+      }
+      return null;
+    };
+    const direct = readFromEl(card);
+    if (direct) return direct;
     for (const attr of attrs) {
-      const val = card.getAttribute?.(attr) || card.querySelector?.(`[${attr}]`)?.getAttribute?.(attr) || '';
-      if (!val) continue;
-      if (/^[a-f0-9]{24}$/i.test(val.trim())) return val.trim();
-      const m = /"(?:note_?id|target_?id|id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val) || /\b([a-f0-9]{24})\b/i.exec(val);
-      if (m) return m[1];
+      const found = readFromEl(card.querySelector?.(`[${attr}]`));
+      if (found) return found;
+    }
+    let anc = card.parentElement;
+    for (let d = 0; d < 3 && anc && anc.nodeType === 1; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (countXhsActionMarkers(anc) > 1) break;
+      const found = readFromEl(anc);
+      if (found) return found;
+      anc = anc.parentElement;
     }
     const link = card.querySelector?.('a[href*="/explore/"], a[href*="/discovery/item/"], a[href*="/note/"], a[href*="noteId="]');
     if (link) {
@@ -2327,11 +2396,16 @@
       const lm = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(href) || /[?&]note(?:_?id|Id)=([a-zA-Z0-9]{12,})/.exec(href);
       if (lm) return lm[1];
     }
-    // Check image src for embedded 24-hex note ID if present
+    // Check image src and background-image for embedded 24-hex note ID if present
     for (const img of card.querySelectorAll?.('img') || []) {
       const src = img.currentSrc || img.getAttribute('src') || '';
       const im = /\/([a-f0-9]{24})(?:[._!?/]|$)/i.exec(src);
       if (im) return im[1];
+    }
+    const bgUrl = extractXhsBackgroundUrl(card);
+    if (bgUrl) {
+      const bm = /\/([a-f0-9]{24})(?:[._!?/]|$)/i.exec(bgUrl);
+      if (bm) return bm[1];
     }
     return null;
   }
@@ -2340,14 +2414,17 @@
     const s = String(line || '').trim();
     if (!s) return true;
     if (
-      /^(?:编辑|删除|数据|分析|置顶|取消置顶|权限设置|设为仅自己可见|设为公开|查看|推广|薯条|更多|分享|已发布|审核中|未通过|草稿|定时发布|图文|视频|全部笔记|笔记管理|发布笔记|edit|delete|analytics|data|pin|unpin|more|published|draft|under review|private)$/i.test(
+      /^(?:编辑|删除|数据|查看数据|分析|置顶|取消置顶|权限设置|设为仅自己可见|设为公开|仅自己可见|公开|好友可见|查看|推广|薯条|更多|分享|已发布|审核中|未通过|草稿|草稿箱|定时发布|图文|视频|全部|全部笔记|笔记管理|发布笔记|发布于|编辑于|创建于|定时于|更新于|今天|昨天|前天|edit|delete|analytics|data|pin|unpin|more|published|posted|draft|under review|private|public|all|notes)$/i.test(
         s
       )
     ) {
       return true;
     }
-    if (/^(?:发布于|编辑于|创建于|定时于|更新于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
-    if (/^\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(s) && s.length <= 28) return true;
+    if (/^(?:发布于|编辑于|创建于|定时于|更新于|published|posted)\s*[:：]?\s*(?:\d|今天|昨天|前天|[a-z]{3})/i.test(s)) return true;
+    if (/^\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(s) && s.length <= 32) return true;
+    if (/^\d{1,2}[-/]\d{1,2}(?:\s+\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s)) return true;
+    if (/^(?:今天|昨天|前天)\s*\d{1,2}:\d{2}$/.test(s)) return true;
     if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
     if (/^(?:观看|阅读|浏览|点赞|赞|评论|收藏|分享|转发|涨粉|点击|曝光|views?|likes?|comments?|shares?|collects?)\s*[:：]?\s*\d/i.test(s)) {
       return true;
@@ -2357,10 +2434,10 @@
 
   function extractXhsTitleFromCard(card) {
     const preferred = card.querySelectorAll(
-      '.note-title, .info-title, .content-title, .title, [class*="title" i], h3, h4, a[href*="/explore/"], a[href*="/discovery/item/"]'
+      '.note-title, .info-title, .content-title, .title, [class*="title" i], h3, h4, a[href*="/explore/"], a[href*="/discovery/item/"], a'
     );
     for (const el of preferred) {
-      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i]')) continue;
+      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i], [class*="menu" i]')) continue;
       const txt = cleanText(el.textContent, 120);
       if (txt && txt.length >= 2 && !isXhsUiNoiseLine(txt)) return txt;
     }
@@ -2382,7 +2459,7 @@
 
     // Icon-only metric row fallback (XHS note-manager shows compact numbers under icons: views, comments, likes, collects, shares)
     if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
-      const iconRow = card.querySelector?.('.icon_list, .data-info, .stats, .metrics, [class*="icon_list"], [class*="icon-list"], [class*="data-list"], [class*="note-data"]');
+      const iconRow = card.querySelector?.('.icon_list, .data-info, .stats, .metrics, [class*="icon_list" i], [class*="icon-list" i], [class*="iconList"], [class*="data-list" i], [class*="note-data" i]');
       const nums = [];
       if (iconRow) {
         for (const el of iconRow.querySelectorAll('span, div')) {
@@ -2403,6 +2480,18 @@
     return { views, likes, comments, shares };
   }
 
+  function parseXhsDateText(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (/今天|today/i.test(s)) {
+      const d = new Date();
+      const hm = /(\d{1,2}):(\d{2})/.exec(s);
+      if (hm) d.setHours(Number(hm[1]), Number(hm[2]), 0, 0);
+      return d.toISOString();
+    }
+    return parseDateIso(s);
+  }
+
   function buildXhsItemFromCard(card, pageCanonicalUrl, forcedUrl, forcedId) {
     const rawText = String(card.innerText || card.textContent || '');
     const title = extractXhsTitleFromCard(card);
@@ -2414,13 +2503,16 @@
       return r.width === 0 || (r.width >= 40 && r.height >= 40);
     });
     const thumbImg = imgs[0] || null;
-    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const thumbnailUrl = safeThumbUrl(thumbImg) || extractXhsBackgroundUrl(card);
     const timeEl = card.querySelector?.('time[datetime], .time, .date, [class*="time" i], [class*="date" i]');
-    const dateLineMatch = /(?:发布于|编辑于|创建于|published|posted)\s*[:：]?\s*([^\n]{4,32})/i.exec(rawText);
+    const dateLineMatch =
+      /(?:发布于|编辑于|创建于|published|posted)\s*[:：]?\s*([^\n]{2,36})/i.exec(rawText) ||
+      /(\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}(?:日)?(?:\s+\d{1,2}:\d{2})?)/.exec(rawText) ||
+      /((?:今天|昨天|前天)\s*\d{1,2}:\d{2})/.exec(rawText);
     const publishedAt =
-      parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
-      (dateLineMatch ? parseDateIso(dateLineMatch[1]) : null) ||
-      parseDateIso(rawText) ||
+      parseXhsDateText(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
+      (dateLineMatch ? parseXhsDateText(dateLineMatch[1]) : null) ||
+      parseXhsDateText(rawText) ||
       decodeMongoObjectIdIso(noteId) ||
       '';
 
@@ -2461,17 +2553,44 @@
     };
   }
 
+  function isXhsDateAnchorText(t) {
+    return (
+      /^(?:发布于|编辑于|published|posted)/i.test(t) ||
+      /\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(t) ||
+      /^(?:今天|昨天|前天)\s*\d{1,2}:\d{2}/.test(t) ||
+      /^\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}$/.test(t)
+    );
+  }
+
   function countXhsActionMarkers(el) {
     let count = 0;
     for (const node of el.querySelectorAll('span, div, p, button, a')) {
       if (node.children.length > 0) continue;
       const t = (node.textContent || '').trim();
-      if (/^(?:发布于\s*\d|Published\s+\d)/i.test(t) || /发布于\s*\d{4}[-/年.]\d/.test(t)) {
+      if (isXhsDateAnchorText(t)) {
         count++;
         if (count > 1) return count;
       }
     }
     return count;
+  }
+
+  function countXhsEditButtons(el) {
+    let count = 0;
+    for (const node of el.querySelectorAll('span, div, p, button, a')) {
+      if (node.children.length > 0) continue;
+      const t = (node.textContent || '').trim();
+      if (/^(?:编辑|Edit)$/i.test(t)) {
+        count++;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  }
+
+  function hasXhsCardMedia(el) {
+    if (el.querySelector?.('img, video')) return true;
+    return Boolean(extractXhsBackgroundUrl(el));
   }
 
   function extractXiaohongshu() {
@@ -2489,30 +2608,30 @@
         const match = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(canonical);
         if (!match) continue;
         const card =
-          a.closest('.note, .note-card, [class*="note-card"], [class*="note-item"], [class*="note_item"], section, li, tr') ||
+          a.closest('.note, .note-card, [class*="note-card" i], [class*="noteCard"], [class*="note-item" i], [class*="noteItem"], section, li, tr') ||
           a.parentElement ||
           a;
         items.push(buildXhsItemFromCard(card, pageCanonicalUrl, canonical, match[1]));
       }
     }
 
-    // Pass 2: Xiaohongshu creator note-manager cards (linkless Vue/React cards inside shadow DOM or iframe)
+    // Pass 2: Xiaohongshu creator note-manager cards (case-insensitive Vue/React cards inside shadow DOM or iframe)
     if (items.length === 0) {
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          '.note-card, .note, [class*="note-card"], [class*="note-item"], [class*="note_item"], [class*="note-list-item"], [data-note-id], [data-impression*="note"]'
+          '.note-card, .note, [class*="note-card" i], [class*="note_card" i], [class*="noteCard"], [class*="note-item" i], [class*="note_item" i], [class*="noteItem"], [class*="note-list-item" i], [class*="note-wrapper" i], [class*="content-item" i], [class*="content-card" i], [data-note-id], [data-impression*="note"]'
         );
         for (const el of els) {
           if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
             continue;
           }
-          if (el.querySelector('h1')) continue;
+          if (el.querySelector('h1, [role="tablist"]')) continue;
           const r = el.getBoundingClientRect();
           if (r.width > 0 && r.height > 0 && (r.width < 120 || r.height < 48)) continue;
           const txt = (el.textContent || '').trim();
           if (!txt || txt.length < 4) continue;
-          if (countXhsActionMarkers(el) > 1) continue;
+          if (countXhsActionMarkers(el) > 1 || countXhsEditButtons(el) > 1) continue;
           cardCandidates.push(el);
         }
       }
@@ -2525,47 +2644,92 @@
         return candSet.has(el);
       });
       for (const card of singleCards) {
-        const hasSignal = Boolean(
-          card.querySelector('img, time, [class*="time" i], [class*="date" i], [class*="title" i]') ||
-            /发布于|编辑|删除|观看|阅读|浏览|点赞/.test(card.textContent || '')
+        const txt = (card.textContent || '').trim();
+        const hasMediaOrMeta = Boolean(
+          hasXhsCardMedia(card) ||
+            card.querySelector('time, [class*="time" i], [class*="date" i], [class*="title" i]')
         );
-        if (!hasSignal) continue;
-        if (isCreatorPage && /^(?:全部笔记|草稿箱|已发布|审核中|未通过)$/.test((card.textContent || '').trim())) {
+        const hasActionOrDate =
+          /发布于|编辑|删除|置顶|权限设置|观看|阅读|浏览|点赞|评论|收藏|分享|已发布|Published|Posted|Edit|Delete|Analytics|\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}|(?:今天|昨天)\s*\d{1,2}:\d{2}/i.test(
+            txt
+          ) || Boolean(extractXhsNoteIdFromCard(card));
+        if (!hasMediaOrMeta || !hasActionOrDate) continue;
+        if (isCreatorPage && /^(?:全部|全部笔记|草稿箱|已发布|审核中|未通过|笔记管理|发布笔记)$/.test(txt)) {
           continue;
         }
         items.push(buildXhsItemFromCard(card, pageCanonicalUrl, null, null));
       }
     }
 
-    // Pass 3: structural fallback using "发布于 ..." / "编辑" / "删除" / "权限设置" anchors (handles hashed CSS classes)
+    // Pass 3: structural fallback using broadened date/publish anchors (handles split spans, relative times, CSS background covers, hashed classes)
     if (items.length === 0) {
       const seenCards = new Set();
       for (const root of roots) {
         const anchors = [];
-        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+        for (const el of root.querySelectorAll('span, div, p, time, button, a')) {
           if (el.children.length > 0) continue;
+          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i]')) continue;
           const t = (el.textContent || '').trim();
-          if (/^(?:发布于\s*\d|Published\s+\d)/i.test(t) || /发布于\s*\d{4}[-/年.]\d/.test(t)) {
-            anchors.push(el);
-          }
+          if (isXhsDateAnchorText(t)) anchors.push(el);
         }
         for (const anchor of anchors) {
-          if (anchor.closest('nav, header')) continue;
           let cur = anchor;
           let best = null;
-          for (let d = 0; d < 10 && cur && cur.parentElement; d++) {
+          for (let d = 0; d < 10 && cur && cur.parentElement && cur.parentElement.nodeType === 1; d++) {
             const p = cur.parentElement;
             if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
             if (p.querySelector('h1, nav, [role="tablist"]')) break;
-            if (countXhsActionMarkers(p) > 1) break;
+            if (countXhsActionMarkers(p) > 1 || countXhsEditButtons(p) > 1) break;
+            const pTxt = p.textContent || '';
             const hasMediaOrActions = Boolean(
-              p.querySelector('img') && /(?:编辑|删除|数据|权限设置|置顶|Edit|Delete|观看|浏览|点赞)/.test(p.textContent || '')
+              (hasXhsCardMedia(p) && /(?:编辑|删除|数据|权限设置|置顶|Edit|Delete|Analytics|观看|浏览|点赞|评论)/i.test(pTxt)) ||
+                (/(?:编辑|Edit)/i.test(pTxt) && /(?:删除|Delete|权限设置|置顶)/i.test(pTxt))
             );
             if (hasMediaOrActions) best = p;
             cur = p;
           }
           if (!best || seenCards.has(best)) continue;
           seenCards.add(best);
+          items.push(buildXhsItemFromCard(best, pageCanonicalUrl, null, null));
+        }
+      }
+    }
+
+    // Pass 4: action-button anchored structural fallback (finds note cards even without a recognizable date label)
+    if (items.length === 0) {
+      const seenCards = new Set();
+      for (const root of roots) {
+        const editAnchors = [];
+        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+          if (el.children.length > 0) continue;
+          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i]')) continue;
+          const t = (el.textContent || '').trim();
+          if (/^(?:编辑|删除|权限设置|Edit|Delete)$/i.test(t)) editAnchors.push(el);
+        }
+        for (const anchor of editAnchors) {
+          let cur = anchor;
+          let best = null;
+          for (let d = 0; d < 9 && cur && cur.parentElement && cur.parentElement.nodeType === 1; d++) {
+            const p = cur.parentElement;
+            if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+            if (p.querySelector('h1, nav, [role="tablist"]')) break;
+            if (countXhsEditButtons(p) > 1) break;
+            const pTxt = p.textContent || '';
+            const actionCount = [
+              /编辑|Edit/i.test(pTxt),
+              /删除|Delete/i.test(pTxt),
+              /权限设置|置顶|Pin/i.test(pTxt),
+              /数据|分析|Analytics/i.test(pTxt),
+            ].filter(Boolean).length;
+            if (hasXhsCardMedia(p) || actionCount >= 2) {
+              best = p;
+            }
+            cur = p;
+          }
+          if (!best || seenCards.has(best)) continue;
+          seenCards.add(best);
+          const title = extractXhsTitleFromCard(best);
+          if (!title && !hasXhsCardMedia(best)) continue;
           items.push(buildXhsItemFromCard(best, pageCanonicalUrl, null, null));
         }
       }

@@ -511,7 +511,8 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 
 function isDemoEnabled(value?: string): boolean {
-  return value?.trim().toLowerCase() === 'true';
+  const normalized = value?.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
 }
 
 function isSignupDisabled(value?: string): boolean {
@@ -519,19 +520,32 @@ function isSignupDisabled(value?: string): boolean {
   return normalized === 'true' || normalized === '1' || normalized === 'yes';
 }
 
-function isBlockedSignupPath(rawPathname: string): boolean {
+function normalizeAuthPath(rawPathname: string): string {
   let decoded = rawPathname;
   try {
     decoded = decodeURIComponent(rawPathname);
   } catch {
     decoded = rawPathname;
   }
-  const normalized = decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function isBlockedSignupPath(rawPathname: string): boolean {
+  const normalized = normalizeAuthPath(rawPathname);
   return (
     normalized === '/api/auth/sign-up' ||
     normalized.startsWith('/api/auth/sign-up/') ||
     normalized === '/api/auth/register' ||
     normalized.startsWith('/api/auth/register/')
+  );
+}
+
+function isEmailAuthPath(rawPathname: string): boolean {
+  const normalized = normalizeAuthPath(rawPathname);
+  return (
+    normalized === '/api/auth/sign-in/email' ||
+    normalized === '/api/auth/sign-up/email' ||
+    normalized === '/api/auth/register'
   );
 }
 
@@ -746,6 +760,9 @@ async function getWorkerAuthedContext(
     const auth = createWorkerAuth(env, url);
     const session = await auth.api.getSession({ headers: request.headers });
     if (!session) return null;
+    if (!isDemoEnabled(env.DEMO_LOGIN_ENABLED) && session.user.email.toLowerCase() === DEMO_EMAIL) {
+      return null;
+    }
     const role = await resolveAndSyncWorkerRole(
       env,
       session.user.id,
@@ -900,6 +917,20 @@ export default {
           { error: 'Public registration is disabled in this environment.' },
           403
         );
+      }
+
+      if (!demoLoginEnabled && request.method === 'POST' && isEmailAuthPath(url.pathname)) {
+        const contentType = request.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          try {
+            const body = (await request.clone().json()) as { email?: unknown };
+            if (typeof body?.email === 'string' && body.email.trim().toLowerCase() === DEMO_EMAIL) {
+              return jsonResponse({ error: 'Demo login is disabled in this environment.' }, 403);
+            }
+          } catch {
+            // Let Better Auth handle malformed JSON payloads.
+          }
+        }
       }
 
       if (!env.DB || !env.BETTER_AUTH_SECRET) {

@@ -20,7 +20,12 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const APP_URL = process.env.APP_URL?.trim();
 const IS_HTTPS = Boolean(APP_URL && APP_URL.startsWith('https://'));
-const DEMO_LOGIN_ENABLED = process.env.DEMO_LOGIN_ENABLED !== 'false';
+function isDemoEnabled(value?: string): boolean {
+  if (value === undefined || value.trim() === '') return true;
+  const normalized = value.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+const DEMO_LOGIN_ENABLED = isDemoEnabled(process.env.DEMO_LOGIN_ENABLED);
 function isSignupDisabled(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
   return normalized === 'true' || normalized === '1' || normalized === 'yes';
@@ -572,6 +577,9 @@ async function getAuthedContext(req: Request): Promise<AuthedContext | null> {
       headers: fromNodeHeaders(req.headers),
     });
     if (!session) return null;
+    if (!DEMO_LOGIN_ENABLED && session.user.email.toLowerCase() === DEMO_EMAIL) {
+      return null;
+    }
     const role = resolveAndSyncUserRole(
       session.user.id,
       session.user.email,

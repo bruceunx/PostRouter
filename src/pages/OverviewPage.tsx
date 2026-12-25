@@ -564,7 +564,7 @@ export function OverviewPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-xs text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
-                        {account?.authMode === 'extension' ? t.common.extension : t.common.manual}
+                        {account ? t.common.extension : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-[#101828] dark:text-[#E2E8F0]">
                         {readyOrFilled}

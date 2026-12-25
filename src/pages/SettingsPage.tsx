@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CheckCircle2, Download, ExternalLink, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
-  type AccountAuthMode,
   type AccountType,
   getPlatformSyncUrl,
   type Platform,
@@ -100,7 +99,6 @@ export function SettingsPage() {
   const [accDisplayName, setAccDisplayName] = useState('');
   const [accHandle, setAccHandle] = useState('');
   const [accType, setAccType] = useState<AccountType>('personal');
-  const [accAuthMode, setAccAuthMode] = useState<AccountAuthMode>('extension');
   const [accProfileUrl, setAccProfileUrl] = useState('');
   const [accCreatorUrl, setAccCreatorUrl] = useState('');
   const [accError, setAccError] = useState<string | null>(null);
@@ -112,7 +110,6 @@ export function SettingsPage() {
     setAccDisplayName('');
     setAccHandle('');
     setAccType('personal');
-    setAccAuthMode('extension');
     setAccProfileUrl('');
     setAccCreatorUrl('');
     setAccError(null);
@@ -126,7 +123,6 @@ export function SettingsPage() {
     setAccDisplayName(acc.displayName);
     setAccHandle(acc.handle);
     setAccType(acc.accountType);
-    setAccAuthMode(acc.authMode);
     setAccProfileUrl(acc.profileUrl || '');
     setAccCreatorUrl(acc.creatorUrl || '');
     setAccError(null);
@@ -174,7 +170,7 @@ export function SettingsPage() {
           displayName,
           handle,
           accountType: accType,
-          authMode: accAuthMode,
+          authMode: 'extension',
           profileUrl,
           creatorUrl,
         });
@@ -184,7 +180,7 @@ export function SettingsPage() {
           displayName,
           handle,
           accountType: accType,
-          authMode: accAuthMode,
+          authMode: 'extension',
           profileUrl,
           creatorUrl,
         });
@@ -608,19 +604,8 @@ export function SettingsPage() {
                     <td className="px-4 py-3 text-xs capitalize text-[#475467] dark:text-[#CBD5E1]">
                       {acc.accountType.replace('_', ' ')}
                     </td>
-                    <td className="px-4 py-3">
-                      <Select
-                        aria-label={`${acc.displayName} auth mode`}
-                        value={acc.authMode}
-                        onChange={(e) =>
-                          updateAccount(acc.id, { authMode: e.target.value as AccountAuthMode })
-                        }
-                        className="py-1 text-xs"
-                      >
-                        <option value="manual">{t.common.manual}</option>
-                        <option value="extension">{t.common.extension}</option>
-                        <option value="oauth_api">{lang === 'zh' ? '官方 API（二期）' : 'Official API (Phase 2)'}</option>
-                      </Select>
+                    <td className="px-4 py-3 text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
+                      {t.common.extension}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <a
@@ -740,21 +725,6 @@ export function SettingsPage() {
                 required
               />
             </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-              {t.settings.colAuthMode}
-            </label>
-            <Select
-              className="w-full"
-              value={accAuthMode}
-              onChange={(e) => setAccAuthMode(e.target.value as AccountAuthMode)}
-            >
-              <option value="extension">{t.common.extension}</option>
-              <option value="manual">{t.common.manual}</option>
-              <option value="oauth_api">{lang === 'zh' ? '官方 API（二期）' : 'Official API (Phase 2)'}</option>
-            </Select>
           </div>
 
           <div>

@@ -1103,7 +1103,70 @@
       platform === 'facebook'
         ? ` roleArticles=${fbRoleArticles} feedUnits=${fbFeedUnits} posInsets=${fbPosInsets} postLinks=${fbPostLinks} photoLinks=${fbPhotoLinks} videoLinks=${fbVideoLinks} shareLinks=${fbShareLinks} msgEls=${fbMsgEls} actionBars=${findFacebookActionBars(document.querySelector('[role="main"]') || document).length}${fbSampleLinks}`
         : '';
-    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}${fbExtra}`;
+    let xhsExtra = '';
+    if (platform === 'xiaohongshu') {
+      let noteEls = 0;
+      let xhsImgs = 0;
+      let dataIds = 0;
+      let pubLabels = 0;
+      let editBtns = 0;
+      for (const root of roots) {
+        noteEls += root.querySelectorAll('.note, .note-card, [class*="note-card"], [class*="note-item"], [class*="note_item"]').length;
+        xhsImgs += Array.from(root.querySelectorAll('img')).filter((i) => /xhscdn|xiaohongshu|rednote/i.test(i.currentSrc || i.getAttribute('src') || '')).length;
+        dataIds += root.querySelectorAll('[data-note-id], [data-id], [data-impression]').length;
+        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/发布于\s*\d|Published\s+\d/i.test(t)) pubLabels++;
+          if (/^(?:编辑|删除|Edit|Delete|权限设置|置顶)$/i.test(t)) editBtns++;
+        }
+      }
+      xhsExtra = ` noteEls=${noteEls} xhsImgs=${xhsImgs} dataIds=${dataIds} pubLabels=${pubLabels} editBtns=${editBtns}`;
+    }
+    let douyinExtra = '';
+    if (platform === 'douyin') {
+      let cardEls = 0;
+      let dyImgs = 0;
+      let dataIds = 0;
+      let pubLabels = 0;
+      let editBtns = 0;
+      let xOriginFrames = 0;
+      const artSnippets = [];
+      for (const root of roots) {
+        cardEls += root.querySelectorAll(
+          '[data-aweme-id], [data-item-id], [data-video-id], [class*="video-card"], [class*="content-card"], [class*="content-item"], [class*="work-card"], [class*="info-card"]'
+        ).length;
+        dyImgs += Array.from(root.querySelectorAll('img')).filter((i) =>
+          /douyinpic|byteimg|bytedance|douyin|iesdouyin|pstatp|tiktokcdn/i.test(i.currentSrc || i.getAttribute('src') || '')
+        ).length;
+        dataIds += root.querySelectorAll('[data-aweme-id], [data-item-id], [data-video-id], [data-id]').length;
+        for (const f of root.querySelectorAll('iframe')) {
+          try {
+            if (!f.contentDocument) xOriginFrames++;
+          } catch {
+            xOriginFrames++;
+          }
+        }
+        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/发布于\s*\d|\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)) pubLabels++;
+          if (/^(?:编辑|编辑作品|删除|删除作品|置顶|作品数据|权限设置|投抖\+|DOU\+)$/i.test(t)) editBtns++;
+        }
+        if (artSnippets.length < 3) {
+          for (const art of root.querySelectorAll('article')) {
+            if (artSnippets.length >= 3) break;
+            const cls = String(art.className || '').trim().split(/\s+/).slice(0, 2).join('.').slice(0, 28);
+            const hasImg = art.querySelector('img') ? 'i' : '';
+            const hasVid = art.querySelector('video') ? 'v' : '';
+            const txtLen = (art.textContent || '').trim().length;
+            artSnippets.push(`${cls || 'art'}:${txtLen}${hasImg}${hasVid}`);
+          }
+        }
+      }
+      douyinExtra = ` cardEls=${cardEls} dyImgs=${dyImgs} dataIds=${dataIds} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames}${artSnippets.length ? ` arts=[${artSnippets.join('|')}]` : ''}`;
+    }
+    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}${fbExtra}${xhsExtra}${douyinExtra}`;
   }
 
   function extractReddit() {
@@ -2154,6 +2217,617 @@
     return items;
   }
 
+  function decodeMongoObjectIdIso(hexId) {
+    if (!/^[a-f0-9]{24}$/i.test(String(hexId || ''))) return null;
+    const sec = parseInt(String(hexId).slice(0, 8), 16);
+    if (!Number.isFinite(sec)) return null;
+    return safeDateIsoFromMs(sec * 1000);
+  }
+
+  function extractXhsNoteIdFromCard(card) {
+    const attrs = ['data-note-id', 'data-id', 'data-impression', 'data-track-info', 'data-row-key'];
+    for (const attr of attrs) {
+      const val = card.getAttribute?.(attr) || card.querySelector?.(`[${attr}]`)?.getAttribute?.(attr) || '';
+      if (!val) continue;
+      if (/^[a-f0-9]{24}$/i.test(val.trim())) return val.trim();
+      const m = /"(?:note_?id|target_?id|id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val) || /\b([a-f0-9]{24})\b/i.exec(val);
+      if (m) return m[1];
+    }
+    const link = card.querySelector?.('a[href*="/explore/"], a[href*="/discovery/item/"], a[href*="/note/"], a[href*="noteId="]');
+    if (link) {
+      const href = link.getAttribute('href') || '';
+      const lm = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(href) || /[?&]note(?:_?id|Id)=([a-zA-Z0-9]{12,})/.exec(href);
+      if (lm) return lm[1];
+    }
+    // Check image src for embedded 24-hex note ID if present
+    for (const img of card.querySelectorAll?.('img') || []) {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      const im = /\/([a-f0-9]{24})(?:[._!?/]|$)/i.exec(src);
+      if (im) return im[1];
+    }
+    return null;
+  }
+
+  function isXhsUiNoiseLine(line) {
+    const s = String(line || '').trim();
+    if (!s) return true;
+    if (
+      /^(?:编辑|删除|数据|分析|置顶|取消置顶|权限设置|设为仅自己可见|设为公开|查看|推广|薯条|更多|分享|已发布|审核中|未通过|草稿|定时发布|图文|视频|全部笔记|笔记管理|发布笔记|edit|delete|analytics|data|pin|unpin|more|published|draft|under review|private)$/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:发布于|编辑于|创建于|定时于|更新于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
+    if (/^\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(s) && s.length <= 28) return true;
+    if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
+    if (/^(?:观看|阅读|浏览|点赞|赞|评论|收藏|分享|转发|涨粉|点击|曝光|views?|likes?|comments?|shares?|collects?)\s*[:：]?\s*\d/i.test(s)) {
+      return true;
+    }
+    return false;
+  }
+
+  function extractXhsTitleFromCard(card) {
+    const preferred = card.querySelectorAll(
+      '.note-title, .info-title, .content-title, .title, [class*="title" i], h3, h4, a[href*="/explore/"], a[href*="/discovery/item/"]'
+    );
+    for (const el of preferred) {
+      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i]')) continue;
+      const txt = cleanText(el.textContent, 120);
+      if (txt && txt.length >= 2 && !isXhsUiNoiseLine(txt)) return txt;
+    }
+    const rawLines = String(card.innerText || card.textContent || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isXhsUiNoiseLine(l));
+    if (rawLines.length > 0) return cleanText(rawLines[0], 120);
+    const imgAlt = cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
+    if (imgAlt && !isXhsUiNoiseLine(imgAlt)) return imgAlt;
+    return '';
+  }
+
+  function extractXhsMetricsFromCard(card, cardText) {
+    let views = extractMetricByKeywords(cardText, ['观看', '阅读', '浏览', '曝光', 'views?', 'reads?']);
+    let likes = extractMetricByKeywords(cardText, ['点赞', '赞', 'likes?']);
+    let comments = extractMetricByKeywords(cardText, ['评论', 'comments?']);
+    let shares = extractMetricByKeywords(cardText, ['分享', '转发', 'shares?']);
+
+    // Icon-only metric row fallback (XHS note-manager shows compact numbers under icons: views, comments, likes, collects, shares)
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const iconRow = card.querySelector?.('.icon_list, .data-info, .stats, .metrics, [class*="icon_list"], [class*="icon-list"], [class*="data-list"], [class*="note-data"]');
+      const nums = [];
+      if (iconRow) {
+        for (const el of iconRow.querySelectorAll('span, div')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
+            nums.push(parseCompactCount(t));
+          }
+        }
+      }
+      if (nums.length >= 3) {
+        views = nums[0] || 0;
+        comments = nums[1] || 0;
+        likes = nums[2] || 0;
+        shares = nums[4] || 0;
+      }
+    }
+    return { views, likes, comments, shares };
+  }
+
+  function buildXhsItemFromCard(card, pageCanonicalUrl, forcedUrl, forcedId) {
+    const rawText = String(card.innerText || card.textContent || '');
+    const title = extractXhsTitleFromCard(card);
+    const noteId = forcedId || extractXhsNoteIdFromCard(card);
+    const imgs = Array.from(card.querySelectorAll?.('img') || []).filter((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      if (!src || /avatar|emoji|icon|logo|1x1/i.test(src)) return false;
+      const r = img.getBoundingClientRect();
+      return r.width === 0 || (r.width >= 40 && r.height >= 40);
+    });
+    const thumbImg = imgs[0] || null;
+    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const timeEl = card.querySelector?.('time[datetime], .time, .date, [class*="time" i], [class*="date" i]');
+    const dateLineMatch = /(?:发布于|编辑于|创建于|published|posted)\s*[:：]?\s*([^\n]{4,32})/i.exec(rawText);
+    const publishedAt =
+      parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
+      (dateLineMatch ? parseDateIso(dateLineMatch[1]) : null) ||
+      parseDateIso(rawText) ||
+      decodeMongoObjectIdIso(noteId) ||
+      '';
+
+    const hashSeed = `${pageCanonicalUrl}:${title.slice(0, 120)}:${publishedAt}:${(thumbnailUrl || '').slice(-48)}`;
+    const hashId = hashTextKey(hashSeed);
+    const finalId = noteId || `xhs_${hashId}`;
+    const externalUrl =
+      forcedUrl ||
+      (noteId && /^[a-zA-Z0-9]{12,}$/.test(noteId)
+        ? `https://www.xiaohongshu.com/explore/${noteId}`
+        : pageCanonicalUrl);
+    const externalKey =
+      forcedUrl || (noteId && /^[a-zA-Z0-9]{12,}$/.test(noteId))
+        ? `url:${externalUrl}`
+        : `xhs:${pageCanonicalUrl}:${hashId}`;
+
+    const isVideo = Boolean(
+      card.querySelector?.('video, [class*="video-icon" i], [class*="play-icon" i], [class*="duration" i]')
+    );
+    const cleanBodyLines = rawText
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isXhsUiNoiseLine(l));
+    const excerpt = cleanPreviewText(cleanBodyLines.join('\n') || title, 1200);
+
+    return {
+      platform: 'xiaohongshu',
+      externalKey,
+      externalId: finalId,
+      externalUrl,
+      title: title || `Xiaohongshu Note ${finalId}`,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: isVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: 'published',
+      metrics: extractXhsMetricsFromCard(card, rawText),
+      publishedAt,
+    };
+  }
+
+  function countXhsActionMarkers(el) {
+    let count = 0;
+    for (const node of el.querySelectorAll('span, div, p, button, a')) {
+      if (node.children.length > 0) continue;
+      const t = (node.textContent || '').trim();
+      if (/^(?:发布于\s*\d|Published\s+\d)/i.test(t) || /发布于\s*\d{4}[-/年.]\d/.test(t)) {
+        count++;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  }
+
+  function extractXiaohongshu() {
+    const items = [];
+    const roots = collectSyncRoots(document);
+    const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+    const isCreatorPage = /creator\.(?:xiaohongshu|rednote)\.com/i.test(window.location.hostname);
+
+    // Pass 1: standard /explore/ or /discovery/item/ links across all shadow roots & accessible iframes
+    for (const root of roots) {
+      for (const a of root.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"], a[href*="/note/"]')) {
+        const url = safeHttpsUrl(a.getAttribute('href'));
+        if (!url) continue;
+        const canonical = url.split('?')[0];
+        const match = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(canonical);
+        if (!match) continue;
+        const card =
+          a.closest('.note, .note-card, [class*="note-card"], [class*="note-item"], [class*="note_item"], section, li, tr') ||
+          a.parentElement ||
+          a;
+        items.push(buildXhsItemFromCard(card, pageCanonicalUrl, canonical, match[1]));
+      }
+    }
+
+    // Pass 2: Xiaohongshu creator note-manager cards (linkless Vue/React cards inside shadow DOM or iframe)
+    if (items.length === 0) {
+      const cardCandidates = [];
+      for (const root of roots) {
+        const els = root.querySelectorAll(
+          '.note-card, .note, [class*="note-card"], [class*="note-item"], [class*="note_item"], [class*="note-list-item"], [data-note-id], [data-impression*="note"]'
+        );
+        for (const el of els) {
+          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
+            continue;
+          }
+          if (el.querySelector('h1')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && (r.width < 120 || r.height < 48)) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length < 4) continue;
+          if (countXhsActionMarkers(el) > 1) continue;
+          cardCandidates.push(el);
+        }
+      }
+      // Keep innermost cards that represent a single note (avoid wrapping container lists)
+      const candSet = new Set(cardCandidates);
+      const singleCards = cardCandidates.filter((el) => {
+        for (const other of cardCandidates) {
+          if (other !== el && el.contains(other)) return false;
+        }
+        return candSet.has(el);
+      });
+      for (const card of singleCards) {
+        const hasSignal = Boolean(
+          card.querySelector('img, time, [class*="time" i], [class*="date" i], [class*="title" i]') ||
+            /发布于|编辑|删除|观看|阅读|浏览|点赞/.test(card.textContent || '')
+        );
+        if (!hasSignal) continue;
+        if (isCreatorPage && /^(?:全部笔记|草稿箱|已发布|审核中|未通过)$/.test((card.textContent || '').trim())) {
+          continue;
+        }
+        items.push(buildXhsItemFromCard(card, pageCanonicalUrl, null, null));
+      }
+    }
+
+    // Pass 3: structural fallback using "发布于 ..." / "编辑" / "删除" / "权限设置" anchors (handles hashed CSS classes)
+    if (items.length === 0) {
+      const seenCards = new Set();
+      for (const root of roots) {
+        const anchors = [];
+        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/^(?:发布于\s*\d|Published\s+\d)/i.test(t) || /发布于\s*\d{4}[-/年.]\d/.test(t)) {
+            anchors.push(el);
+          }
+        }
+        for (const anchor of anchors) {
+          if (anchor.closest('nav, header')) continue;
+          let cur = anchor;
+          let best = null;
+          for (let d = 0; d < 10 && cur && cur.parentElement; d++) {
+            const p = cur.parentElement;
+            if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+            if (p.querySelector('h1, nav, [role="tablist"]')) break;
+            if (countXhsActionMarkers(p) > 1) break;
+            const hasMediaOrActions = Boolean(
+              p.querySelector('img') && /(?:编辑|删除|数据|权限设置|置顶|Edit|Delete|观看|浏览|点赞)/.test(p.textContent || '')
+            );
+            if (hasMediaOrActions) best = p;
+            cur = p;
+          }
+          if (!best || seenCards.has(best)) continue;
+          seenCards.add(best);
+          items.push(buildXhsItemFromCard(best, pageCanonicalUrl, null, null));
+        }
+      }
+    }
+
+    return items;
+  }
+
+  function extractDouyinItemIdFromCard(card) {
+    const attrs = [
+      'data-aweme-id',
+      'data-item-id',
+      'data-video-id',
+      'data-note-id',
+      'data-e2e-aweme-id',
+      'data-id',
+      'data-row-key',
+      'data-impression',
+      'data-track-info',
+    ];
+    for (const attr of attrs) {
+      const val = card.getAttribute?.(attr) || card.querySelector?.(`[${attr}]`)?.getAttribute?.(attr) || '';
+      if (!val) continue;
+      if (/^\d{16,22}$/.test(val.trim())) return val.trim();
+      const m =
+        /"(?:item_?id|aweme_?id|group_?id|video_?id)"\s*:\s*"?(\d{12,22})"?/i.exec(val) ||
+        /\b(\d{18,20})\b/.exec(val);
+      if (m) return m[1];
+    }
+    let anc = card.parentElement;
+    for (let d = 0; d < 3 && anc; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (countDouyinDateMarkers(anc) > 1) break;
+      for (const attr of attrs) {
+        const val = anc.getAttribute?.(attr) || '';
+        if (!val) continue;
+        if (/^\d{16,22}$/.test(val.trim())) return val.trim();
+        const m =
+          /"(?:item_?id|aweme_?id|group_?id|video_?id)"\s*:\s*"?(\d{12,22})"?/i.exec(val) ||
+          /\b(\d{18,20})\b/.exec(val);
+        if (m) return m[1];
+      }
+      anc = anc.parentElement;
+    }
+    const link = card.querySelector?.(
+      'a[href*="/video/"], a[href*="/note/"], a[href*="item_id="], a[href*="aweme_id="], a[href*="modal_id="]'
+    );
+    if (link) {
+      const href = link.getAttribute('href') || '';
+      const lm =
+        /\/(?:video|note)\/(\d{8,})/.exec(href) ||
+        /[?&](?:item_?id|aweme_?id|modal_?id)=(\d{8,})/i.exec(href);
+      if (lm) return lm[1];
+    }
+    return null;
+  }
+
+  function isDouyinUiNoiseLine(line) {
+    const s = String(line || '').trim();
+    if (!s) return true;
+    if (
+      /^(?:编辑|编辑作品|删除|删除作品|数据|作品数据|分析|置顶|取消置顶|权限设置|设为仅自己可见|设为公开|查看|查看详情|查看数据|推广|投抖\+|DOU\+|抖\+|更多|分享|已发布|作品已发布|审核中|未通过|审核未通过|仅自己可见|好友可见|公开|所有人可见|草稿|定时发布|图文|视频|全部作品|内容管理|发布作品|作品管理|高清|同步至|已同步|共\s*\d+\s*个作品|edit|delete|analytics|data|pin|unpin|more|published|draft|under review|private|upload)$/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:发布于|编辑于|创建于|定时于|更新于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
+    if (/^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(s) && s.length <= 32) return true;
+    if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s)) return true;
+    if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
+    if (
+      /^(?:播放|播放量|浏览|阅读|观看|点赞|赞|获赞|评论|收藏|分享|转发|完播率|涨粉|点击|views?|plays?|likes?|comments?|shares?|collects?)\s*[:：]?\s*\d/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:播放|播放量|浏览|点赞|评论|收藏|分享|转发|完播率|平均播放时长|5s完播率|主页访问|新增粉丝)$/.test(s)) {
+      return true;
+    }
+    return false;
+  }
+
+  function extractDouyinTitleFromCard(card) {
+    const preferred = card.querySelectorAll(
+      '.info-title-text, .video-title, .card-title, .title, [class*="title" i], h3, h4, a[href*="/video/"], a[href*="/note/"]'
+    );
+    for (const el of preferred) {
+      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i]')) continue;
+      const txt = cleanText(el.textContent, 120);
+      if (txt && txt.length >= 2 && !isDouyinUiNoiseLine(txt)) return txt;
+    }
+    const rawLines = String(card.innerText || card.textContent || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isDouyinUiNoiseLine(l));
+    if (rawLines.length > 0) return cleanText(rawLines[0], 120);
+    const imgAlt = cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
+    if (imgAlt && !isDouyinUiNoiseLine(imgAlt)) return imgAlt;
+    return '';
+  }
+
+  function extractDouyinMetricsFromCard(card, rawText) {
+    let views = extractMetricByKeywords(rawText, ['播放量', '播放', '浏览', '阅读', '观看', 'views?', 'plays?']);
+    let likes = extractMetricByKeywords(rawText, ['点赞', '获赞', '赞', 'likes?']);
+    let comments = extractMetricByKeywords(rawText, ['评论', 'comments?']);
+    let shares = extractMetricByKeywords(rawText, ['分享', '转发', 'shares?']);
+
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const labeledChunks = Array.from(card.querySelectorAll('[aria-label], [title]'))
+        .map((el) => `${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''}`)
+        .filter((s) => /播放|浏览|点赞|赞|评论|分享|转发|view|play|like|comment|share/i.test(s))
+        .join(' ');
+      if (labeledChunks) {
+        views = extractMetricByKeywords(labeledChunks, ['播放量', '播放', '浏览', '观看', 'views?', 'plays?']);
+        likes = extractMetricByKeywords(labeledChunks, ['点赞', '获赞', '赞', 'likes?']);
+        comments = extractMetricByKeywords(labeledChunks, ['评论', 'comments?']);
+        shares = extractMetricByKeywords(labeledChunks, ['分享', '转发', 'shares?']);
+      }
+    }
+
+    // Icon-only metric row fallback (typical Douyin creator order: views, likes, comments, shares)
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const metricRow = card.querySelector?.(
+        '[class*="info-figure"], [class*="video-data"], [class*="metric"], [class*="data-info"], [class*="stat"], [class*="icon-list"], [class*="op-info"]'
+      );
+      if (metricRow) {
+        const nums = [];
+        for (const el of metricRow.querySelectorAll('span, div')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
+            nums.push(parseCompactCount(t));
+          }
+        }
+        if (nums.length >= 3) {
+          views = nums[0] || 0;
+          likes = nums[1] || 0;
+          comments = nums[2] || 0;
+          shares = nums[3] || 0;
+        }
+      }
+    }
+    return { views, likes, comments, shares };
+  }
+
+  function detectDouyinStatusFromCard(rawText) {
+    const lines = String(rawText || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      if (/^(?:草稿|定时发布)$/.test(line)) return 'draft';
+      if (/^(?:仅自己可见)$/.test(line)) return 'private';
+      if (/^(?:审核中|未通过|审核未通过)$/.test(line)) return 'under_review';
+    }
+    return 'published';
+  }
+
+  function countDouyinDateMarkers(el) {
+    let count = 0;
+    for (const node of el.querySelectorAll('span, div, p, time, a')) {
+      if (node.children.length > 0) continue;
+      const t = (node.textContent || '').trim();
+      if (
+        /^(?:发布于\s*\d|Published\s+\d)/i.test(t) ||
+        /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
+        /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
+      ) {
+        count++;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  }
+
+  function buildDouyinItemFromCard(card, pageCanonicalUrl, forcedUrl, forcedId) {
+    const rawText = String(card.innerText || card.textContent || '');
+    const title = extractDouyinTitleFromCard(card);
+    const itemId = forcedId || extractDouyinItemIdFromCard(card);
+    const imgs = Array.from(card.querySelectorAll?.('img') || []).filter((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      if (!src || /avatar|emoji|icon|logo|1x1/i.test(src)) return false;
+      const r = img.getBoundingClientRect();
+      return r.width === 0 || (r.width >= 40 && r.height >= 40);
+    });
+    const thumbImg = imgs[0] || null;
+    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const timeEl = card.querySelector?.(
+      'time[datetime], .time, .date, [class*="publish-time" i], [class*="info-time" i], [class*="time" i], [class*="date" i]'
+    );
+    const dateLineMatch =
+      /(?:发布于|编辑于|创建于|定时于|published|posted)\s*[:：]?\s*([^\n]{4,36})/i.exec(rawText) ||
+      /(\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}(?:\s*日)?(?:\s+\d{1,2}:\d{2})?)/.exec(rawText);
+    const publishedAt =
+      parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
+      (dateLineMatch ? parseDateIso(dateLineMatch[1]) : null) ||
+      parseDateIso(rawText) ||
+      decodeTikTokStyleSnowflakeIso(itemId) ||
+      '';
+
+    const hashSeed = `${pageCanonicalUrl}:${title.slice(0, 120)}:${publishedAt}:${(thumbnailUrl || '').slice(-48)}`;
+    const hashId = hashTextKey(hashSeed);
+    const finalId = itemId || `dy_${hashId}`;
+    const hasRealId = Boolean(itemId && /^\d{8,}$/.test(itemId));
+    const isNote = Boolean(
+      forcedUrl?.includes('/note/') ||
+        /(?:^|\s)图文(?:\s|$)/.test(rawText) && !card.querySelector?.('video')
+    );
+    const externalUrl =
+      forcedUrl ||
+      (hasRealId
+        ? `https://www.douyin.com/${isNote ? 'note' : 'video'}/${itemId}`
+        : pageCanonicalUrl);
+    const externalKey =
+      forcedUrl || hasRealId
+        ? `url:${externalUrl}`
+        : `dy:${pageCanonicalUrl}:${hashId}`;
+
+    const cleanBodyLines = rawText
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isDouyinUiNoiseLine(l));
+    const excerpt = cleanPreviewText(cleanBodyLines.join('\n') || title, 1200);
+
+    return {
+      platform: 'douyin',
+      externalKey,
+      externalId: finalId,
+      externalUrl,
+      title: title || `Douyin Post ${finalId}`,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: isNote && thumbnailUrl ? 'image' : 'video',
+      platformStatus: detectDouyinStatusFromCard(rawText),
+      metrics: extractDouyinMetricsFromCard(card, rawText),
+      publishedAt,
+    };
+  }
+
+  function extractDouyin() {
+    const items = [];
+    const roots = collectSyncRoots(document);
+    const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+    const isCreatorPage = /creator\.douyin\.com/i.test(window.location.hostname);
+
+    // Pass 1: standard /video/ or /note/ links across all shadow roots & accessible iframes
+    for (const root of roots) {
+      for (const a of root.querySelectorAll('a[href*="/video/"], a[href*="/note/"]')) {
+        const url = safeHttpsUrl(a.getAttribute('href'));
+        if (!url) continue;
+        const canonical = url.split('?')[0];
+        const match = /\/(?:video|note)\/(\d{8,})/.exec(canonical);
+        if (!match) continue;
+        const card =
+          a.closest('article, tr, [class*="video-card"], [class*="content-card"], [class*="content-item"], [class*="work-card"], [class*="info-card"], li') ||
+          a.parentElement ||
+          a;
+        items.push(buildDouyinItemFromCard(card, pageCanonicalUrl, canonical, match[1]));
+      }
+    }
+
+    // Pass 2: Douyin creator manage cards (linkless Semi-UI/React cards inside shadow DOM or iframe)
+    if (items.length === 0) {
+      const cardCandidates = [];
+      for (const root of roots) {
+        const els = root.querySelectorAll(
+          'article, [data-aweme-id], [data-item-id], [data-video-id], [class*="video-card"], [class*="content-card"], [class*="content-item"], [class*="work-card"], [class*="note-card"], [class*="info-card"], [class*="card-wrapper"], [class*="manage-item"], [class*="aweme-item"]'
+        );
+        for (const el of els) {
+          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
+            continue;
+          }
+          if (el.querySelector('h1, [role="tablist"]')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && (r.width < 120 || r.height < 48)) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length < 4) continue;
+          if (countDouyinDateMarkers(el) > 1) continue;
+          cardCandidates.push(el);
+        }
+      }
+      // Keep innermost single-post cards only
+      const candSet = new Set(cardCandidates);
+      const singleCards = cardCandidates.filter((el) => {
+        for (const other of cardCandidates) {
+          if (other !== el && el.contains(other)) return false;
+        }
+        return candSet.has(el);
+      });
+      for (const card of singleCards) {
+        const txt = (card.textContent || '').trim();
+        const hasMediaOrMeta = Boolean(
+          card.querySelector('img, video, time, [class*="title" i], [class*="time" i], [class*="date" i]')
+        );
+        const hasActionOrDate =
+          /发布于|编辑|删除|置顶|播放|点赞|评论|分享|仅自己可见|已发布|审核中|作品数据|投抖\+|DOU\+|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/i.test(
+            txt
+          ) || Boolean(extractDouyinItemIdFromCard(card));
+        if (!hasMediaOrMeta || !hasActionOrDate) continue;
+        if (isCreatorPage && /^(?:全部作品|内容管理|作品管理|发布作品|上传视频|草稿箱)$/.test(txt)) {
+          continue;
+        }
+        items.push(buildDouyinItemFromCard(card, pageCanonicalUrl, null, null));
+      }
+    }
+
+    // Pass 3: structural fallback anchored on "发布于 ..." / "YYYY年MM月DD日" / "YYYY-MM-DD HH:mm"
+    if (items.length === 0) {
+      const seenCards = new Set();
+      for (const root of roots) {
+        const anchors = [];
+        for (const el of root.querySelectorAll('span, div, p, time, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (
+            /^(?:发布于\s*\d|Published\s+\d)/i.test(t) ||
+            /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
+            /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
+          ) {
+            anchors.push(el);
+          }
+        }
+        for (const anchor of anchors) {
+          if (anchor.closest('nav, header')) continue;
+          let cur = anchor;
+          let best = null;
+          for (let d = 0; d < 10 && cur && cur.parentElement; d++) {
+            const p = cur.parentElement;
+            if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+            if (p.querySelector('h1, nav, [role="tablist"]')) break;
+            if (countDouyinDateMarkers(p) > 1) break;
+            const hasMediaOrActions = Boolean(
+              p.querySelector('img, video') &&
+                /(?:编辑|删除|数据|置顶|权限|播放|点赞|评论|分享|投抖\+|DOU\+)/i.test(p.textContent || '')
+            );
+            if (hasMediaOrActions) best = p;
+            cur = p;
+          }
+          if (!best || seenCards.has(best)) continue;
+          seenCards.add(best);
+          items.push(buildDouyinItemFromCard(best, pageCanonicalUrl, null, null));
+        }
+      }
+    }
+
+    return items;
+  }
+
   const platform = detectPlatform(window.location.href);
   if (!platform) {
     return {
@@ -2186,22 +2860,10 @@
       rawItems = await extractFacebook();
       break;
     case 'xiaohongshu':
-      rawItems = extractChineseCreatorList(
-        'xiaohongshu',
-        'a[href*="/explore/"], a[href*="/discovery/item/"]',
-        /\/(?:explore|discovery\/item)\/([a-zA-Z0-9]{12,})/,
-        'https://www.xiaohongshu.com/explore/',
-        ['阅读', '浏览', '观看', 'views']
-      );
+      rawItems = extractXiaohongshu();
       break;
     case 'douyin':
-      rawItems = extractChineseCreatorList(
-        'douyin',
-        'a[href*="/video/"], a[href*="/note/"]',
-        /\/(?:video|note)\/(\d{8,})/,
-        'https://www.douyin.com/video/',
-        ['播放', '浏览', 'views']
-      );
+      rawItems = extractDouyin();
       break;
     case 'bilibili':
       rawItems = extractChineseCreatorList(

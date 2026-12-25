@@ -6,7 +6,6 @@ import {
   normalizeSocialPostUrl,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
-  type ApiKeyRecord,
   type DeclarativeSelectorConfig,
   type HandoffTokenRecord,
   type MasterPost,
@@ -171,8 +170,6 @@ interface WorkspaceContextValue {
   restoreMedia: (mediaId: string) => void;
   purgeDeletedMedia: () => number;
   upsertSelectorConfig: (config: DeclarativeSelectorConfig, notes: string) => void;
-  createApiKey: (name: string) => Promise<{ record: ApiKeyRecord; rawToken: string }>;
-  revokeApiKey: (keyId: string) => void;
   updateAccount: (accountId: string, patch: Partial<SocialAccount>) => void;
   addAccount: (account: Omit<SocialAccount, 'id' | 'lastSyncedAt'>) => void;
   deleteAccount: (accountId: string) => void;
@@ -939,32 +936,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return { ...prev, selectorConfigs };
         });
         notify(`Saved selector config for ${PLATFORM_SPECS[config.platform].name} v${config.version}`, 'success');
-      },
-      createApiKey: async (name) => {
-        const randomPart = Math.random().toString(36).slice(2, 10);
-        const rawToken = `cm_ext_${randomPart}_${Math.random().toString(36).slice(2, 12)}`;
-        const keyHash = await sha256Hex(rawToken);
-        const record: ApiKeyRecord = {
-          id: uid('key'),
-          name: name.trim() || 'Chrome Extension',
-          prefix: rawToken.slice(0, 11),
-          keyHash,
-          scopes: ['extension:read', 'extension:write'],
-          lastUsedAt: null,
-          revokedAt: null,
-          createdAt: new Date().toISOString(),
-        };
-        commit((prev) => ({ ...prev, apiKeys: [record, ...prev.apiKeys] }));
-        notify('Extension key issued (shown once)', 'success');
-        return { record, rawToken };
-      },
-      revokeApiKey: (keyId) => {
-        const now = new Date().toISOString();
-        commit((prev) => ({
-          ...prev,
-          apiKeys: prev.apiKeys.map((k) => (k.id === keyId ? { ...k, revokedAt: now } : k)),
-        }));
-        notify('Extension key revoked', 'warning');
       },
       updateAccount: (accountId, patch) => {
         commit((prev) => ({

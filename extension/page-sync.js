@@ -1584,27 +1584,238 @@
     };
   }
 
-  function extractFacebookDateIso(unit, anchorEl) {
-    const candidates = [];
-    if (anchorEl) {
-      candidates.push(anchorEl.getAttribute?.('aria-label'));
-      candidates.push(anchorEl.getAttribute?.('title'));
-      candidates.push(typeof anchorEl.innerText === 'string' ? anchorEl.innerText : anchorEl.textContent);
+  function isElementHiddenForDate(el, containerRect) {
+    if (!el || el.nodeType !== 1) return false;
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      let cs;
+      try {
+        cs = window.getComputedStyle(cur);
+      } catch {
+        break;
+      }
+      if (
+        cs.display === 'none' ||
+        cs.visibility === 'hidden' ||
+        cs.visibility === 'collapse' ||
+        parseFloat(cs.opacity || '1') <= 0.01
+      ) {
+        return true;
+      }
+      const fs = parseFloat(cs.fontSize || '12');
+      if (Number.isFinite(fs) && fs > 0 && fs < 2) {
+        return true;
+      }
+      if (cs.position === 'absolute' && containerRect && containerRect.width > 0) {
+        const r = cur.getBoundingClientRect();
+        if (
+          r.right < containerRect.left - 4 ||
+          r.left > containerRect.right + 4 ||
+          r.bottom < containerRect.top - 4 ||
+          r.top > containerRect.bottom + 4
+        ) {
+          return true;
+        }
+      }
+      if (cur.getAttribute('aria-hidden') === 'true' && cs.overflow === 'hidden') {
+        const r = cur.getBoundingClientRect();
+        if (r.width <= 1 || r.height <= 1) return true;
+      }
+      cur = cur.parentElement;
     }
-    for (const el of unit.querySelectorAll('abbr, time, a[aria-label], span[aria-label], a[href="#"]')) {
+    return false;
+  }
+
+  function readFacebookRenderedDateText(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const containerRect = el.getBoundingClientRect();
+    if (!containerRect || containerRect.width <= 0 || containerRect.height <= 0) {
+      return cleanInvisibleText(el.textContent || '').trim();
+    }
+    const glyphs = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+      const text = cleanInvisibleText(node.nodeValue || '');
+      if (!text || !text.trim()) continue;
+      const parent = node.parentElement;
+      if (!parent) continue;
+      if (isElementHiddenForDate(parent, containerRect)) continue;
+      // Walk each character visually so CSS flexbox `order` & decoy off-screen spans are neutralized
+      if (text.length > 60) {
+        return '';
+      }
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (!ch || /\s/.test(ch)) continue;
+        try {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rects = range.getClientRects();
+          const r = rects && rects.length > 0 ? rects[0] : range.getBoundingClientRect();
+          if (!r || r.width < 0.5 || r.height < 0.5) continue;
+          if (
+            r.right < containerRect.left - 4 ||
+            r.left > containerRect.right + 4 ||
+            r.bottom < containerRect.top - 4 ||
+            r.top > containerRect.bottom + 4
+          ) {
+            continue;
+          }
+          glyphs.push({ ch, left: r.left, right: r.right, top: r.top, height: r.height });
+        } catch {
+          // ignore range errors
+        }
+      }
+    }
+    if (glyphs.length === 0) return '';
+    glyphs.sort((a, b) => {
+      const rowDiff = a.top - b.top;
+      if (Math.abs(rowDiff) > Math.max(a.height, b.height) * 0.6) return rowDiff;
+      return a.left - b.left;
+    });
+    let out = '';
+    for (let i = 0; i < glyphs.length; i++) {
+      const g = glyphs[i];
+      if (i > 0) {
+        const prev = glyphs[i - 1];
+        const sameLine = Math.abs(g.top - prev.top) <= Math.max(g.height, prev.height) * 0.6;
+        if (!sameLine || g.left - prev.right > 2.5) {
+          out += ' ';
+        }
+      }
+      out += g.ch;
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  function resolveAriaLabelledByText(el) {
+    const rawIds = el?.getAttribute?.('aria-labelledby');
+    if (!rawIds) return '';
+    const parts = [];
+    for (const id of rawIds.split(/\s+/)) {
+      if (!id) continue;
+      const target = document.getElementById(id);
+      if (!target) continue;
+      const txt =
+        readFacebookRenderedDateText(target) ||
+        cleanInvisibleText(target.getAttribute('aria-label') || target.textContent || '').trim();
+      if (txt) parts.push(txt);
+    }
+    return parts.join(' ').trim();
+  }
+
+  function readFacebookScriptCreationTime(postId) {
+    if (!postId || String(postId).startsWith('fb_')) return null;
+    const escaped = String(postId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const patterns = [
+      new RegExp(`"(?:post_id|story_fbid)"\\s*:\\s*"?${escaped}"?[\\s\\S]{0,600}?"creation_time"\\s*:\\s*(\\d{9,11})`),
+      new RegExp(`"creation_time"\\s*:\\s*(\\d{9,11})[\\s\\S]{0,600}?"(?:post_id|story_fbid)"\\s*:\\s*"?${escaped}"?`),
+    ];
+    for (const script of document.scripts) {
+      if (script.src) continue;
+      const content = script.textContent || '';
+      if (!content.includes(postId) || !content.includes('creation_time')) continue;
+      for (const re of patterns) {
+        const m = re.exec(content);
+        if (m) {
+          const iso = safeDateIsoFromMs(Number(m[1]) * 1000);
+          if (iso) return iso;
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseFacebookDateCandidate(raw) {
+    if (!raw) return null;
+    const cleaned = cleanInvisibleText(String(raw))
+      .replace(/[·•|]+/g, ' ')
+      .replace(/\b(?:shared with|public|friends|only me|edited)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned || cleaned.length > 96) return null;
+    // Handle "May 13 at 4:20 PM" / "December 20, 2026 at 10:15 AM"
+    const normalized = cleaned.replace(/\s+at\s+(\d{1,2}:\d{2}(?:\s*[ap]m)?)/i, ' $1');
+    return parseDateIso(normalized) || parseDateIso(cleaned);
+  }
+
+  function extractFacebookDateIso(unit, anchorEl, postId) {
+    // 1. Explicit unix timestamps on DOM attributes
+    const utimeEl = unit.querySelector?.('[data-utime], abbr[data-utime]');
+    if (utimeEl) {
+      const utime = parseDateIso(utimeEl.getAttribute('data-utime'));
+      if (utime) return utime;
+    }
+    const dataFtRaw = unit.getAttribute?.('data-ft') || unit.querySelector?.('[data-ft]')?.getAttribute?.('data-ft') || '';
+    if (dataFtRaw) {
+      const pubMatch = /"publish_time"\s*:\s*"?(\d{9,11})"?/.exec(dataFtRaw);
+      if (pubMatch) {
+        const iso = safeDateIsoFromMs(Number(pubMatch[1]) * 1000);
+        if (iso) return iso;
+      }
+    }
+
+    // 2. Embedded Relay creation_time matched by real post ID (zero network requests)
+    if (postId) {
+      const scriptIso = readFacebookScriptCreationTime(postId);
+      if (scriptIso) return scriptIso;
+    }
+
+    // 3. Collect timestamp candidates from anchor & post header area (skip comments and post body)
+    const msgEl = unit.querySelector?.('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]');
+    const isCommentOrBody = (el) => {
+      if (!el || el.nodeType !== 1) return true;
       const closestArticle = el.closest('[role="article"]');
-      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) continue;
-      const lbl = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+      if (closestArticle && closestArticle !== unit && isFacebookCommentNode(closestArticle)) return true;
+      if (msgEl && msgEl.contains(el)) return true;
+      if (el.closest('form, [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"], [data-ad-rendering-role="share_button"]')) {
+        return true;
+      }
+      return false;
+    };
+
+    const candidates = [];
+    const pushFromEl = (el) => {
+      if (!el) return;
+      const lbl = el.getAttribute?.('aria-label') || el.getAttribute?.('title') || '';
       if (lbl) candidates.push(lbl);
+      const labelledBy = resolveAriaLabelledByText(el);
+      if (labelledBy) candidates.push(labelledBy);
+      const rendered = readFacebookRenderedDateText(el);
+      if (rendered && rendered.length <= 48) candidates.push(rendered);
       const txt = typeof el.innerText === 'string' ? el.innerText : el.textContent || '';
-      if (txt && txt.length <= 40) candidates.push(txt);
+      if (txt && txt.length <= 48) candidates.push(txt);
+      // SVG <text> or <title> timestamp fallback
+      if (el.querySelectorAll) {
+        for (const svgNode of el.querySelectorAll('svg title, svg text, svg[aria-label]')) {
+          const sLbl = svgNode.getAttribute?.('aria-label') || svgNode.textContent || '';
+          if (sLbl) candidates.push(sLbl);
+        }
+      }
+    };
+
+    if (anchorEl) pushFromEl(anchorEl);
+
+    const tsNodes = unit.querySelectorAll(
+      'abbr, time, [data-ad-rendering-role="meta"] a, [data-ad-rendering-role="meta"] span, a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="], a[href="#"], a[role="link"], span[role="link"], a[aria-label], span[aria-label], span[aria-labelledby]'
+    );
+    let checked = 0;
+    for (const el of tsNodes) {
+      if (checked >= 30) break;
+      if (isCommentOrBody(el)) continue;
+      if (el.tagName === 'A' && el.closest('h1, h2, h3, h4, [data-ad-rendering-role="profile_name"]')) continue;
+      if (el.querySelector?.('img, video')) continue;
+      checked++;
+      pushFromEl(el);
     }
+
     for (const raw of candidates) {
-      const cleaned = cleanInvisibleText(raw);
-      if (!cleaned) continue;
-      const iso = parseDateIso(cleaned);
+      const iso = parseFacebookDateCandidate(raw);
       if (iso) return iso;
     }
+
     return '';
   }
 
@@ -1733,9 +1944,9 @@
       const rect = a.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
       const label = cleanInvisibleText(a.getAttribute('aria-label') || a.getAttribute('title') || '').trim();
-      const visText = cleanInvisibleText(typeof a.innerText === 'string' ? a.innerText : a.textContent || '').trim();
+      const visText = readFacebookRenderedDateText(a) || cleanInvisibleText(typeof a.innerText === 'string' ? a.innerText : a.textContent || '').trim();
       if (visText.length > 40) continue;
-      if (parseDateIso(label) || parseDateIso(visText)) {
+      if (parseFacebookDateCandidate(label) || parseFacebookDateCandidate(visText) || parseFacebookDateCandidate(resolveAriaLabelledByText(a))) {
         return a;
       }
     }
@@ -1790,7 +2001,7 @@
     const text = extractFacebookMessage(unit);
     const img = Array.from(unit.querySelectorAll('img')).find((el) => isFacebookMediaImg(el, unit));
     const thumbnailUrl = safeThumbUrl(img);
-    const publishedAt = extractFacebookDateIso(unit, picked.a);
+    const publishedAt = extractFacebookDateIso(unit, picked.a, picked.id);
     const hasVideo = Boolean(unit.querySelector('video')) || picked.mediaHint === 'video';
     return {
       platform: 'facebook',
@@ -1810,7 +2021,7 @@
   function buildFacebookHashFallback(unit, pageCanonicalUrl, msg) {
     const mediaImg = Array.from(unit.querySelectorAll('img')).find((el) => isFacebookMediaImg(el, unit));
     const mediaHintSrc = mediaImg?.currentSrc || mediaImg?.getAttribute('src') || '';
-    const dateHint = extractFacebookDateIso(unit, null);
+    const dateHint = extractFacebookDateIso(unit, null, null);
     const seed = `${pageCanonicalUrl}:${msg.slice(0, 240)}:${mediaHintSrc.slice(-64)}:${dateHint}`;
     const hashId = hashTextKey(seed);
     return {

@@ -160,20 +160,8 @@ export function OverviewPage() {
 
   const recentSynced = useMemo(() => filteredSyncedPosts.slice(0, 3), [filteredSyncedPosts]);
 
-  const showMarketing = data.mode === 'unified' || data.mode === 'marketing';
-  const showPersonal = data.mode === 'unified' || data.mode === 'personal';
-
-  const modeHeading =
-    data.mode === 'personal'
-      ? t.overview.headingPersonal
-      : data.mode === 'marketing'
-        ? t.overview.headingMarketing
-        : t.overview.headingUnified;
-
-  const modeDesc =
-    data.mode === 'personal'
-      ? `${t.overview.descPersonal} ${data.ownerName}`
-      : t.overview.descMarketing;
+  const modeHeading = t.overview.headingUnified;
+  const modeDesc = t.overview.descMarketing;
 
   const timeframeOptions: Array<{ value: TimeframeValue; label: string }> = [
     { value: '7d', label: t.overview.filter7d },
@@ -307,9 +295,8 @@ export function OverviewPage() {
       {/* Main 2-Column Balanced Grid */}
       <div className="grid grid-cols-1 items-stretch gap-6 xl:grid-cols-12">
         {/* Left Column: Publishing Queue & Tasks */}
-        <div className={cn('flex flex-col gap-6', showMarketing && showPersonal ? 'xl:col-span-7' : 'xl:col-span-12')}>
-          {showMarketing && (
-            <Surface className="flex flex-1 flex-col">
+        <div className="flex flex-col gap-6 xl:col-span-7">
+          <Surface className="flex flex-1 flex-col">
               <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
@@ -461,11 +448,9 @@ export function OverviewPage() {
                   })}
                 </ul>
               )}
-            </Surface>
-          )}
+          </Surface>
 
-          {showPersonal && (
-            <Surface>
+          <Surface>
               <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
                 <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
                   {t.overview.tasksTitle}
@@ -529,13 +514,11 @@ export function OverviewPage() {
                 ))}
                 </ul>
               )}
-            </Surface>
-          )}
+          </Surface>
         </div>
 
         {/* Right Column: 9-Platform Coverage Matrix */}
-        {showMarketing && (
-          <Surface className="flex flex-col xl:col-span-5">
+        <Surface className="flex flex-col xl:col-span-5">
             <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
@@ -600,13 +583,11 @@ export function OverviewPage() {
                 </tbody>
               </table>
             </div>
-          </Surface>
-        )}
+        </Surface>
       </div>
 
       {/* Bottom Row: Recent Synced Posts */}
-      {showMarketing && (
-        <div>
+      <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
               {t.overview.recentSynced}
@@ -671,7 +652,6 @@ export function OverviewPage() {
           </div>
           )}
         </div>
-      )}
 
       <SyncedPostPreviewModal
         post={previewPost ? data.syncedPosts.find((p) => p.id === previewPost.id) ?? previewPost : null}

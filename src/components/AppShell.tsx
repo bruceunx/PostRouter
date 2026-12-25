@@ -19,7 +19,6 @@ import {
   X,
 } from 'lucide-react';
 import { AVATAR_ASSET } from '@/src/lib/seedData';
-import type { WorkspaceMode } from '@/src/lib/schemas';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -51,7 +50,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const { user, isAdmin, signOut } = useAuth();
-  const { data, theme, toggleTheme, toasts, dismissToast, setWorkspaceMode } = useWorkspace();
+  const { data, theme, toggleTheme, toasts, dismissToast } = useWorkspace();
   const { lang, toggleLang, t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
@@ -77,12 +76,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname.startsWith('/posts/') && pathname !== '/posts/new'
       ? t.nav.postEditor
       : routeTitles[pathname] ?? t.nav.workspace;
-
-  const modeOptions: { value: WorkspaceMode; label: string }[] = [
-    { value: 'unified', label: t.nav.modeAll },
-    { value: 'marketing', label: t.nav.modeMarketing },
-    { value: 'personal', label: t.nav.modePersonal },
-  ];
 
   const groups: NavItem['group'][] = ['workspace', 'distribution', 'system'];
 
@@ -121,29 +114,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <div className="px-4 pt-4 pb-2">
-          <div className="mb-1.5 px-1 text-[11px] font-medium text-[#667085] dark:text-[#64748B]">
+        <div className="px-4 pt-4 pb-1">
+          <div className="px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">
             {data.workspaceName}
-          </div>
-          <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
-            {modeOptions.map((opt) => {
-              const active = data.mode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setWorkspaceMode(opt.value)}
-                  className={cn(
-                    'rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                    active
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
           </div>
         </div>
 

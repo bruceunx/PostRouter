@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CheckCircle2, Download, ExternalLink, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
-  type AccountType,
   getPlatformSyncUrl,
   type Platform,
   PLATFORM_SPECS,
@@ -98,7 +97,6 @@ export function SettingsPage() {
   const [accPlatform, setAccPlatform] = useState<Platform>('x');
   const [accDisplayName, setAccDisplayName] = useState('');
   const [accHandle, setAccHandle] = useState('');
-  const [accType, setAccType] = useState<AccountType>('personal');
   const [accProfileUrl, setAccProfileUrl] = useState('');
   const [accCreatorUrl, setAccCreatorUrl] = useState('');
   const [accError, setAccError] = useState<string | null>(null);
@@ -109,7 +107,6 @@ export function SettingsPage() {
     setAccPlatform(defaultPlatform);
     setAccDisplayName('');
     setAccHandle('');
-    setAccType('personal');
     setAccProfileUrl('');
     setAccCreatorUrl('');
     setAccError(null);
@@ -122,7 +119,6 @@ export function SettingsPage() {
     setAccPlatform(acc.platform);
     setAccDisplayName(acc.displayName);
     setAccHandle(acc.handle);
-    setAccType(acc.accountType);
     setAccProfileUrl(acc.profileUrl || '');
     setAccCreatorUrl(acc.creatorUrl || '');
     setAccError(null);
@@ -169,7 +165,7 @@ export function SettingsPage() {
           platform: accPlatform,
           displayName,
           handle,
-          accountType: accType,
+          accountType: editingAccount.accountType || 'personal',
           authMode: 'extension',
           profileUrl,
           creatorUrl,
@@ -179,7 +175,7 @@ export function SettingsPage() {
           platform: accPlatform,
           displayName,
           handle,
-          accountType: accType,
+          accountType: 'personal',
           authMode: 'extension',
           profileUrl,
           creatorUrl,
@@ -577,7 +573,6 @@ export function SettingsPage() {
               <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
                 <th className="px-5 py-3">{t.settings.colPlatform}</th>
                 <th className="px-4 py-3">{t.settings.colAccount}</th>
-                <th className="px-4 py-3">{t.settings.colType}</th>
                 <th className="px-4 py-3">{t.settings.colAuthMode}</th>
                 <th className="px-4 py-3">{lang === 'zh' ? '同步页面' : 'Sync Page'}</th>
                 <th className="px-4 py-3 text-right">{t.settings.colLastSynced}</th>
@@ -587,7 +582,7 @@ export function SettingsPage() {
             <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
               {data.accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#667085] dark:text-[#94A3B8]">
                     {lang === 'zh' ? '尚未添加社交账号，点击右上角“添加账号”开始。' : 'No accounts added yet. Click "Add Account" above to get started.'}
                   </td>
                 </tr>
@@ -601,15 +596,12 @@ export function SettingsPage() {
                       <div className="text-sm text-[#101828] dark:text-[#E2E8F0]">{acc.displayName}</div>
                       <div className="font-mono text-xs text-[#667085] dark:text-[#64748B]">{acc.handle}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs capitalize text-[#475467] dark:text-[#CBD5E1]">
-                      {acc.accountType.replace('_', ' ')}
-                    </td>
                     <td className="px-4 py-3 text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
                       {t.common.extension}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <a
-                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl, acc.accountType)}
+                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
@@ -662,44 +654,26 @@ export function SettingsPage() {
         }
         description={
           lang === 'zh'
-            ? '支持在同一平台添加多个账号（如个人号与品牌号）。'
-            : 'You can add multiple accounts for the same platform (e.g. personal and brand pages).'
+            ? '支持在同一平台添加多个账号。'
+            : 'You can add multiple accounts for the same platform.'
         }
       >
         <form onSubmit={handleSaveAccount} noValidate className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.settings.colPlatform}
-              </label>
-              <Select
-                className="w-full"
-                value={accPlatform}
-                onChange={(e) => setAccPlatform(e.target.value as Platform)}
-              >
-                {PLATFORM_VALUES.map((p) => (
-                  <option key={p} value={p}>
-                    {lang === 'zh' ? PLATFORM_SPECS[p].nativeName : PLATFORM_SPECS[p].name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.settings.colType}
-              </label>
-              <Select
-                className="w-full"
-                value={accType}
-                onChange={(e) => setAccType(e.target.value as AccountType)}
-              >
-                <option value="personal">{lang === 'zh' ? '个人号' : 'Personal'}</option>
-                <option value="creator">{lang === 'zh' ? '创作者号' : 'Creator'}</option>
-                <option value="page">{lang === 'zh' ? '主页 / Page' : 'Page'}</option>
-                <option value="business">{lang === 'zh' ? '商业号' : 'Business'}</option>
-                <option value="official_account">{lang === 'zh' ? '公众号 / 官方号' : 'Official Account'}</option>
-              </Select>
-            </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              {t.settings.colPlatform}
+            </label>
+            <Select
+              className="w-full"
+              value={accPlatform}
+              onChange={(e) => setAccPlatform(e.target.value as Platform)}
+            >
+              {PLATFORM_VALUES.map((p) => (
+                <option key={p} value={p}>
+                  {lang === 'zh' ? PLATFORM_SPECS[p].nativeName : PLATFORM_SPECS[p].name}
+                </option>
+              ))}
+            </Select>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -745,7 +719,7 @@ export function SettingsPage() {
             <Input
               value={accCreatorUrl}
               onChange={(e) => setAccCreatorUrl(e.target.value)}
-              placeholder={getPlatformSyncUrl(accPlatform, accHandle, null, accType)}
+              placeholder={getPlatformSyncUrl(accPlatform, accHandle, null)}
             />
             <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
               {lang === 'zh'

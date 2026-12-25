@@ -665,8 +665,7 @@ function isValidSyncListUrl(platform: Platform, raw: string): boolean {
 export function getPlatformSyncUrl(
   platform: Platform,
   handle?: string | null,
-  customUrl?: string | null,
-  accountType?: AccountType | null
+  customUrl?: string | null
 ): string {
   const trimmedCustom = (customUrl || '').trim();
   if (trimmedCustom && isValidSyncListUrl(platform, trimmedCustom)) {
@@ -685,9 +684,6 @@ export function getPlatformSyncUrl(
     if (platform === 'instagram') return `https://www.instagram.com/${encodeURIComponent(cleanHandle)}/`;
     if (platform === 'reddit') return `https://www.reddit.com/user/${encodeURIComponent(cleanHandle)}/submitted/`;
     if (platform === 'facebook') return `https://www.facebook.com/${encodeURIComponent(cleanHandle)}`;
-    if (platform === 'linkedin' && accountType === 'page') {
-      return `https://www.linkedin.com/company/${encodeURIComponent(cleanHandle)}/posts/`;
-    }
   }
   return PLATFORM_SYNC_URLS[platform];
 }

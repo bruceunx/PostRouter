@@ -689,16 +689,45 @@
     return m ? m[1] : null;
   }
 
+  function isIndividualLinkedInPostPath(pathname) {
+    const cleanPath = String(pathname || '').replace(/\/+$/, '');
+    if (/\/(?:recent-activity|manage-content|content-analytics|company\/[^/]+|school\/[^/]+|in\/[^/]+|showcase\/[^/]+)\/posts$/i.test(cleanPath)) {
+      return false;
+    }
+    if (/\/feed\/update\/urn:li:(?:activity|ugcPost|share):\d+/i.test(cleanPath)) {
+      return true;
+    }
+    const postMatch = /\/posts\/([^/?#]+)$/i.exec(cleanPath);
+    if (!postMatch) return false;
+    const slug = postMatch[1];
+    if (/^(?:all|shares|articles|images|videos|documents|reactions|comments|drafts|scheduled|published|analytics|manage|create|new|feed)$/i.test(slug)) {
+      return false;
+    }
+    // Real LinkedIn post slugs look like "author-slug_some-topic-activity-7123456789012345678-xxxx"
+    return /(?:activity|ugcPost|share)[-_]\d{10,}/i.test(slug) || /\d{15,22}/.test(slug) || (slug.length >= 20 && /[-_]/.test(slug));
+  }
+
   function canonicalLinkedInPostUrl(rawUrl, fallbackUrn) {
     const urn = decodeLinkedInUrn(rawUrl) || decodeLinkedInUrn(fallbackUrn);
+    const currentClean = `${window.location.origin}${window.location.pathname}`.replace(/\/+$/, '').toLowerCase();
     if (rawUrl) {
       const safe = safeHttpsUrl(rawUrl);
       if (safe) {
-        const clean = safe.split('?')[0];
+        let parsed;
+        try {
+          parsed = new URL(safe);
+        } catch {
+          parsed = null;
+        }
+        const clean = parsed ? `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '') : safe.split('?')[0].replace(/\/+$/, '');
+        // Never treat a link pointing back to the current listing/manage page itself as a post
+        if (clean.toLowerCase() === currentClean) {
+          return urn ? { url: `https://www.linkedin.com/feed/update/${urn}/`, urn } : null;
+        }
         if (/\/analytics\/post-summary\//i.test(clean) && urn) {
           return { url: `https://www.linkedin.com/feed/update/${urn}/`, urn };
         }
-        if (/\/feed\/update\/urn:li:/i.test(clean) || /\/posts\//i.test(clean)) {
+        if (parsed && isIndividualLinkedInPostPath(parsed.pathname)) {
           return { url: clean, urn: urn || decodeLinkedInUrn(clean) };
         }
       }
@@ -763,30 +792,47 @@
     return map;
   }
 
+  function countDistinctLinkedInUrns(el) {
+    if (!el || !el.querySelectorAll) return 0;
+    const urns = new Set();
+    for (const a of el.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"], a[href*="/feed/update/"]')) {
+      const u = decodeLinkedInUrn(a.getAttribute('href'));
+      if (u) urns.add(u);
+    }
+    for (const n of el.querySelectorAll('[data-urn], [data-entity-urn], [data-activity-urn]')) {
+      const u =
+        decodeLinkedInUrn(n.getAttribute('data-urn')) ||
+        decodeLinkedInUrn(n.getAttribute('data-entity-urn')) ||
+        decodeLinkedInUrn(n.getAttribute('data-activity-urn'));
+      if (u) urns.add(u);
+    }
+    return urns.size;
+  }
+
+  function isInvalidLinkedInCardContainer(el) {
+    if (!el || el.nodeType !== 1) return true;
+    const tag = el.tagName;
+    if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN' || tag === 'TABLE' || tag === 'THEAD' || tag === 'NAV' || tag === 'HEADER') {
+      return true;
+    }
+    if (el.querySelector('h1, thead, [role="tablist"], nav')) return true;
+    if (countDistinctLinkedInUrns(el) > 1) return true;
+    return false;
+  }
+
   function findLinkedInCardForNode(node) {
     const preferred = node.closest?.(
       'tr, [role="row"], .feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], article, li'
     );
-    if (preferred) {
-      const urnSet = new Set();
-      for (const el of preferred.querySelectorAll('a[href]')) {
-        const u = decodeLinkedInUrn(el.getAttribute('href'));
-        if (u) urnSet.add(u);
-      }
-      if (urnSet.size <= 1) return preferred;
+    if (preferred && !isInvalidLinkedInCardContainer(preferred)) {
+      return preferred;
     }
-    // Climb up divs until we have a concise single-post card
+    // Climb up divs until we have a concise single-post card (never grab page headers or multi-post wrappers)
     let cur = node;
     let best = node.parentElement || node;
     for (let depth = 0; depth < 7 && cur && cur.parentElement; depth++) {
       const parent = cur.parentElement;
-      if (parent.tagName === 'BODY' || parent.tagName === 'MAIN' || parent.tagName === 'TABLE') break;
-      const urnCount = new Set(
-        Array.from(parent.querySelectorAll('a[href*="urn:li:"], a[href*="urn%3Ali%3A"], a[href*="/analytics/post-summary/"]'))
-          .map((a) => decodeLinkedInUrn(a.getAttribute('href')))
-          .filter(Boolean)
-      ).size;
-      if (urnCount > 1) break;
+      if (isInvalidLinkedInCardContainer(parent)) break;
       const textLen = cleanText(parent.textContent, 500).length;
       if (textLen >= 10) best = parent;
       cur = parent;
@@ -918,6 +964,10 @@
     };
   }
 
+  function isInsideLinkedInHeaderOrNav(el) {
+    return Boolean(el.closest?.('header, nav, [role="tablist"], thead, h1'));
+  }
+
   function extractLinkedIn() {
     const items = [];
     const roots = collectSyncRoots(document);
@@ -928,6 +978,7 @@
         '.feed-shared-update-v2, [data-urn^="urn:li:activity:"], [data-urn^="urn:li:ugcPost:"], [data-urn^="urn:li:share:"], article'
       );
       for (const card of cards) {
+        if (isInvalidLinkedInCardContainer(card)) continue;
         const urnAttr = card.getAttribute('data-urn') || card.getAttribute('data-entity-urn') || card.getAttribute('data-id') || '';
         const linkEl = card.querySelector(
           'a[href*="/feed/update/urn:li:"], a[href*="/posts/"], a[href*="/analytics/post-summary/"], a[href*="urn%3Ali%3A"]'
@@ -944,9 +995,11 @@
         'a[href*="/feed/update/"], a[href*="/posts/"], a[href*="/analytics/post-summary/"], a[href*="urn:li:"], a[href*="urn%3Ali%3A"]'
       );
       for (const a of links) {
+        if (isInsideLinkedInHeaderOrNav(a)) continue;
         const resolved = canonicalLinkedInPostUrl(a.getAttribute('href'), '');
         if (!resolved) continue;
         const card = findLinkedInCardForNode(a);
+        if (isInvalidLinkedInCardContainer(card)) continue;
         items.push(buildLinkedInItem(card, resolved.url, resolved.urn));
       }
 
@@ -954,6 +1007,7 @@
         '[data-urn], [data-entity-urn], [data-activity-urn], [data-chameleon-result-urn], [data-id*="urn:li:"], [data-href*="urn:li:"]'
       );
       for (const node of urnNodes) {
+        if (isInsideLinkedInHeaderOrNav(node)) continue;
         const rawUrn =
           node.getAttribute('data-urn') ||
           node.getAttribute('data-entity-urn') ||
@@ -965,6 +1019,7 @@
         const resolved = canonicalLinkedInPostUrl(node.getAttribute('data-href'), rawUrn);
         if (!resolved) continue;
         const card = findLinkedInCardForNode(node);
+        if (isInvalidLinkedInCardContainer(card)) continue;
         items.push(buildLinkedInItem(card, resolved.url, resolved.urn));
       }
     }

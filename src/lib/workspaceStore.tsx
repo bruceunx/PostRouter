@@ -193,6 +193,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const activeUserIdRef = useRef<string | null>(userId);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ state: WorkspaceState; userId: string } | null>(null);
+  const hasHydratedRef = useRef<boolean>(false);
+
+  const flushPendingSave = useCallback((keepalive = false) => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (!pending || activeUserIdRef.current !== pending.userId) return;
+    void saveWorkspaceSnapshot(pending.state, { keepalive }).then((res) => {
+      if (!res.ok && activeUserIdRef.current === pending.userId && !keepalive) {
+        notifyRef.current(res.error || 'Failed to save workspace changes to server.', 'error');
+      }
+    });
+  }, []);
 
   useEffect(() => {
     clearLegacyWorkspaceStorage();
@@ -200,6 +217,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     activeUserIdRef.current = userId;
+    hasHydratedRef.current = false;
+    pendingSaveRef.current = null;
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -207,12 +226,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave(true);
       }
     };
-  }, []);
+    const onPageHide = () => {
+      flushPendingSave(true);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [flushPendingSave]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
@@ -256,10 +288,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     queryKey,
     enabled: Boolean(userId),
     staleTime: 30_000,
+    retry: 2,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const res = await fetchWorkspaceSnapshot();
       if (!res.ok) {
-        return emptyFallback;
+        throw new Error(res.error || 'Failed to load workspace.');
       }
       if (res.state) {
         return res.state;
@@ -273,29 +307,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  useEffect(() => {
+    if (userId && query.isSuccess) {
+      hasHydratedRef.current = true;
+    }
+  }, [userId, query.isSuccess]);
+
   const notifyRef = useRef<(message: string, tone?: ToastItem['tone']) => void>(() => {});
+  const loadErrorNotifiedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (query.isError && userId) {
+      const errMsg = query.error instanceof Error ? query.error.message : 'Unable to load workspace from server.';
+      if (loadErrorNotifiedRef.current !== `${userId}:${errMsg}`) {
+        loadErrorNotifiedRef.current = `${userId}:${errMsg}`;
+        notifyRef.current(errMsg, 'error');
+      }
+    } else if (query.isSuccess) {
+      loadErrorNotifiedRef.current = null;
+    }
+  }, [query.error, query.isError, query.isSuccess, userId]);
 
   const scheduleServerSave = useCallback(
     (nextState: WorkspaceState, expectedUserId: string | null) => {
-      if (!expectedUserId) return;
+      if (!expectedUserId || !hasHydratedRef.current) return;
+      pendingSaveRef.current = { state: nextState, userId: expectedUserId };
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
       saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        if (activeUserIdRef.current !== expectedUserId) return;
-        void saveWorkspaceSnapshot(nextState).then((res) => {
-          if (!res.ok && activeUserIdRef.current === expectedUserId) {
-            notifyRef.current(res.error || 'Failed to save workspace changes to server.', 'error');
-          }
-        });
+        flushPendingSave(false);
       }, 400);
     },
-    []
+    [flushPendingSave]
   );
 
   const commit = useCallback(
     (updater: (prev: WorkspaceState) => WorkspaceState) => {
+      if (!hasHydratedRef.current) {
+        notifyRef.current('Workspace is still loading. Please try again in a moment.', 'error');
+        return;
+      }
       const current = queryClient.getQueryData<WorkspaceState>(queryKey) ?? emptyFallback;
       const next = updater(current);
       queryClient.setQueryData(queryKey, next);
@@ -978,6 +1030,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       requestExtensionSyncPull,
       resetWorkspace: () => {
         if (!userId) return;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        pendingSaveRef.current = null;
         const capturedUserId = userId;
         void resetWorkspaceSnapshot().then((res) => {
           if (activeUserIdRef.current !== capturedUserId) return;

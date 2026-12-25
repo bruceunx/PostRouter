@@ -30,7 +30,7 @@ interface R2Bucket {
     }
   ): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
-  get(key: string): Promise<{ body: ReadableStream | null; httpMetadata?: { contentType?: string } } | null>;
+  get(key: string): Promise<{ body: ReadableStream | null; httpEtag?: string; httpMetadata?: { contentType?: string } } | null>;
 }
 
 interface KVNamespace {
@@ -268,6 +268,8 @@ function mapMediaRow(row: {
 }
 
 let mediaSchemaReady = false;
+const knownWorkerWorkspaceIds = new Set<string>();
+const MAX_KNOWN_WORKSPACES_CACHE = 2000;
 
 async function ensureWorkerMediaSchemaAndWorkspace(
   db: D1Database,
@@ -353,15 +355,33 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_media_assets_ws_deleted_created
+       ON media_assets(workspace_id, deleted_at, created_at)`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_handoff_sessions_ws_consumed_expires
+       ON handoff_sessions(workspace_id, consumed_at, expires_at)`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
+       ON handoff_events(handoff_id)`
+    ).run();
     mediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);
-  await db
-    .prepare(
-      'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?1, ?2, ?3, ?4, ?5)'
-    )
-    .bind(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC')
-    .run();
+  if (!knownWorkerWorkspaceIds.has(wsId)) {
+    await db
+      .prepare(
+        'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?1, ?2, ?3, ?4, ?5)'
+      )
+      .bind(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC')
+      .run();
+    if (knownWorkerWorkspaceIds.size >= MAX_KNOWN_WORKSPACES_CACHE) {
+      knownWorkerWorkspaceIds.clear();
+    }
+    knownWorkerWorkspaceIds.add(wsId);
+  }
   return wsId;
 }
 
@@ -1393,7 +1413,7 @@ export default {
       const mediaId = decodeURIComponent(mediaFileMatch[1]);
       const wsId = userWorkspaceId(ctx.user.id);
       const row = await env.DB.prepare(
-        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
+        `SELECT workspace_id, object_key, mime_type, original_filename, sha256, external_url, storage_deleted_at
          FROM media_assets WHERE id = ?1`
       )
         .bind(mediaId)
@@ -1402,6 +1422,7 @@ export default {
           object_key: string;
           mime_type: string;
           original_filename: string;
+          sha256: string | null;
           external_url: string | null;
           storage_deleted_at: string | null;
         }>();
@@ -1414,9 +1435,41 @@ export default {
       if (row.external_url) {
         return jsonResponse({ error: 'External video links do not have a stored file.' }, 404);
       }
+      const matchesIfNoneMatch = (etag: string): boolean => {
+        const header = request.headers.get('if-none-match');
+        if (!header) return false;
+        return header
+          .split(',')
+          .map((s) => s.trim().replace(/^W\//, ''))
+          .some((candidate) => candidate === '*' || candidate === etag);
+      };
+      if (row.sha256) {
+        const knownEtag = `"${row.sha256}"`;
+        if (matchesIfNoneMatch(knownEtag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              'cache-control': 'private, max-age=86400, immutable',
+              etag: knownEtag,
+              vary: 'Authorization, Cookie',
+            },
+          });
+        }
+      }
       const object = await env.MEDIA_BUCKET.get(row.object_key);
       if (!object || !object.body) {
         return jsonResponse({ error: 'Media object not found in R2.' }, 404);
+      }
+      const etag = row.sha256 ? `"${row.sha256}"` : object.httpEtag;
+      if (etag && matchesIfNoneMatch(etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            'cache-control': 'private, max-age=86400, immutable',
+            etag,
+            vary: 'Authorization, Cookie',
+          },
+        });
       }
       const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
       const contentType = resolveServedMediaContentType(
@@ -1424,15 +1477,19 @@ export default {
         row.mime_type,
         row.original_filename
       );
+      const responseHeaders: Record<string, string> = {
+        'content-type': contentType,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=86400, immutable',
+        'vary': 'Authorization, Cookie',
+        'content-disposition': `inline; filename="${safeName}"`,
+      };
+      if (etag) {
+        responseHeaders.etag = etag;
+      }
       return new Response(object.body, {
         status: 200,
-        headers: {
-          'content-type': contentType,
-          'x-content-type-options': 'nosniff',
-          'cache-control': 'private, max-age=86400, immutable',
-          'vary': 'Authorization, Cookie',
-          'content-disposition': `inline; filename="${safeName}"`,
-        },
+        headers: responseHeaders,
       });
     }
 
@@ -1552,11 +1609,15 @@ export default {
           state = null;
         }
       }
-      return jsonResponse({
-        state,
-        isDemo: ctx.user.email.toLowerCase() === DEMO_EMAIL,
-        updatedAt: row?.updated_at ?? null,
-      });
+      return jsonResponse(
+        {
+          state,
+          isDemo: ctx.user.email.toLowerCase() === DEMO_EMAIL,
+          updatedAt: row?.updated_at ?? null,
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
     }
 
     if (url.pathname === '/api/workspace' && request.method === 'PUT') {

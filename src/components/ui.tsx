@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLA
 import { createPortal } from 'react-dom';
 import { Image as ImageIcon, X } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
-import { getSessionToken } from '@/src/lib/auth';
+import { getSessionToken, onSignOut } from '@/src/lib/auth';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -112,6 +112,7 @@ function isProtectedMediaApiUrl(raw?: string | null): boolean {
 
 const MEDIA_CACHE_NAME = 'postrouter-media-v1';
 const MAX_MEDIA_CACHE_ENTRIES = 150;
+const MAX_PERSISTED_IMAGE_BYTES = 5 * 1024 * 1024;
 const mediaBlobUrlCache = new Map<string, string>();
 const mediaBlobInFlight = new Map<string, Promise<string>>();
 
@@ -150,6 +151,8 @@ export function clearProtectedMediaCache(): void {
     void caches.delete(MEDIA_CACHE_NAME).catch(() => {});
   }
 }
+
+onSignOut(clearProtectedMediaCache);
 
 function isValidImageResponse(res: Response): boolean {
   if (!res.ok) return false;
@@ -204,6 +207,10 @@ function loadProtectedMediaObjectUrl(src: string): Promise<string> {
       cache: 'force-cache',
       headers,
     });
+    if (res.status === 401) {
+      clearProtectedMediaCache();
+      throw new Error('HTTP 401');
+    }
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -212,13 +219,22 @@ function loadProtectedMediaObjectUrl(src: string): Promise<string> {
       throw new Error(`Unexpected content-type: ${contentType}`);
     }
 
-    if (cache) {
-      void cache.put(src, res.clone()).catch(() => {});
-    }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const contentLengthHeader = Number(res.headers.get('content-length') || '0');
+    const cacheableResponse =
+      cache &&
+      res.status === 200 &&
+      contentType.startsWith('image/') &&
+      (!Number.isFinite(contentLengthHeader) || contentLengthHeader <= MAX_PERSISTED_IMAGE_BYTES)
+        ? res.clone()
+        : null;
 
     const blob = await res.blob();
     if (!blob.size) {
       throw new Error('Empty image body');
+    }
+    if (cache && cacheableResponse && blob.size <= MAX_PERSISTED_IMAGE_BYTES) {
+      void cache.put(src, cacheableResponse).catch(() => {});
     }
     const objectUrl = URL.createObjectURL(blob);
     setCachedMediaUrl(src, objectUrl);

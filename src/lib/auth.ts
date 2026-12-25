@@ -320,6 +320,15 @@ export async function updateAdminUserRole(
   }
 }
 
+const signOutListeners = new Set<() => void>();
+
+export function onSignOut(listener: () => void): () => void {
+  signOutListeners.add(listener);
+  return () => {
+    signOutListeners.delete(listener);
+  };
+}
+
 export async function signOutSession(): Promise<void> {
   try {
     await fetch('/api/auth/sign-out', {
@@ -331,6 +340,13 @@ export async function signOutSession(): Promise<void> {
   } finally {
     setSessionToken(null);
     cachedUser = null;
+    for (const listener of signOutListeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors during sign-out cleanup
+      }
+    }
   }
 }
 

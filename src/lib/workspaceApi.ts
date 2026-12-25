@@ -41,16 +41,24 @@ export async function fetchWorkspaceSnapshot(): Promise<{
   }
 }
 
-export async function saveWorkspaceSnapshot(state: WorkspaceState): Promise<{
+const MAX_KEEPALIVE_BYTES = 60_000;
+
+export async function saveWorkspaceSnapshot(
+  state: WorkspaceState,
+  options?: { keepalive?: boolean }
+): Promise<{
   ok: boolean;
   error?: string;
 }> {
   try {
+    const body = JSON.stringify({ state });
+    const useKeepalive = Boolean(options?.keepalive) && new TextEncoder().encode(body).length <= MAX_KEEPALIVE_BYTES;
     const res = await fetch('/api/workspace', {
       method: 'PUT',
       credentials: 'include',
+      keepalive: useKeepalive,
       headers: buildWorkspaceHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ state }),
+      body,
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {

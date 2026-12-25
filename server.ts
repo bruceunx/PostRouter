@@ -278,83 +278,102 @@ function resolveSafeMediaPath(objectKey: string): string | null {
   return candidate;
 }
 
+let localMediaSchemaReady = false;
+const knownLocalWorkspaceIds = new Set<string>();
+const MAX_KNOWN_WORKSPACES_CACHE = 2000;
+
 function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; role: UserRole }): string {
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS workspaces (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      owner_name TEXT NOT NULL DEFAULT '',
-      owner_role TEXT NOT NULL DEFAULT 'Marketing Manager',
-      timezone TEXT NOT NULL DEFAULT 'UTC',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    );
-    CREATE TABLE IF NOT EXISTS media_assets (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      storage_provider TEXT NOT NULL DEFAULT 'r2' CHECK (storage_provider IN ('r2', 'oss', 'cos')),
-      object_key TEXT NOT NULL UNIQUE,
-      original_filename TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      media_type TEXT NOT NULL CHECK (media_type IN ('image', 'video', 'document')),
-      byte_size INTEGER NOT NULL,
-      width INTEGER,
-      height INTEGER,
-      duration_sec REAL,
-      sha256 TEXT,
-      external_provider TEXT CHECK (external_provider IS NULL OR external_provider IN ('youtube', 'bilibili')),
-      external_url TEXT,
-      deleted_at TEXT,
-      storage_deleted_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    );
-  `);
-  const cols = sqlite.prepare('PRAGMA table_info("media_assets")').all() as Array<{ name: string }>;
-  const colNames = new Set(cols.map((c) => c.name));
-  if (!colNames.has('external_provider')) {
-    sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_provider TEXT;');
+  if (!localMediaSchemaReady) {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        owner_name TEXT NOT NULL DEFAULT '',
+        owner_role TEXT NOT NULL DEFAULT 'Marketing Manager',
+        timezone TEXT NOT NULL DEFAULT 'UTC',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS media_assets (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        storage_provider TEXT NOT NULL DEFAULT 'r2' CHECK (storage_provider IN ('r2', 'oss', 'cos')),
+        object_key TEXT NOT NULL UNIQUE,
+        original_filename TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        media_type TEXT NOT NULL CHECK (media_type IN ('image', 'video', 'document')),
+        byte_size INTEGER NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        duration_sec REAL,
+        sha256 TEXT,
+        external_provider TEXT CHECK (external_provider IS NULL OR external_provider IN ('youtube', 'bilibili')),
+        external_url TEXT,
+        deleted_at TEXT,
+        storage_deleted_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `);
+    const cols = sqlite.prepare('PRAGMA table_info("media_assets")').all() as Array<{ name: string }>;
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('external_provider')) {
+      sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_provider TEXT;');
+    }
+    if (!colNames.has('external_url')) {
+      sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_url TEXT;');
+    }
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS workspace_snapshots (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        state_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS handoff_sessions (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        variant_id TEXT NOT NULL,
+        post_id TEXT,
+        platform TEXT,
+        token_hash TEXT NOT NULL UNIQUE,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        media_token_hash TEXT UNIQUE,
+        media_expires_at TEXT,
+        last_event_type TEXT,
+        last_event_note TEXT,
+        last_event_at TEXT,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS handoff_events (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        handoff_id TEXT NOT NULL,
+        variant_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        meta_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_media_assets_ws_deleted_created
+        ON media_assets(workspace_id, deleted_at, created_at);
+      CREATE INDEX IF NOT EXISTS idx_handoff_sessions_ws_consumed_expires
+        ON handoff_sessions(workspace_id, consumed_at, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
+        ON handoff_events(handoff_id);
+    `);
+    localMediaSchemaReady = true;
   }
-  if (!colNames.has('external_url')) {
-    sqlite.exec('ALTER TABLE media_assets ADD COLUMN external_url TEXT;');
-  }
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS workspace_snapshots (
-      workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-      state_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    );
-    CREATE TABLE IF NOT EXISTS handoff_sessions (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      variant_id TEXT NOT NULL,
-      post_id TEXT,
-      platform TEXT,
-      token_hash TEXT NOT NULL UNIQUE,
-      payload_json TEXT NOT NULL DEFAULT '{}',
-      media_token_hash TEXT UNIQUE,
-      media_expires_at TEXT,
-      last_event_type TEXT,
-      last_event_note TEXT,
-      last_event_at TEXT,
-      expires_at TEXT NOT NULL,
-      consumed_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    );
-    CREATE TABLE IF NOT EXISTS handoff_events (
-      id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-      handoff_id TEXT NOT NULL,
-      variant_id TEXT NOT NULL,
-      event_type TEXT NOT NULL,
-      meta_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    );
-  `);
   const wsId = userWorkspaceId(user.id);
-  sqlite
-    .prepare(
-      'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?, ?, ?, ?, ?)'
-    )
-    .run(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC');
+  if (!knownLocalWorkspaceIds.has(wsId)) {
+    sqlite
+      .prepare(
+        'INSERT OR IGNORE INTO workspaces (id, name, owner_name, owner_role, timezone) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(wsId, '', user.name, user.role === 'admin' ? 'Admin' : 'Member', 'UTC');
+    if (knownLocalWorkspaceIds.size >= MAX_KNOWN_WORKSPACES_CACHE) {
+      knownLocalWorkspaceIds.clear();
+    }
+    knownLocalWorkspaceIds.add(wsId);
+  }
   return wsId;
 }
 
@@ -1019,7 +1038,7 @@ async function startServer(): Promise<void> {
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     const row = sqlite
       .prepare(
-        `SELECT workspace_id, object_key, mime_type, original_filename, external_url, storage_deleted_at
+        `SELECT workspace_id, object_key, mime_type, original_filename, sha256, external_url, storage_deleted_at
          FROM media_assets WHERE id = ?`
       )
       .get(req.params.mediaId) as {
@@ -1027,6 +1046,7 @@ async function startServer(): Promise<void> {
       object_key: string;
       mime_type: string;
       original_filename: string;
+      sha256: string | null;
       external_url: string | null;
       storage_deleted_at: string | null;
     } | undefined;
@@ -1043,8 +1063,37 @@ async function startServer(): Promise<void> {
       return;
     }
     const filePath = resolveSafeMediaPath(row.object_key);
-    if (!filePath || !fs.existsSync(filePath)) {
+    if (!filePath) {
       res.status(404).json({ error: 'Media file missing.' });
+      return;
+    }
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      res.status(404).json({ error: 'Media file missing.' });
+      return;
+    }
+    if (!stat.isFile()) {
+      res.status(404).json({ error: 'Media file missing.' });
+      return;
+    }
+    const etag = row.sha256 ? `"${row.sha256}"` : `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+    const ifNoneMatch = req.headers['if-none-match'];
+    const cacheHeaders = {
+      'Cache-Control': 'private, max-age=86400, immutable',
+      ETag: etag,
+      Vary: 'Authorization, Cookie',
+    };
+    if (
+      typeof ifNoneMatch === 'string' &&
+      ifNoneMatch
+        .split(',')
+        .map((s) => s.trim().replace(/^W\//, ''))
+        .some((candidate) => candidate === '*' || candidate === etag)
+    ) {
+      res.set(cacheHeaders);
+      res.status(304).end();
       return;
     }
     const safeName = sanitizeFilename(row.original_filename).replace(/[^a-zA-Z0-9._-]+/g, '-');
@@ -1067,10 +1116,9 @@ async function startServer(): Promise<void> {
         : extMimeMap[ext] || 'application/octet-stream';
     res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
-    res.setHeader('Vary', 'Authorization, Cookie');
+    res.set(cacheHeaders);
     res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
-    res.sendFile(filePath);
+    res.sendFile(filePath, { etag: false });
   });
 
   // Soft-delete or restore a media asset (owner or admin)
@@ -1178,6 +1226,7 @@ async function startServer(): Promise<void> {
         state = null;
       }
     }
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       state,
       isDemo: ctx.user.email.toLowerCase() === DEMO_EMAIL,

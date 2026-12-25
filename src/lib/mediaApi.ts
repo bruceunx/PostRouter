@@ -1,4 +1,4 @@
-import { getSessionToken } from './auth';
+import { getSessionToken, onSignOut } from './auth';
 
 export interface ServerMediaAsset {
   id: string;
@@ -30,28 +30,67 @@ function buildMediaHeaders(extra?: HeadersInit): Headers {
   return headers;
 }
 
-export async function listMediaAssets(): Promise<{
+const MEDIA_LIST_TTL_MS = 30_000;
+let mediaListCache: { expiresAt: number; tokenKey: string; assets: ServerMediaAsset[] } | null = null;
+let mediaListInFlight: { tokenKey: string; promise: Promise<{ ok: boolean; assets: ServerMediaAsset[]; error?: string }> } | null = null;
+
+export function invalidateMediaAssetsCache(): void {
+  mediaListCache = null;
+  mediaListInFlight = null;
+}
+
+onSignOut(invalidateMediaAssetsCache);
+
+export async function listMediaAssets(options?: { force?: boolean }): Promise<{
   ok: boolean;
   assets: ServerMediaAsset[];
   error?: string;
 }> {
-  try {
-    const res = await fetch('/api/media', {
-      method: 'GET',
-      credentials: 'include',
-      headers: buildMediaHeaders(),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      assets?: ServerMediaAsset[];
-      error?: string;
-    };
-    if (!res.ok) {
-      return { ok: false, assets: [], error: data.error || 'Failed to load media library.' };
-    }
-    return { ok: true, assets: data.assets ?? [] };
-  } catch {
-    return { ok: false, assets: [], error: 'Unable to reach media server.' };
+  const tokenKey = getSessionToken() || 'cookie';
+  const now = Date.now();
+  if (
+    !options?.force &&
+    mediaListCache &&
+    mediaListCache.tokenKey === tokenKey &&
+    mediaListCache.expiresAt > now
+  ) {
+    return { ok: true, assets: mediaListCache.assets };
   }
+  if (!options?.force && mediaListInFlight && mediaListInFlight.tokenKey === tokenKey) {
+    return mediaListInFlight.promise;
+  }
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/api/media', {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildMediaHeaders(),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        assets?: ServerMediaAsset[];
+        error?: string;
+      };
+      if (res.status === 401) {
+        invalidateMediaAssetsCache();
+      }
+      if (!res.ok) {
+        return { ok: false, assets: [], error: data.error || 'Failed to load media library.' };
+      }
+      const assets = data.assets ?? [];
+      mediaListCache = { expiresAt: Date.now() + MEDIA_LIST_TTL_MS, tokenKey, assets };
+      return { ok: true, assets };
+    } catch {
+      return { ok: false, assets: [], error: 'Unable to reach media server.' };
+    } finally {
+      if (mediaListInFlight?.tokenKey === tokenKey) {
+        mediaListInFlight = null;
+      }
+    }
+  })();
+
+  mediaListInFlight = { tokenKey, promise };
+  return promise;
 }
 
 export async function uploadMediaFile(file: File): Promise<{
@@ -76,6 +115,7 @@ export async function uploadMediaFile(file: File): Promise<{
     if (!res.ok || !data.asset) {
       return { ok: false, error: data.error || 'Upload failed.' };
     }
+    invalidateMediaAssetsCache();
     return { ok: true, asset: data.asset };
   } catch {
     return { ok: false, error: 'Unable to upload file.' };
@@ -105,6 +145,7 @@ export async function createExternalVideoAsset(payload: {
     if (!res.ok || !data.asset) {
       return { ok: false, error: data.error || 'Could not save video link.' };
     }
+    invalidateMediaAssetsCache();
     return { ok: true, asset: data.asset };
   } catch {
     return { ok: false, error: 'Unable to reach media server.' };
@@ -129,6 +170,7 @@ export async function updateMediaAssetStatus(
     if (!res.ok) {
       return { ok: false, error: data.error || 'Could not update media item.' };
     }
+    invalidateMediaAssetsCache();
     return { ok: true, deletedAt: data.deletedAt ?? null };
   } catch {
     return { ok: false, error: 'Unable to reach media server.' };
@@ -153,6 +195,7 @@ export async function cleanupDeletedMedia(): Promise<{
     if (!res.ok) {
       return { ok: false, error: data.error || 'Cleanup failed.' };
     }
+    invalidateMediaAssetsCache();
     return { ok: true, deletedCount: data.deletedCount ?? 0 };
   } catch {
     return { ok: false, error: 'Unable to reach media server.' };

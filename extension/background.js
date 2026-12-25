@@ -4,16 +4,64 @@
 
 const pendingJobs = new Map();
 const captureJobs = new Map();
+const PENDING_JOB_TTL_MS = 5 * 60 * 1000;
 const CAPTURE_STORAGE_KEY = 'postrouter_capture_jobs';
 const CAPTURE_TTL_MS = 30 * 60 * 1000;
 const SYNC_BATCHES_KEY = 'postrouter_pending_sync_batches';
 const SYNC_BATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_SINGLE_MEDIA_BYTES = 25 * 1024 * 1024;
+const MAX_TOTAL_MEDIA_BYTES = 35 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 20000;
 const POSTROUTER_TAB_PATTERNS = [
   'https://postrouter.simplecoder.dev/*',
   'https://*.run.app/*',
   'http://localhost:3000/*',
   'http://127.0.0.1:3000/*',
 ];
+
+function prunePendingJobs() {
+  const cutoff = Date.now() - PENDING_JOB_TTL_MS;
+  for (const [tabId, job] of pendingJobs.entries()) {
+    if (!job || typeof job.createdAt !== 'number' || job.createdAt < cutoff) {
+      pendingJobs.delete(tabId);
+    }
+  }
+}
+
+function isTrustedPostRouterOrigin(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:') {
+      return host === 'postrouter.simplecoder.dev' || host.endsWith('.run.app');
+    }
+    if (parsed.protocol === 'http:') {
+      return (host === 'localhost' || host === '127.0.0.1') && parsed.port === '3000';
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedControlSender(sender) {
+  if (sender?.id && sender.id !== chrome.runtime.id) return false;
+  // Popup / extension pages have no sender.tab
+  if (!sender?.tab) return true;
+  // Content script bridge must live on a trusted PostRouter origin
+  return isTrustedPostRouterOrigin(sender.url || sender.tab.url);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function isCreatedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
@@ -221,6 +269,8 @@ function arrayBufferToBase64(buffer) {
 function isAllowedOrigin(origin) {
   try {
     const parsed = new URL(origin);
+    if (parsed.origin !== origin) return false;
+    if (parsed.username || parsed.password) return false;
     if (parsed.protocol === 'http:') {
       return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
     }
@@ -234,6 +284,7 @@ async function fetchAttachedMediaFiles(apiOrigin, payload, mediaToken) {
   const list = Array.isArray(payload.media) ? payload.media : [];
   const files = [];
   const warnings = [];
+  let totalBytes = 0;
 
   for (const item of list) {
     if (!item || item.source === 'external') {
@@ -255,30 +306,50 @@ async function fetchAttachedMediaFiles(apiOrigin, payload, mediaToken) {
     if (!targetUrl) continue;
 
     try {
-      const res = await fetch(targetUrl, {
-        method: 'GET',
-        headers,
-        cache: 'no-store',
-      });
+      const res = await fetchWithTimeout(
+        targetUrl,
+        { method: 'GET', headers, cache: 'no-store' },
+        FETCH_TIMEOUT_MS
+      );
       if (!res.ok) {
         warnings.push(`Could not fetch ${item.name} (HTTP ${res.status})`);
         continue;
       }
-      const buf = await res.arrayBuffer();
-      const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim() || item.mimeType || 'image/jpeg';
-      if (buf.byteLength === 0 || mimeType.toLowerCase().startsWith('text/html')) {
-        warnings.push(`Invalid media response for ${item.name} (${mimeType}, ${buf.byteLength} bytes)`);
+      const headerLen = Number(res.headers.get('content-length') || '0');
+      if (Number.isFinite(headerLen) && headerLen > MAX_SINGLE_MEDIA_BYTES) {
+        warnings.push(`Skipped ${item.name}: exceeds 25 MB browser transfer limit.`);
         continue;
       }
+      const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim() || item.mimeType || 'image/jpeg';
+      const lowerMime = mimeType.toLowerCase();
+      if (
+        lowerMime.startsWith('text/html') ||
+        lowerMime.startsWith('text/plain') ||
+        lowerMime.startsWith('application/json')
+      ) {
+        warnings.push(`Invalid media response for ${item.name} (${mimeType})`);
+        continue;
+      }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength === 0) {
+        warnings.push(`Empty media response for ${item.name}`);
+        continue;
+      }
+      if (buf.byteLength > MAX_SINGLE_MEDIA_BYTES || totalBytes + buf.byteLength > MAX_TOTAL_MEDIA_BYTES) {
+        warnings.push(`Skipped ${item.name}: exceeds safe extension transfer limit.`);
+        continue;
+      }
+      totalBytes += buf.byteLength;
       files.push({
         name: item.name || 'media',
         mimeType,
-        mediaType: item.mediaType || (mimeType.startsWith('video/') ? 'video' : 'image'),
+        mediaType: item.mediaType || (lowerMime.startsWith('video/') ? 'video' : 'image'),
         base64: arrayBufferToBase64(buf),
         size: buf.byteLength,
       });
     } catch (err) {
-      warnings.push(`Failed to download ${item.name}: ${err?.message || 'network error'}`);
+      const msg = err?.name === 'AbortError' ? 'request timed out' : err?.message || 'network error';
+      warnings.push(`Failed to download ${item.name}: ${msg}`);
     }
   }
 
@@ -288,10 +359,15 @@ async function fetchAttachedMediaFiles(apiOrigin, payload, mediaToken) {
 function waitForTabComplete(tabId, timeoutMs = 20000) {
   return new Promise((resolve) => {
     let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
+    };
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        chrome.tabs.onUpdated.removeListener(onUpdated);
+        cleanup();
         resolve(false);
       }
     }, timeoutMs);
@@ -299,13 +375,21 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
     const onUpdated = (updatedTabId, info) => {
       if (updatedTabId === tabId && info.status === 'complete' && !settled) {
         settled = true;
-        clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(onUpdated);
+        cleanup();
         resolve(true);
       }
     };
 
+    const onRemoved = (removedTabId) => {
+      if (removedTabId === tabId && !settled) {
+        settled = true;
+        cleanup();
+        resolve(false);
+      }
+    };
+
     chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
   });
 }
 
@@ -315,15 +399,19 @@ async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl)
   }
   try {
     const body = publishedUrl ? { eventType, note, publishedUrl } : { eventType, note };
-    const res = await fetch(`${apiOrigin}/api/extension/handoffs/event`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mediaToken}`,
+    const res = await fetchWithTimeout(
+      `${apiOrigin}/api/extension/handoffs/event`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${mediaToken}`,
+        },
+        body: JSON.stringify(body),
+        cache: 'no-store',
       },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-    });
+      15000
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return {
@@ -337,37 +425,45 @@ async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl)
     return {
       ok: false,
       status: 0,
-      error: err?.message || 'Network error reaching PostRouter.',
+      error: err?.name === 'AbortError' ? 'Request timed out.' : err?.message || 'Network error reaching PostRouter.',
     };
   }
 }
 
 async function executeHandoff({ apiOrigin, token }) {
-  const cleanOrigin = String(apiOrigin || '').replace(/\/+$/, '');
+  prunePendingJobs();
+  const cleanOrigin = String(apiOrigin || '').trim().replace(/\/+$/, '');
   if (!isAllowedOrigin(cleanOrigin)) {
     throw new Error('Invalid PostRouter server origin.');
   }
   const cleanToken = String(token || '').trim();
-  if (!cleanToken.startsWith('pr_ho_')) {
+  if (!cleanToken.startsWith('pr_ho_') || cleanToken.length < 12 || cleanToken.length > 200) {
     throw new Error('Invalid handoff token format.');
   }
 
-  // Remember this server URL in extension settings so the popup stays in sync automatically
-  void chrome.storage.local.set({ postrouterOrigin: cleanOrigin });
-
   // 1. Exchange single-use token atomically for FillPayload + 2-min scoped mediaToken
-  const exchangeRes = await fetch(`${cleanOrigin}/api/extension/handoffs/exchange`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: cleanToken }),
-    cache: 'no-store',
-  });
+  const exchangeRes = await fetchWithTimeout(
+    `${cleanOrigin}/api/extension/handoffs/exchange`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: cleanToken }),
+      cache: 'no-store',
+    },
+    15000
+  );
   const exchangeData = await exchangeRes.json().catch(() => ({}));
   if (!exchangeRes.ok || !exchangeData.payload) {
     throw new Error(exchangeData.error || `Token exchange failed (HTTP ${exchangeRes.status})`);
   }
 
   const { handoffId, payload, mediaToken, selectors } = exchangeData;
+  if (typeof handoffId !== 'string' || typeof mediaToken !== 'string' || !mediaToken) {
+    throw new Error('Invalid handoff response from server.');
+  }
+
+  // Persist server URL only after a valid token exchange succeeds
+  void chrome.storage.local.set({ postrouterOrigin: cleanOrigin });
 
   // 2. Download real attached image/video bytes before opening the composer tab
   const { files, warnings } = await fetchAttachedMediaFiles(cleanOrigin, payload, mediaToken);
@@ -546,6 +642,7 @@ async function executeHandoff({ apiOrigin, token }) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
+  if (sender?.id && sender.id !== chrome.runtime.id) return false;
 
   if (message.type === 'POSTROUTER_PING') {
     sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
@@ -553,6 +650,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_START_HANDOFF') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+      return false;
+    }
     executeHandoff({ apiOrigin: message.apiOrigin, token: message.token })
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err?.message || 'Handoff failed.' }));
@@ -560,6 +661,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_FILL_RESULT') {
+    prunePendingJobs();
     const tabId = sender.tab?.id;
     const job = tabId != null ? pendingJobs.get(tabId) : null;
     if (job) {
@@ -617,6 +719,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_SYNC_ACTIVE_TAB') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+      return false;
+    }
     (async () => {
       try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -715,6 +821,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_PULL_SYNC') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, batches: [] });
+      return false;
+    }
     (async () => {
       try {
         const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
@@ -733,9 +843,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_ACK_SYNC') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false });
+      return false;
+    }
     (async () => {
       try {
-        const ids = new Set(Array.isArray(message.batchIds) ? message.batchIds : []);
+        const rawIds = Array.isArray(message.batchIds) ? message.batchIds : [];
+        const ids = new Set(
+          rawIds.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128).slice(0, 50)
+        );
         if (ids.size > 0) {
           const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
           const remaining = Array.isArray(stored?.[SYNC_BATCHES_KEY])
@@ -752,8 +869,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_OPEN_FEED') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false });
+      return false;
+    }
     (async () => {
-      const origin = String(message.apiOrigin || 'https://postrouter.simplecoder.dev').replace(/\/+$/, '');
+      const origin = String(message.apiOrigin || 'https://postrouter.simplecoder.dev').trim().replace(/\/+$/, '');
       const targetUrl = isAllowedOrigin(origin) ? `${origin}/feed` : 'https://postrouter.simplecoder.dev/feed';
       try {
         const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
@@ -792,13 +913,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'POSTROUTER_GET_STATUS') {
-    chrome.storage.session.get(['lastHandoff']).then(async (data) => {
-      const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
-      const queuedSyncCount = Array.isArray(stored?.[SYNC_BATCHES_KEY])
-        ? stored[SYNC_BATCHES_KEY].length
-        : 0;
-      sendResponse({ ok: true, lastHandoff: data.lastHandoff || null, queuedSyncCount });
-    });
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, lastHandoff: null, queuedSyncCount: 0 });
+      return false;
+    }
+    (async () => {
+      try {
+        const data = await chrome.storage.session.get(['lastHandoff']);
+        const stored = await chrome.storage.local.get([SYNC_BATCHES_KEY]);
+        const queuedSyncCount = Array.isArray(stored?.[SYNC_BATCHES_KEY])
+          ? stored[SYNC_BATCHES_KEY].length
+          : 0;
+        sendResponse({ ok: true, lastHandoff: data?.lastHandoff || null, queuedSyncCount });
+      } catch {
+        sendResponse({ ok: true, lastHandoff: null, queuedSyncCount: 0 });
+      }
+    })();
     return true;
   }
 

@@ -50,10 +50,14 @@ function setSettingsOpen(open) {
   }
 }
 
-chrome.storage.local.get(['postrouterOrigin']).then((data) => {
-  const valid = normalizeOrigin(data.postrouterOrigin);
-  renderOrigin(valid || DEFAULT_ORIGIN);
-});
+chrome.storage.local.get(['postrouterOrigin'])
+  .then((data) => {
+    const valid = normalizeOrigin(data?.postrouterOrigin);
+    renderOrigin(valid || DEFAULT_ORIGIN);
+  })
+  .catch(() => {
+    renderOrigin(DEFAULT_ORIGIN);
+  });
 
 toggleSettingsBtn.addEventListener('click', () => {
   setSettingsOpen(settingsPanel.hidden);
@@ -111,17 +115,25 @@ function detectPlatformFromUrl(urlStr) {
   }
 }
 
-chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
-  const activeUrl = tabs?.[0]?.url || '';
-  const detected = detectPlatformFromUrl(activeUrl);
-  if (detected) {
-    syncPlatformEl.textContent = `Detected: ${PLATFORM_NAMES[detected]}`;
-    syncPageBtn.disabled = false;
-  } else {
+chrome.tabs.query({ active: true, currentWindow: true })
+  .then((tabs) => {
+    const activeUrl = tabs?.[0]?.url || '';
+    const isHttps = activeUrl.startsWith('https://');
+    const detected = isHttps ? detectPlatformFromUrl(activeUrl) : null;
+    if (detected) {
+      syncPlatformEl.textContent = `Detected: ${PLATFORM_NAMES[detected]}`;
+      syncPageBtn.disabled = false;
+    } else {
+      syncPlatformEl.textContent = activeUrl.startsWith('http://')
+        ? 'Requires an HTTPS platform page'
+        : 'Open a supported platform page';
+      syncPageBtn.disabled = true;
+    }
+  })
+  .catch(() => {
     syncPlatformEl.textContent = 'Open a supported platform page';
     syncPageBtn.disabled = true;
-  }
-});
+  });
 
 chrome.runtime.sendMessage({ type: 'POSTROUTER_GET_STATUS' }, (res) => {
   if (chrome.runtime.lastError || !res) return;
@@ -157,13 +169,21 @@ syncPageBtn.addEventListener('click', () => {
 });
 
 openFeedBtn.addEventListener('click', () => {
-  chrome.runtime.sendMessage({ type: 'POSTROUTER_OPEN_FEED', apiOrigin: savedOrigin });
+  chrome.runtime.sendMessage({ type: 'POSTROUTER_OPEN_FEED', apiOrigin: savedOrigin }, (res) => {
+    if (chrome.runtime.lastError || !res?.ok) {
+      setStatus(chrome.runtime.lastError?.message || 'Could not open PostRouter feed tab.');
+    }
+  });
 });
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const token = tokenInput.value.trim();
   if (!savedOrigin || !token) return;
+  if (!token.startsWith('pr_ho_') || token.length < 12 || token.length > 200) {
+    setStatus('Enter a valid one-time handoff token starting with pr_ho_.');
+    return;
+  }
 
   submitBtn.disabled = true;
   setStatus('Exchanging one-time token and downloading media...');

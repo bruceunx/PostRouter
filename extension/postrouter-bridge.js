@@ -3,11 +3,21 @@
 // Never sends tokens to any other origin.
 
 (() => {
+  const safeGetVersion = () => {
+    try {
+      return chrome.runtime.getManifest().version;
+    } catch {
+      return '';
+    }
+  };
+
   const announceReady = () => {
+    const version = safeGetVersion();
+    if (!version) return;
     window.postMessage(
       {
         type: 'POSTROUTER_EXTENSION_READY',
-        version: chrome.runtime.getManifest().version,
+        version,
       },
       window.location.origin
     );
@@ -35,45 +45,65 @@
     if (!data || typeof data !== 'object') return;
 
     if (data.type === 'POSTROUTER_PING') {
-      chrome.runtime.sendMessage({ type: 'POSTROUTER_PING' }, (res) => {
-        if (chrome.runtime.lastError || !res?.ok) return;
-        window.postMessage(
-          {
-            type: 'POSTROUTER_EXTENSION_READY',
-            version: res.version || chrome.runtime.getManifest().version,
-          },
-          window.location.origin
-        );
-      });
+      try {
+        chrome.runtime.sendMessage({ type: 'POSTROUTER_PING' }, (res) => {
+          if (chrome.runtime.lastError || !res?.ok) return;
+          const version = res.version || safeGetVersion();
+          if (!version) return;
+          window.postMessage(
+            {
+              type: 'POSTROUTER_EXTENSION_READY',
+              version,
+            },
+            window.location.origin
+          );
+        });
+      } catch {
+        // extension context invalidated
+      }
       return;
     }
 
     if (data.type === 'POSTROUTER_PULL_SYNC') {
-      chrome.runtime.sendMessage({ type: 'POSTROUTER_PULL_SYNC' }, (res) => {
-        if (chrome.runtime.lastError || !res?.ok) return;
-        window.postMessage(
-          {
-            type: 'POSTROUTER_SYNC_BATCH',
-            batches: Array.isArray(res.batches) ? res.batches : [],
-            manual: Boolean(data.manual),
-          },
-          window.location.origin
-        );
-      });
+      try {
+        chrome.runtime.sendMessage({ type: 'POSTROUTER_PULL_SYNC' }, (res) => {
+          if (chrome.runtime.lastError || !res?.ok) return;
+          window.postMessage(
+            {
+              type: 'POSTROUTER_SYNC_BATCH',
+              batches: Array.isArray(res.batches) ? res.batches : [],
+              manual: Boolean(data.manual),
+            },
+            window.location.origin
+          );
+        });
+      } catch {
+        // extension context invalidated
+      }
       return;
     }
 
     if (data.type === 'POSTROUTER_ACK_SYNC' && Array.isArray(data.batchIds)) {
-      chrome.runtime.sendMessage({
-        type: 'POSTROUTER_ACK_SYNC',
-        batchIds: data.batchIds,
-      });
+      const safeIds = data.batchIds
+        .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+        .slice(0, 50);
+      if (safeIds.length === 0) return;
+      try {
+        chrome.runtime.sendMessage(
+          { type: 'POSTROUTER_ACK_SYNC', batchIds: safeIds },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      } catch {
+        // extension context invalidated
+      }
       return;
     }
 
     if (data.type === 'POSTROUTER_HANDOFF') {
       const token = typeof data.token === 'string' ? data.token.trim() : '';
-      if (!token.startsWith('pr_ho_')) {
+      if (!token.startsWith('pr_ho_') || token.length < 12 || token.length > 200) {
         window.postMessage(
           { type: 'POSTROUTER_HANDOFF_RESULT', ok: false, error: 'Invalid handoff token.' },
           window.location.origin
@@ -81,37 +111,48 @@
         return;
       }
 
-      chrome.runtime.sendMessage(
-        {
-          type: 'POSTROUTER_START_HANDOFF',
-          apiOrigin: window.location.origin,
-          token,
-        },
-        (res) => {
-          if (chrome.runtime.lastError) {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_START_HANDOFF',
+            apiOrigin: window.location.origin,
+            token,
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              window.postMessage(
+                {
+                  type: 'POSTROUTER_HANDOFF_RESULT',
+                  ok: false,
+                  error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                },
+                window.location.origin
+              );
+              return;
+            }
             window.postMessage(
               {
                 type: 'POSTROUTER_HANDOFF_RESULT',
-                ok: false,
-                error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                ok: Boolean(res?.ok),
+                handoffId: res?.handoffId,
+                mediaFetched: res?.mediaFetched ?? 0,
+                warnings: res?.warnings ?? [],
+                error: res?.error,
               },
               window.location.origin
             );
-            return;
           }
-          window.postMessage(
-            {
-              type: 'POSTROUTER_HANDOFF_RESULT',
-              ok: Boolean(res?.ok),
-              handoffId: res?.handoffId,
-              mediaFetched: res?.mediaFetched ?? 0,
-              warnings: res?.warnings ?? [],
-              error: res?.error,
-            },
-            window.location.origin
-          );
-        }
-      );
+        );
+      } catch {
+        window.postMessage(
+          {
+            type: 'POSTROUTER_HANDOFF_RESULT',
+            ok: false,
+            error: 'Extension was reloaded — refresh this page and try again.',
+          },
+          window.location.origin
+        );
+      }
     }
   });
 })();

@@ -4341,37 +4341,47 @@
 
   const account = detectPageAccount(platform);
   let rawItems = [];
-  switch (platform) {
-    case 'x':
-      rawItems = extractX(account);
-      break;
-    case 'linkedin':
-      rawItems = extractLinkedIn();
-      break;
-    case 'reddit':
-      rawItems = extractReddit();
-      break;
-    case 'instagram':
-      rawItems = extractInstagram();
-      break;
-    case 'tiktok':
-      rawItems = extractTikTok();
-      break;
-    case 'facebook':
-      rawItems = await extractFacebook();
-      break;
-    case 'xiaohongshu':
-      rawItems = extractXiaohongshu();
-      break;
-    case 'douyin':
-      rawItems = extractDouyin();
-      break;
-    case 'bilibili':
-      rawItems = extractBilibili();
-      break;
-    case 'wechat_mp':
-      rawItems = extractWechatMp();
-      break;
+  try {
+    switch (platform) {
+      case 'x':
+        rawItems = extractX(account);
+        break;
+      case 'linkedin':
+        rawItems = extractLinkedIn();
+        break;
+      case 'reddit':
+        rawItems = extractReddit();
+        break;
+      case 'instagram':
+        rawItems = extractInstagram();
+        break;
+      case 'tiktok':
+        rawItems = extractTikTok();
+        break;
+      case 'facebook':
+        rawItems = await extractFacebook();
+        break;
+      case 'xiaohongshu':
+        rawItems = extractXiaohongshu();
+        break;
+      case 'douyin':
+        rawItems = extractDouyin();
+        break;
+      case 'bilibili':
+        rawItems = extractBilibili();
+        break;
+      case 'wechat_mp':
+        rawItems = extractWechatMp();
+        break;
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      platform,
+      pageUrl: window.location.href,
+      error: `Failed to scan ${platform} page: ${err?.message || 'unexpected page structure'}`,
+      items: [],
+    };
   }
 
   const items = dedupeItems(rawItems).map((item) => ({

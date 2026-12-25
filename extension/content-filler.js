@@ -241,16 +241,33 @@
   }
 
   function base64ToFile(fileData) {
-    const binary = atob(fileData.base64);
-    const len = binary.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binary.charCodeAt(i);
+    if (!fileData || typeof fileData.base64 !== 'string' || !fileData.base64) {
+      return null;
     }
-    return new File([bytes], fileData.name || 'media', {
-      type: fileData.mimeType || 'image/jpeg',
-      lastModified: Date.now(),
-    });
+    try {
+      const binary = atob(fileData.base64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new File([bytes], fileData.name || 'media', {
+        type: fileData.mimeType || 'image/jpeg',
+        lastModified: Date.now(),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeFilePayloads(filePayloads) {
+    if (!Array.isArray(filePayloads)) return [];
+    const out = [];
+    for (const item of filePayloads) {
+      const file = base64ToFile(item);
+      if (file) out.push(file);
+    }
+    return out;
   }
 
   function fillInputValue(el, value) {
@@ -845,7 +862,10 @@
       return { attached: 0, method: 'none' };
     }
 
-    const fileObjects = filePayloads.map(base64ToFile);
+    const fileObjects = decodeFilePayloads(filePayloads);
+    if (fileObjects.length === 0) {
+      return { attached: 0, method: 'decode_failed' };
+    }
     const mediaSelectors = selectors?.fields?.media?.selectors || ['input[type="file"]'];
 
     if (isXPlatform(payload)) {
@@ -2204,7 +2224,7 @@
       editorEl = resolveEditable(queryFirst(bodySelectors));
       if (!editorEl) {
         if (Array.isArray(files) && files.length > 0) {
-          const fileObjects = files.map(base64ToFile);
+          const fileObjects = decodeFilePayloads(files);
           const wantsVideo = fileObjects.some((f) =>
             String(f.type || '').toLowerCase().startsWith('video/')
           );
@@ -2245,7 +2265,7 @@
       if (host.includes('passport.bilibili.com')) {
         bilibiliNeedsLogin = true;
       } else {
-        const fileObjects = Array.isArray(files) ? files.map(base64ToFile) : [];
+        const fileObjects = decodeFilePayloads(files);
         const wantsVideo = fileObjects.some((f) =>
           String(f.type || '').toLowerCase().startsWith('video/')
         );
@@ -2349,7 +2369,11 @@
               instagramDiag = `0 photos/videos sent from PostRouter — select an image/video under Media Attachments (${modalState})`;
             }
           } else if (igInput) {
-            const fileObjects = files.map(base64ToFile);
+            const fileObjects = decodeFilePayloads(files);
+            if (fileObjects.length === 0) {
+              instagramNeedsMedia = true;
+              instagramDiag = `media payload could not be decoded (${modalState})`;
+            } else {
             try {
               setFileInputFiles(igInput, fileObjects, ['input', 'change']);
               mediaResult = { attached: fileObjects.length, method: 'file_input' };
@@ -2383,6 +2407,7 @@
             } catch {
               mediaResult = { attached: 0, method: 'unavailable' };
             }
+            }
           } else {
             instagramDiag = `Create post modal did not open (${modalState})`;
           }
@@ -2406,7 +2431,10 @@
           douyinNeedsLogin = true;
         } else if (!editorEl) {
           if (Array.isArray(files) && files.length > 0) {
-            const fileObjects = files.map(base64ToFile);
+            const fileObjects = decodeFilePayloads(files);
+            if (fileObjects.length === 0) {
+              douyinNeedsMedia = true;
+            } else {
             const wantsVideo = fileObjects.some((f) =>
               String(f.type || '').toLowerCase().startsWith('video/')
             );
@@ -2425,6 +2453,7 @@
             editorEl = await waitForDouyinBodyEditor(serverBodySelectors, 25000);
             if (editorEl) {
               await sleep(600);
+            }
             }
           } else {
             editorEl = await waitForDouyinBodyEditor(serverBodySelectors, 3000);
@@ -2456,7 +2485,7 @@
         if (!editorEl && isTikTokLoginScreen()) {
           tiktokNeedsLogin = true;
         } else if (!editorEl) {
-          const fileObjects = Array.isArray(files) ? files.map(base64ToFile) : [];
+          const fileObjects = decodeFilePayloads(files);
           const videoFiles = fileObjects.filter((f) =>
             String(f.type || '').toLowerCase().startsWith('video/')
           );
@@ -2702,7 +2731,7 @@
       !tiktokNeedsVideo
     ) {
       if (isBilibili && Array.isArray(files) && files.length > 0) {
-        const fileObjects = files.map(base64ToFile);
+        const fileObjects = decodeFilePayloads(files);
         const wantsVideo = fileObjects.some((f) =>
           String(f.type || '').toLowerCase().startsWith('video/')
         );
@@ -2963,6 +2992,7 @@
           host.endsWith('bilibili.com') &&
           (/\/video\/BV[0-9A-Za-z]+/.test(path) ||
             /\/read\/cv\d+/.test(path) ||
+            /\/opus\/\d{10,}/.test(path) ||
             (host === 't.bilibili.com' && /^\/\d{10,}/.test(path)))
         );
       case 'wechat_mp':
@@ -3112,15 +3142,31 @@
     window.__postrouterPublishWatcherCleanup = cleanup;
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  let fillInFlight = false;
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || message.type !== 'POSTROUTER_FILL_DRAFT') return false;
-    runFill(message).catch((err) => {
-      chrome.runtime.sendMessage({
-        type: 'POSTROUTER_FILL_RESULT',
-        eventType: 'fill_fallback',
-        note: err?.message || 'Unexpected filler error.',
+    if (sender?.id && sender.id !== chrome.runtime.id) return false;
+    if (fillInFlight) {
+      sendResponse({ ok: false, error: 'A fill operation is already running on this tab.' });
+      return false;
+    }
+    fillInFlight = true;
+    runFill(message)
+      .catch((err) => {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_FILL_RESULT',
+            eventType: 'fill_fallback',
+            note: err?.message || 'Unexpected filler error.',
+          },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      })
+      .finally(() => {
+        fillInFlight = false;
       });
-    });
     sendResponse({ ok: true });
     return false;
   });

@@ -73,6 +73,7 @@ function isCreatedPostUrl(platform, rawUrl) {
         host.endsWith('bilibili.com') &&
         (/\/video\/BV[0-9A-Za-z]+/.test(path) ||
           /\/read\/cv\d+/.test(path) ||
+          /\/opus\/\d{10,}/.test(path) ||
           host === 't.bilibili.com' && /^\/\d{10,}/.test(path))
       );
     case 'wechat_mp':

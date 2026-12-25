@@ -1166,7 +1166,95 @@
       }
       douyinExtra = ` cardEls=${cardEls} dyImgs=${dyImgs} dataIds=${dataIds} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames}${artSnippets.length ? ` arts=[${artSnippets.join('|')}]` : ''}`;
     }
-    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}${fbExtra}${xhsExtra}${douyinExtra}`;
+    let biliExtra = '';
+    if (platform === 'bilibili') {
+      let biliPostLinks = 0;
+      let cardEls = 0;
+      let biliImgs = 0;
+      let pubLabels = 0;
+      let editBtns = 0;
+      let xOriginFrames = 0;
+      const sampleLinks = [];
+      for (const root of roots) {
+        biliPostLinks += root.querySelectorAll('a[href*="/opus/"], a[href*="/video/BV"], a[href*="/video/av"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]').length;
+        cardEls += root.querySelectorAll(
+          '[data-opus-id], [data-dyn-id], [data-bvid], .article-card, .opus-card, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="video-card"], [class*="archive-item"], [class*="list-item"]'
+        ).length;
+        biliImgs += Array.from(root.querySelectorAll('img')).filter((i) =>
+          /hdslb|bilibili|bilivideo|biliimg/i.test(i.currentSrc || i.getAttribute('src') || '')
+        ).length;
+        for (const f of root.querySelectorAll('iframe')) {
+          try {
+            if (!f.contentDocument) xOriginFrames++;
+          } catch {
+            xOriginFrames++;
+          }
+        }
+        for (const el of root.querySelectorAll('span, div, p, button, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/发布于\s*\d|投稿于\s*\d|\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)) pubLabels++;
+          if (/^(?:编辑|删除|数据|查看数据|置顶|取消置顶|管理|查看)$/.test(t)) editBtns++;
+        }
+        if (sampleLinks.length < 6) {
+          for (const a of root.querySelectorAll('a[href]')) {
+            const raw = String(a.getAttribute('href') || '').split('?')[0];
+            if (!raw || raw === '#' || /^javascript:/i.test(raw)) continue;
+            if (/\/platform\/(?:home|data|comment|danmu|fans|allowance|grow|academy|settings|appeal|contract|workshop|upload\/)/i.test(raw)) continue;
+            const short = raw.replace(/^https?:\/\//i, '').slice(0, 48);
+            if (!sampleLinks.includes(short)) sampleLinks.push(short);
+            if (sampleLinks.length >= 6) break;
+          }
+        }
+      }
+      biliExtra = ` biliPostLinks=${biliPostLinks} cardEls=${cardEls} biliImgs=${biliImgs} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames}${sampleLinks.length ? ` a=[${sampleLinks.join('|')}]` : ''}`;
+    }
+    let wxExtra = '';
+    if (platform === 'wechat_mp') {
+      let wxLinks = 0;
+      let massEls = 0;
+      let wxImgs = 0;
+      let pubLabels = 0;
+      const rowSnippets = [];
+      const sampleLinks = [];
+      for (const root of roots) {
+        wxLinks += root.querySelectorAll('a[href*="/s/"], a[href*="/s?"]').length;
+        massEls += root.querySelectorAll(
+          '.weui-desktop-mass__item, .publish_item, .weui-desktop-mass-appmsg__bd, .appmsg_item, [class*="mass__item"], [class*="publish_item"], [class*="publish-item"], [class*="appmsg"]'
+        ).length;
+        wxImgs += Array.from(root.querySelectorAll('img')).filter((i) =>
+          /qpic\.cn|mmbiz|weixin|wx\.qq\.com/i.test(i.currentSrc || i.getAttribute('src') || '')
+        ).length;
+        for (const el of root.querySelectorAll('span, div, p, em, td')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/发表于|发布于|已发表|已群发|\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|(?:今天|昨天)\s*\d{1,2}:\d{2}/.test(t)) {
+            pubLabels++;
+          }
+        }
+        if (rowSnippets.length < 4) {
+          for (const tr of root.querySelectorAll('tr, [role="row"]')) {
+            if (rowSnippets.length >= 4) break;
+            const cls = String(tr.className || '').trim().split(/\s+/).slice(0, 2).join('.').slice(0, 24);
+            const hasImg = tr.querySelector('img') ? 'i' : '';
+            const txtLen = (tr.textContent || '').trim().length;
+            rowSnippets.push(`${cls || 'tr'}:${txtLen}${hasImg}`);
+          }
+        }
+        if (sampleLinks.length < 6) {
+          for (const a of root.querySelectorAll('a[href]')) {
+            const raw = String(a.getAttribute('href') || '');
+            if (!raw || raw === '#' || /^javascript:/i.test(raw)) continue;
+            if (/\/cgi-bin\/(?:home|settingpage|user_tag|masssendpage|appmsg\?t=media|index|logout|filepage|comment|message|misc|merchant)/i.test(raw)) continue;
+            const short = raw.replace(/^https?:\/\//i, '').slice(0, 48);
+            if (!sampleLinks.includes(short)) sampleLinks.push(short);
+            if (sampleLinks.length >= 6) break;
+          }
+        }
+      }
+      wxExtra = ` wxLinks=${wxLinks} massEls=${massEls} wxImgs=${wxImgs} pubLabels=${pubLabels}${rowSnippets.length ? ` tr=[${rowSnippets.join('|')}]` : ''}${sampleLinks.length ? ` a=[${sampleLinks.join('|')}]` : ''}`;
+    }
+    return `path=${window.location.pathname} roots=${roots.length} links=${links} urnLinks=${urnLinks} urnAttrs=${urnAttrs} rows=${rows} articles=${articles} iframes=${iframes} platform=${platform}${xExtra}${fbExtra}${xhsExtra}${douyinExtra}${biliExtra}${wxExtra}`;
   }
 
   function extractReddit() {
@@ -2828,6 +2916,850 @@
     return items;
   }
 
+  function parseBilibiliPostUrl(rawHref) {
+    const url = safeHttpsUrl(rawHref);
+    if (!url) return null;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname;
+    if (!host.endsWith('bilibili.com')) return null;
+    if (/\/platform\/upload-manager|\/upload\/|\/edit\/|\/data\//i.test(path)) return null;
+
+    const opusMatch = /\/opus\/(\d{10,})/.exec(path);
+    if (opusMatch) {
+      return {
+        id: opusMatch[1],
+        url: `https://www.bilibili.com/opus/${opusMatch[1]}`,
+        mediaHint: 'image',
+      };
+    }
+    const bvMatch = /\/video\/(BV[0-9A-Za-z]{8,})/.exec(path);
+    if (bvMatch) {
+      return {
+        id: bvMatch[1],
+        url: `https://www.bilibili.com/video/${bvMatch[1]}`,
+        mediaHint: 'video',
+      };
+    }
+    const avMatch = /\/video\/(av\d{5,})/i.exec(path);
+    if (avMatch) {
+      return {
+        id: avMatch[1],
+        url: `https://www.bilibili.com/video/${avMatch[1]}`,
+        mediaHint: 'video',
+      };
+    }
+    const cvMatch = /\/read\/(cv\d{4,})/i.exec(path);
+    if (cvMatch) {
+      return {
+        id: cvMatch[1],
+        url: `https://www.bilibili.com/read/${cvMatch[1]}`,
+        mediaHint: 'image',
+      };
+    }
+    if (host === 't.bilibili.com') {
+      const dynMatch = /^\/(\d{10,})/.exec(path);
+      if (dynMatch) {
+        return {
+          id: dynMatch[1],
+          url: `https://t.bilibili.com/${dynMatch[1]}`,
+          mediaHint: 'image',
+        };
+      }
+    }
+    return null;
+  }
+
+  function countBilibiliDateMarkers(el) {
+    let count = 0;
+    for (const node of el.querySelectorAll('span, div, p, time, a')) {
+      if (node.children.length > 0) continue;
+      const t = (node.textContent || '').trim();
+      if (
+        /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
+        /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
+        /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
+      ) {
+        count++;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  }
+
+  function countBilibiliPostLinks(el) {
+    const ids = new Set();
+    for (const a of el.querySelectorAll('a[href]')) {
+      const parsed = parseBilibiliPostUrl(a.getAttribute('href'));
+      if (parsed) ids.add(parsed.id);
+      if (ids.size > 1) return ids.size;
+    }
+    return ids.size;
+  }
+
+  function extractBilibiliIdFromCard(card) {
+    const attrs = [
+      'data-opus-id',
+      'data-dyn-id',
+      'data-dynamic-id',
+      'data-bvid',
+      'data-aid',
+      'data-id',
+      'data-row-key',
+      'data-report-id',
+      'data-track-info',
+    ];
+    const readFromEl = (el) => {
+      if (!el || !el.getAttribute) return null;
+      for (const attr of attrs) {
+        const val = el.getAttribute(attr) || '';
+        if (!val) continue;
+        const trimmed = val.trim();
+        if (/^(?:BV[0-9A-Za-z]{8,}|cv\d{4,}|\d{16,22})$/i.test(trimmed)) return trimmed;
+        const m =
+          /"(?:opus_?id|dyn_?id|dynamic_?id|bvid|aid|id)"\s*:\s*"?([A-Za-z0-9]{10,})"?/i.exec(val) ||
+          /\b(BV[0-9A-Za-z]{8,}|cv\d{4,}|\d{17,20})\b/.exec(val);
+        if (m) return m[1];
+      }
+      return null;
+    };
+
+    const direct = readFromEl(card);
+    if (direct) return direct;
+    for (const attr of attrs) {
+      const child = card.querySelector?.(`[${attr}]`);
+      const found = readFromEl(child);
+      if (found) return found;
+    }
+    let anc = card.parentElement;
+    for (let d = 0; d < 3 && anc; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (countBilibiliDateMarkers(anc) > 1 || countBilibiliPostLinks(anc) > 1) break;
+      const found = readFromEl(anc);
+      if (found) return found;
+      anc = anc.parentElement;
+    }
+    for (const a of card.querySelectorAll?.('a[href]') || []) {
+      const parsed = parseBilibiliPostUrl(a.getAttribute('href'));
+      if (parsed) return parsed.id;
+    }
+    return null;
+  }
+
+  function isBilibiliUiNoiseLine(line) {
+    const s = String(line || '').trim();
+    if (!s) return true;
+    if (
+      /^(?:编辑|删除|数据|查看数据|置顶|取消置顶|更多|分享|已发布|已通过|审核中|未通过|已退回|退回|仅自己可见|草稿|定时发布|图文|动态|专栏|视频|全部|全部图文|全部动态|全部稿件|稿件管理|图文管理|动态管理|投稿|上传|查看|推广|必火|申诉|管理|互动管理|edit|delete|data|analytics|more|published|draft|under review|private)$/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:发布于|编辑于|提交于|投稿于|通过于|创建于|定时于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
+    if (/^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(s) && s.length <= 32) return true;
+    if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s)) return true;
+    if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
+    if (
+      /^(?:阅读|播放|浏览|观看|点赞|赞|获赞|评论|收藏|投币|弹幕|分享|转发|涨粉|点击|views?|reads?|plays?|likes?|comments?|shares?|collects?)\s*[:：]?\s*\d/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:阅读|播放|浏览|观看|点赞|评论|收藏|投币|弹幕|分享|转发)$/.test(s)) return true;
+    return false;
+  }
+
+  function extractBilibiliTitleFromCard(card) {
+    const preferred = card.querySelectorAll(
+      '.meta-title, .article-title, .opus-title, .title, [class*="title" i], h3, h4, a[href*="/opus/"], a[href*="/video/"], a[href*="/read/"]'
+    );
+    for (const el of preferred) {
+      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i]')) continue;
+      const txt = cleanText(el.textContent, 120);
+      if (txt && txt.length >= 2 && !isBilibiliUiNoiseLine(txt)) return txt;
+    }
+    const rawLines = String(card.innerText || card.textContent || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isBilibiliUiNoiseLine(l));
+    if (rawLines.length > 0) return cleanText(rawLines[0], 120);
+    const imgAlt = cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
+    if (imgAlt && !isBilibiliUiNoiseLine(imgAlt)) return imgAlt;
+    return '';
+  }
+
+  function extractBilibiliMetricsFromCard(card, rawText) {
+    let views = extractMetricByKeywords(rawText, ['阅读', '播放', '浏览', '观看', 'reads?', 'views?', 'plays?']);
+    let likes = extractMetricByKeywords(rawText, ['点赞', '获赞', '赞', 'likes?']);
+    let comments = extractMetricByKeywords(rawText, ['评论', 'comments?']);
+    let shares = extractMetricByKeywords(rawText, ['转发', '分享', 'shares?']);
+
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const labeledChunks = Array.from(card.querySelectorAll('[aria-label], [title]'))
+        .map((el) => `${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''}`)
+        .filter((s) => /阅读|播放|浏览|点赞|赞|评论|分享|转发|read|view|play|like|comment|share/i.test(s))
+        .join(' ');
+      if (labeledChunks) {
+        views = extractMetricByKeywords(labeledChunks, ['阅读', '播放', '浏览', 'reads?', 'views?', 'plays?']);
+        likes = extractMetricByKeywords(labeledChunks, ['点赞', '获赞', '赞', 'likes?']);
+        comments = extractMetricByKeywords(labeledChunks, ['评论', 'comments?']);
+        shares = extractMetricByKeywords(labeledChunks, ['转发', '分享', 'shares?']);
+      }
+    }
+
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const metricRow = card.querySelector?.(
+        '.meta-footer, .meta-view, [class*="opus-card-bottom"], [class*="article-card-meta"], [class*="info-footer"], [class*="meta-status"], [class*="stat"], [class*="data-list"], [class*="count"]'
+      );
+      if (metricRow) {
+        const nums = [];
+        for (const el of metricRow.querySelectorAll('span, div')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
+            nums.push(parseCompactCount(t));
+          }
+        }
+        if (nums.length >= 3) {
+          views = nums[0] || 0;
+          likes = nums[1] || 0;
+          comments = nums[2] || 0;
+          shares = nums[3] || 0;
+        }
+      }
+    }
+    return { views, likes, comments, shares };
+  }
+
+  function detectBilibiliStatusFromCard(rawText) {
+    const lines = String(rawText || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      if (/^(?:草稿|定时发布)$/.test(line)) return 'draft';
+      if (/^(?:仅自己可见)$/.test(line)) return 'private';
+      if (/^(?:审核中|未通过|已退回|退回|申诉中)$/.test(line)) return 'under_review';
+    }
+    return 'published';
+  }
+
+  function buildBilibiliItemFromCard(card, pageCanonicalUrl, forcedParsed) {
+    const rawText = String(card.innerText || card.textContent || '');
+    const title = extractBilibiliTitleFromCard(card);
+    const itemId = forcedParsed?.id || extractBilibiliIdFromCard(card);
+    const imgs = Array.from(card.querySelectorAll?.('img') || []).filter((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      if (!src || /avatar|face|emoji|icon|logo|1x1/i.test(src)) return false;
+      const r = img.getBoundingClientRect();
+      return r.width === 0 || (r.width >= 40 && r.height >= 40);
+    });
+    const thumbImg = imgs[0] || null;
+    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const timeEl = card.querySelector?.(
+      'time[datetime], .time, .date, [class*="publish-time" i], [class*="pubdate" i], [class*="time" i], [class*="date" i]'
+    );
+    const dateLineMatch =
+      /(?:发布于|编辑于|提交于|投稿于|通过于|published|posted)\s*[:：]?\s*([^\n]{4,36})/i.exec(rawText) ||
+      /(\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}(?:\s*日)?(?:\s+\d{1,2}:\d{2})?)/.exec(rawText);
+    const publishedAt =
+      parseDateIso(timeEl?.getAttribute?.('datetime') || timeEl?.textContent) ||
+      (dateLineMatch ? parseDateIso(dateLineMatch[1]) : null) ||
+      parseDateIso(rawText) ||
+      '';
+
+    const isOpusPage = /\/opus(?:\/|$|\?)/i.test(window.location.pathname);
+    const isVideo =
+      forcedParsed?.mediaHint === 'video' ||
+      (!forcedParsed && !isOpusPage && Boolean(card.querySelector?.('video')));
+
+    let externalUrl = forcedParsed?.url || '';
+    if (!externalUrl && itemId) {
+      if (/^BV/i.test(itemId) || /^av\d+$/i.test(itemId)) {
+        externalUrl = `https://www.bilibili.com/video/${itemId}`;
+      } else if (/^cv\d+$/i.test(itemId)) {
+        externalUrl = `https://www.bilibili.com/read/${itemId}`;
+      } else if (/^\d{10,}$/.test(itemId)) {
+        externalUrl = `https://www.bilibili.com/opus/${itemId}`;
+      }
+    }
+
+    const hashSeed = `${pageCanonicalUrl}:${title.slice(0, 120)}:${publishedAt}:${(thumbnailUrl || '').slice(-48)}`;
+    const hashId = hashTextKey(hashSeed);
+    const finalId = itemId || `bili_${hashId}`;
+    const finalUrl = externalUrl || pageCanonicalUrl;
+    const externalKey = externalUrl ? `url:${externalUrl}` : `bili:${pageCanonicalUrl}:${hashId}`;
+
+    const cleanBodyLines = rawText
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isBilibiliUiNoiseLine(l));
+    const excerpt = cleanPreviewText(cleanBodyLines.join('\n') || title, 1200);
+
+    return {
+      platform: 'bilibili',
+      externalKey,
+      externalId: finalId,
+      externalUrl: finalUrl,
+      title: title || `Bilibili Post ${finalId}`,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: isVideo ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: detectBilibiliStatusFromCard(rawText),
+      metrics: extractBilibiliMetricsFromCard(card, rawText),
+      publishedAt,
+    };
+  }
+
+  function findBilibiliCardForLink(linkEl) {
+    const preferred = linkEl.closest?.(
+      'article, tr, .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="video-card"], [class*="archive-item"], [class*="list-item"], li'
+    );
+    if (preferred && countBilibiliPostLinks(preferred) <= 1 && countBilibiliDateMarkers(preferred) <= 1) {
+      return preferred;
+    }
+    let cur = linkEl;
+    let best = linkEl.parentElement || linkEl;
+    for (let d = 0; d < 8 && cur && cur.parentElement; d++) {
+      const p = cur.parentElement;
+      if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+      if (p.querySelector('h1, nav, [role="tablist"]')) break;
+      if (countBilibiliPostLinks(p) > 1 || countBilibiliDateMarkers(p) > 1) break;
+      best = p;
+      cur = p;
+    }
+    return best;
+  }
+
+  function extractBilibili() {
+    const items = [];
+    const roots = collectSyncRoots(document);
+    const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+    const isCreatorPage = /member\.bilibili\.com/i.test(window.location.hostname);
+
+    // Pass 1: /opus/, /video/BV, /video/av, /read/cv, t.bilibili.com/ links across all roots
+    for (const root of roots) {
+      for (const a of root.querySelectorAll('a[href]')) {
+        if (a.closest('nav, header, [class*="sidebar" i], [class*="tab" i]')) continue;
+        const parsed = parseBilibiliPostUrl(a.getAttribute('href'));
+        if (!parsed) continue;
+        const card = findBilibiliCardForLink(a);
+        items.push(buildBilibiliItemFromCard(card, pageCanonicalUrl, parsed));
+      }
+    }
+
+    // Pass 2: linkless creator cards on member.bilibili.com (e.g. /platform/upload-manager/opus)
+    if (items.length === 0) {
+      const cardCandidates = [];
+      for (const root of roots) {
+        const els = root.querySelectorAll(
+          'article, [data-opus-id], [data-dyn-id], [data-dynamic-id], [data-bvid], .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="article-item"], [class*="video-card"], [class*="archive-item"], [class*="dynamic-card"], [class*="list-item"], [class*="content-item"], [class*="manage-item"]'
+        );
+        for (const el of els) {
+          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
+            continue;
+          }
+          if (el.querySelector('h1, [role="tablist"]')) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && (r.width < 120 || r.height < 48)) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length < 4) continue;
+          if (countBilibiliDateMarkers(el) > 1) continue;
+          cardCandidates.push(el);
+        }
+      }
+      const candSet = new Set(cardCandidates);
+      const singleCards = cardCandidates.filter((el) => {
+        for (const other of cardCandidates) {
+          if (other !== el && el.contains(other)) return false;
+        }
+        return candSet.has(el);
+      });
+      for (const card of singleCards) {
+        const txt = (card.textContent || '').trim();
+        const hasMediaOrMeta = Boolean(
+          card.querySelector('img, video, time, [class*="title" i], [class*="time" i], [class*="date" i]')
+        );
+        const hasActionOrDate =
+          /发布于|投稿于|编辑|删除|置顶|阅读|播放|点赞|评论|转发|分享|仅自己可见|已发布|审核中|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/i.test(
+            txt
+          ) || Boolean(extractBilibiliIdFromCard(card));
+        if (!hasMediaOrMeta || !hasActionOrDate) continue;
+        if (isCreatorPage && /^(?:全部|全部图文|全部动态|稿件管理|图文管理|投稿|上传)$/.test(txt)) {
+          continue;
+        }
+        items.push(buildBilibiliItemFromCard(card, pageCanonicalUrl, null));
+      }
+    }
+
+    // Pass 3: structural fallback anchored on date/publish labels
+    if (items.length === 0) {
+      const seenCards = new Set();
+      for (const root of roots) {
+        const anchors = [];
+        for (const el of root.querySelectorAll('span, div, p, time, a')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (
+            /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
+            /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
+            /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
+          ) {
+            anchors.push(el);
+          }
+        }
+        for (const anchor of anchors) {
+          if (anchor.closest('nav, header')) continue;
+          let cur = anchor;
+          let best = null;
+          for (let d = 0; d < 10 && cur && cur.parentElement; d++) {
+            const p = cur.parentElement;
+            if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+            if (p.querySelector('h1, nav, [role="tablist"]')) break;
+            if (countBilibiliDateMarkers(p) > 1) break;
+            const hasMediaOrActions = Boolean(
+              (p.querySelector('img, video') && /(?:编辑|删除|数据|置顶|阅读|播放|点赞|评论|转发|查看)/.test(p.textContent || '')) ||
+                /(?:编辑|删除)/.test(p.textContent || '') && /(?:阅读|播放|点赞|评论|转发)/.test(p.textContent || '')
+            );
+            if (hasMediaOrActions) best = p;
+            cur = p;
+          }
+          if (!best || seenCards.has(best)) continue;
+          seenCards.add(best);
+          items.push(buildBilibiliItemFromCard(best, pageCanonicalUrl, null));
+        }
+      }
+    }
+
+    return items;
+  }
+
+  function parseWechatArticleUrl(rawHref) {
+    if (!rawHref || typeof rawHref !== 'string') return null;
+    const upgraded = rawHref.trim().replace(/^http:\/\/mp\.weixin\.qq\.com\//i, 'https://mp.weixin.qq.com/');
+    const url = safeHttpsUrl(upgraded);
+    if (!url) return null;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return null;
+    }
+    if (parsed.hostname.toLowerCase() !== 'mp.weixin.qq.com') return null;
+    if (/^\/cgi-bin\//i.test(parsed.pathname)) return null;
+
+    const shortMatch = /^\/s\/([A-Za-z0-9_-]{8,})/.exec(parsed.pathname);
+    if (shortMatch) {
+      return {
+        id: shortMatch[1],
+        url: `https://mp.weixin.qq.com/s/${shortMatch[1]}`,
+      };
+    }
+
+    if (parsed.pathname === '/s') {
+      const biz = parsed.searchParams.get('__biz') || '';
+      const mid = parsed.searchParams.get('mid') || '';
+      const idx = parsed.searchParams.get('idx') || '1';
+      const sn = parsed.searchParams.get('sn') || '';
+      if (!mid && !sn) return null;
+      const keep = new URLSearchParams();
+      if (biz) keep.set('__biz', biz);
+      if (mid) keep.set('mid', mid);
+      if (idx) keep.set('idx', idx);
+      if (sn) keep.set('sn', sn);
+      const id = mid ? `${mid}_${idx}` : sn.slice(0, 24);
+      return {
+        id,
+        url: `https://mp.weixin.qq.com/s?${keep.toString()}`,
+      };
+    }
+
+    return null;
+  }
+
+  function isInsideWechatIgnoredChrome(el) {
+    return Boolean(
+      el.closest?.(
+        'header, nav, .weui-desktop-layout__side, .weui-desktop-head, .weui-desktop-menu, [class*="sidebar" i], [class*="menu" i], [class*="notice" i], [class*="announcement" i], [class*="banner" i], [class*="guide" i], [class*="footer" i]'
+      )
+    );
+  }
+
+  function countWechatDateMarkers(el) {
+    let count = 0;
+    for (const node of el.querySelectorAll('span, div, p, em, time, td')) {
+      if (node.children.length > 0) continue;
+      const t = (node.textContent || '').trim();
+      if (
+        /^(?:发表于|发布于|更新于|已发表|已群发)\s*\d/i.test(t) ||
+        /\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(t) ||
+        /^(?:今天|昨天|前天|星期[一二三四五六日天])\s*\d{1,2}:\d{2}/.test(t) ||
+        /^\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t)
+      ) {
+        count++;
+        if (count > 1) return count;
+      }
+    }
+    return count;
+  }
+
+  function countWechatArticleLinks(el) {
+    const ids = new Set();
+    for (const a of el.querySelectorAll('a[href]')) {
+      const parsed = parseWechatArticleUrl(a.getAttribute('href'));
+      if (parsed) ids.add(parsed.id);
+      if (ids.size > 1) return ids.size;
+    }
+    return ids.size;
+  }
+
+  function extractWechatIdFromCard(card) {
+    const attrs = ['data-appmsgid', 'data-msgid', 'data-mid', 'data-id', 'data-row-key'];
+    const readFromEl = (el) => {
+      if (!el || !el.getAttribute) return null;
+      for (const attr of attrs) {
+        const val = (el.getAttribute(attr) || '').trim();
+        if (val && /^[A-Za-z0-9_-]{4,40}$/.test(val)) return val;
+      }
+      return null;
+    };
+    const direct = readFromEl(card);
+    if (direct) return direct;
+    for (const attr of attrs) {
+      const found = readFromEl(card.querySelector?.(`[${attr}]`));
+      if (found) return found;
+    }
+    let anc = card.parentElement;
+    for (let d = 0; d < 2 && anc; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (countWechatDateMarkers(anc) > 1 || countWechatArticleLinks(anc) > 1) break;
+      const found = readFromEl(anc);
+      if (found) return found;
+      anc = anc.parentElement;
+    }
+    for (const a of card.querySelectorAll?.('a[href]') || []) {
+      const parsed = parseWechatArticleUrl(a.getAttribute('href'));
+      if (parsed) return parsed.id;
+    }
+    return null;
+  }
+
+  function isWechatUiNoiseLine(line) {
+    const s = String(line || '').trim();
+    if (!s) return true;
+    if (
+      /^(?:编辑|删除|群发|发表|已发表|已群发|未群发|草稿|草稿箱|定时发表|预览|数据|查看数据|转载|置顶|取消置顶|设为星标|更多|复制链接|分享|查看|全部|查看全部|近期发表|最近发表|创作|新的创作|立即创作|图文消息|图文|文字|图片|视频|音频|合集|留言|赞赏|原创|未原创|已删除|发表失败|审核中|未通过|开启留言|关闭留言|评论|回复|详情|官方公告|系统消息|暂无|暂无数据|edit|delete|data|preview|more|published|draft)$/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:发表于|发布于|编辑于|更新于|已发表|已群发|定时于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
+    if (/^(?:今天|昨天|前天|星期[一二三四五六日天])\s*(?:\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(s) && s.length <= 32) return true;
+    if (/^\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^\d{1,2}:\d{2}$/.test(s)) return true;
+    if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
+    if (
+      /^(?:阅读|阅读数|浏览|点赞|赞|在看|喜欢|留言|评论|收藏|分享|转发|赞赏|送达|views?|reads?|likes?|comments?|shares?)\s*[:：]?\s*\d/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    if (/^(?:阅读|阅读数|浏览|点赞|在看|喜欢|留言|评论|收藏|分享|转发|赞赏|送达)$/.test(s)) return true;
+    return false;
+  }
+
+  function parseWechatDateText(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (/今天|today/i.test(s)) {
+      const d = new Date();
+      const hm = /(\d{1,2}):(\d{2})/.exec(s);
+      if (hm) d.setHours(Number(hm[1]), Number(hm[2]), 0, 0);
+      return d.toISOString();
+    }
+    return parseDateIso(s);
+  }
+
+  function extractWechatDateFromCard(card, rawText) {
+    const timeEl = card.querySelector?.(
+      '.weui-desktop-mass__time, .publish_time, time[datetime], [class*="time" i], [class*="date" i]'
+    );
+    const timeText = timeEl?.getAttribute?.('datetime') || timeEl?.textContent || '';
+    if (timeText) {
+      const parsed = parseWechatDateText(timeText);
+      if (parsed) return parsed;
+    }
+    const lineMatch =
+      /(?:发表于|发布于|更新于|已发表|已群发)\s*[:：]?\s*([^\n]{2,32})/.exec(rawText) ||
+      /((?:今天|昨天|前天|星期[一二三四五六日天])\s*\d{1,2}:\d{2})/.exec(rawText) ||
+      /(\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}(?:\s*日)?(?:\s+\d{1,2}:\d{2})?)/.exec(rawText) ||
+      /(\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s+\d{1,2}:\d{2})?)/.exec(rawText);
+    if (lineMatch) {
+      const parsed = parseWechatDateText(lineMatch[1]);
+      if (parsed) return parsed;
+    }
+    return parseWechatDateText(rawText) || '';
+  }
+
+  function extractWechatTitleFromCard(card) {
+    const preferred = card.querySelectorAll(
+      '.weui-desktop-mass-appmsg__title, .weui-desktop-mass-media__title, .appmsg_title, .publish_title, .title, [class*="title" i], a[href*="/s/"], a[href*="/s?"], h3, h4'
+    );
+    for (const el of preferred) {
+      if (isInsideWechatIgnoredChrome(el)) continue;
+      const txt = cleanText(el.textContent, 120);
+      if (txt && txt.length >= 2 && !isWechatUiNoiseLine(txt)) return txt;
+    }
+    const rawLines = String(card.innerText || card.textContent || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isWechatUiNoiseLine(l));
+    if (rawLines.length > 0) return cleanText(rawLines[0], 120);
+    const imgAlt = cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
+    if (imgAlt && !isWechatUiNoiseLine(imgAlt)) return imgAlt;
+    return '';
+  }
+
+  function extractWechatMetricsFromCard(card, rawText) {
+    let views = extractMetricByKeywords(rawText, ['阅读数', '阅读', '浏览', 'reads?', 'views?']);
+    let likes = extractMetricByKeywords(rawText, ['点赞', '赞', '在看', '喜欢', 'likes?']);
+    let comments = extractMetricByKeywords(rawText, ['留言', '评论', 'comments?']);
+    let shares = extractMetricByKeywords(rawText, ['分享', '转发', 'shares?']);
+
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const labeledChunks = Array.from(card.querySelectorAll('[aria-label], [title]'))
+        .map((el) => `${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''}`)
+        .filter((s) => /阅读|浏览|点赞|在看|赞|留言|评论|分享|转发|read|view|like|comment|share/i.test(s))
+        .join(' ');
+      if (labeledChunks) {
+        views = extractMetricByKeywords(labeledChunks, ['阅读数', '阅读', '浏览', 'reads?', 'views?']);
+        likes = extractMetricByKeywords(labeledChunks, ['点赞', '赞', '在看', 'likes?']);
+        comments = extractMetricByKeywords(labeledChunks, ['留言', '评论', 'comments?']);
+        shares = extractMetricByKeywords(labeledChunks, ['分享', '转发', 'shares?']);
+      }
+    }
+
+    // Fallback for icon-only data rows inside WeChat MP mass/publish items
+    if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
+      const dataEl = card.querySelector?.(
+        '.weui-desktop-mass-appmsg__data, .appmsg-data, .publish_data, [class*="appmsg__data"], [class*="meta-data"], [class*="stat"], [class*="data-list"]'
+      );
+      if (dataEl) {
+        const nums = [];
+        for (const el of dataEl.querySelectorAll('span, div, em')) {
+          if (el.children.length > 0) continue;
+          const t = (el.textContent || '').trim();
+          if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
+            nums.push(parseCompactCount(t));
+          }
+        }
+        if (nums.length >= 3) {
+          views = nums[0] || 0;
+          likes = nums[1] || 0;
+          comments = nums[2] || 0;
+          shares = nums[3] || 0;
+        }
+      }
+    }
+    return { views, likes, comments, shares };
+  }
+
+  function detectWechatStatusFromCard(rawText) {
+    const lines = String(rawText || '')
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      if (/^(?:草稿|定时发表|定时发送)$/.test(line)) return 'draft';
+      if (/^(?:审核中|未通过|发表失败|群发失败)$/.test(line)) return 'under_review';
+    }
+    return 'published';
+  }
+
+  function buildWechatItemFromCard(card, pageCanonicalUrl, forcedParsed) {
+    const rawText = String(card.innerText || card.textContent || '');
+    const title = extractWechatTitleFromCard(card);
+    const itemId = forcedParsed?.id || extractWechatIdFromCard(card);
+    const imgs = Array.from(card.querySelectorAll?.('img') || []).filter((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      if (!src || /avatar|headimg|emoji|icon|logo|1x1/i.test(src)) return false;
+      const r = img.getBoundingClientRect();
+      return r.width === 0 || (r.width >= 36 && r.height >= 36);
+    });
+    const thumbImg = imgs[0] || null;
+    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const publishedAt = extractWechatDateFromCard(card, rawText);
+
+    const hashSeed = `${pageCanonicalUrl}:${title.slice(0, 120)}:${publishedAt}:${(thumbnailUrl || '').slice(-48)}`;
+    const hashId = hashTextKey(hashSeed);
+    const finalId = itemId || `wx_${hashId}`;
+    const externalUrl = forcedParsed?.url || pageCanonicalUrl;
+    const externalKey = forcedParsed?.url
+      ? `url:${forcedParsed.url}`
+      : itemId
+        ? `wx:${itemId}`
+        : `wx:${pageCanonicalUrl}:${hashId}`;
+
+    const cleanBodyLines = rawText
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 2 && !isWechatUiNoiseLine(l));
+    const excerpt = cleanPreviewText(cleanBodyLines.join('\n') || title, 1200);
+
+    return {
+      platform: 'wechat_mp',
+      externalKey,
+      externalId: finalId,
+      externalUrl,
+      title: title || `WeChat Article ${finalId}`,
+      excerpt,
+      thumbnailUrl: thumbnailUrl || undefined,
+      mediaType: card.querySelector?.('video') ? 'video' : thumbnailUrl ? 'image' : 'text',
+      platformStatus: detectWechatStatusFromCard(rawText),
+      metrics: extractWechatMetricsFromCard(card, rawText),
+      publishedAt,
+    };
+  }
+
+  function findWechatCardForLink(linkEl) {
+    const preferred = linkEl.closest?.(
+      '.weui-desktop-mass__item, .publish_item, .weui-desktop-mass-appmsg__bd, .appmsg_item, .weui-desktop-media__item, .weui-desktop-table__row, tr, li, [class*="publish_item"], [class*="publish-item"], [class*="mass__item"], [class*="mass-item"]'
+    );
+    if (preferred && countWechatArticleLinks(preferred) <= 1 && countWechatDateMarkers(preferred) <= 1) {
+      return preferred;
+    }
+    let cur = linkEl;
+    let best = linkEl.parentElement || linkEl;
+    for (let d = 0; d < 7 && cur && cur.parentElement; d++) {
+      const p = cur.parentElement;
+      if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+      if (isInsideWechatIgnoredChrome(p)) break;
+      if (countWechatArticleLinks(p) > 1 || countWechatDateMarkers(p) > 1) break;
+      best = p;
+      cur = p;
+    }
+    return best;
+  }
+
+  function isWechatSummaryOrEmptyCard(txt) {
+    return /^(?:总用户数|昨日新增|昨日阅读|净增关注|昨日消息|累计用户|暂无|暂无数据|查看全部|新的创作|立即创作|发布|官方公告|系统消息|更多)/.test(
+      txt
+    );
+  }
+
+  function extractWechatMp() {
+    const items = [];
+    const roots = collectSyncRoots(document);
+    const pageCanonicalUrl = `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+
+    // Pass 1: /s/<code> or /s?__biz=...&mid=...&idx=...&sn=... links across all roots
+    for (const root of roots) {
+      for (const a of root.querySelectorAll('a[href*="/s/"], a[href*="/s?"]')) {
+        if (isInsideWechatIgnoredChrome(a)) continue;
+        const parsed = parseWechatArticleUrl(a.getAttribute('href'));
+        if (!parsed) continue;
+        const card = findWechatCardForLink(a);
+        const title = extractWechatTitleFromCard(card);
+        if (!title && !card.querySelector('img')) continue;
+        items.push(buildWechatItemFromCard(card, pageCanonicalUrl, parsed));
+      }
+    }
+
+    // Pass 2: WeChat MP /cgi-bin/home & publish list cards/rows (even without /s/ hrefs)
+    if (items.length === 0) {
+      const cardCandidates = [];
+      for (const root of roots) {
+        const els = root.querySelectorAll(
+          '.weui-desktop-mass__item, .publish_item, .weui-desktop-mass-appmsg__bd, .weui-desktop-media__item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"]'
+        );
+        for (const el of els) {
+          if (isInsideWechatIgnoredChrome(el)) continue;
+          if (el.closest('thead') || (el.tagName === 'TR' && el.querySelectorAll('td').length === 0)) continue;
+          if (el.querySelector('h1, [role="tablist"]')) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length < 4) continue;
+          if (isWechatSummaryOrEmptyCard(txt)) continue;
+          if (countWechatDateMarkers(el) > 1) continue;
+          cardCandidates.push(el);
+        }
+      }
+      const candSet = new Set(cardCandidates);
+      const singleCards = cardCandidates.filter((el) => {
+        for (const other of cardCandidates) {
+          if (other !== el && el.contains(other)) return false;
+        }
+        return candSet.has(el);
+      });
+      for (const card of singleCards) {
+        const txt = (card.textContent || '').trim();
+        const title = extractWechatTitleFromCard(card);
+        if (!title) continue;
+        const hasSignal = Boolean(
+          card.querySelector('img, [data-appmsgid], [data-msgid]') ||
+            /(?:发表于|发布于|已发表|已群发|阅读|点赞|在看|留言|分享|转发|编辑|删除|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*日|(?:今天|昨天)\s*\d{1,2}:\d{2})/.test(
+              txt
+            )
+        );
+        if (!hasSignal) continue;
+        items.push(buildWechatItemFromCard(card, pageCanonicalUrl, null));
+      }
+    }
+
+    // Pass 3: structural fallback anchored on "已发表" / "已群发" / "发表于" / date leaf nodes
+    if (items.length === 0) {
+      const seenCards = new Set();
+      for (const root of roots) {
+        const anchors = [];
+        for (const el of root.querySelectorAll('span, div, p, em, td')) {
+          if (el.children.length > 0) continue;
+          if (isInsideWechatIgnoredChrome(el)) continue;
+          const t = (el.textContent || '').trim();
+          if (
+            /^(?:已发表|已群发|发表于|发布于)/.test(t) ||
+            /^(?:今天|昨天|前天|星期[一二三四五六日天])\s*\d{1,2}:\d{2}/.test(t) ||
+            /^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(t)
+          ) {
+            anchors.push(el);
+          }
+        }
+        for (const anchor of anchors) {
+          let cur = anchor;
+          let best = null;
+          for (let d = 0; d < 9 && cur && cur.parentElement; d++) {
+            const p = cur.parentElement;
+            if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
+            if (isInsideWechatIgnoredChrome(p) || p.querySelector('h1, nav, [role="tablist"]')) break;
+            if (countWechatDateMarkers(p) > 1) break;
+            const txt = (p.textContent || '').trim();
+            if (isWechatSummaryOrEmptyCard(txt)) break;
+            const hasMediaOrMetrics = Boolean(
+              p.querySelector('img') || /(?:阅读|点赞|在看|留言|分享|转发|编辑|删除)/.test(txt)
+            );
+            if (hasMediaOrMetrics) best = p;
+            cur = p;
+          }
+          if (!best || seenCards.has(best)) continue;
+          seenCards.add(best);
+          const title = extractWechatTitleFromCard(best);
+          if (!title) continue;
+          items.push(buildWechatItemFromCard(best, pageCanonicalUrl, null));
+        }
+      }
+    }
+
+    return items;
+  }
+
   const platform = detectPlatform(window.location.href);
   if (!platform) {
     return {
@@ -2866,22 +3798,10 @@
       rawItems = extractDouyin();
       break;
     case 'bilibili':
-      rawItems = extractChineseCreatorList(
-        'bilibili',
-        'a[href*="/video/BV"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]',
-        /(BV[0-9A-Za-z]+|cv\d+|\d{10,})/,
-        'https://www.bilibili.com/video/',
-        ['播放', '阅读', 'views']
-      );
+      rawItems = extractBilibili();
       break;
     case 'wechat_mp':
-      rawItems = extractChineseCreatorList(
-        'wechat_mp',
-        'a[href*="mp.weixin.qq.com/s"]',
-        /\/s\/([A-Za-z0-9_-]+)/,
-        'https://mp.weixin.qq.com/s/',
-        ['阅读', '浏览', 'views']
-      );
+      rawItems = extractWechatMp();
       break;
   }
 

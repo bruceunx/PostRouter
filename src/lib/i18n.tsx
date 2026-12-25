@@ -104,7 +104,7 @@ const en = {
     'Content Review': 'Content',
     Compliance: 'Content',
     'Personal Focus': 'Personal',
-    Admin: 'Admin',
+    Admin: 'Other',
   } as Record<TaskCategory, string>,
   taskPriority: {
     high: 'high',
@@ -513,7 +513,7 @@ const zh: Dict = {
     'Content Review': '内容',
     Compliance: '内容',
     'Personal Focus': '个人',
-    Admin: '日常',
+    Admin: '其他',
   },
   taskPriority: {
     high: '高',

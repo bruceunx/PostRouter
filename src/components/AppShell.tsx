@@ -114,13 +114,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <div className="px-4 pt-4 pb-1">
-          <div className="px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">
-            {data.workspaceName}
-          </div>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5" aria-label="Main navigation">
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
           {groups.map((group) => (
             <div key={group}>
               <div className="mb-1.5 px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">

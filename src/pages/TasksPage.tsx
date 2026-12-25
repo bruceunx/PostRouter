@@ -27,7 +27,7 @@ export function TasksPage() {
   const { lang, t } = useI18n();
   const { data, addTask, updateTask, deleteTask, notify } = useWorkspace();
   const [view, setView] = useState<'table' | 'board'>('table');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | TaskCategory>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'content' | 'personal' | 'admin'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'dueAt', desc: false }]);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -61,7 +61,18 @@ export function TasksPage() {
 
   const filteredTasks = useMemo(
     () =>
-      data.tasks.filter((t) => categoryFilter === 'all' || t.category === categoryFilter),
+      data.tasks.filter((task) => {
+        if (categoryFilter === 'all') return true;
+        if (categoryFilter === 'content') {
+          return (
+            task.category === 'Campaign' ||
+            task.category === 'Content Review' ||
+            task.category === 'Compliance'
+          );
+        }
+        if (categoryFilter === 'personal') return task.category === 'Personal Focus';
+        return task.category === 'Admin';
+      }),
     [categoryFilter, data.tasks]
   );
 
@@ -216,23 +227,28 @@ export function TasksPage() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
-          {(['all', 'Campaign', 'Content Review', 'Compliance', 'Personal Focus', 'Admin'] as const).map(
-            (cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={cn(
-                  'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
-                  categoryFilter === cat
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
-                )}
-              >
-                {cat === 'all' ? t.common.all : t.taskCategory[cat]}
-              </button>
-            )
-          )}
+          {(
+            [
+              { id: 'all', label: t.common.all },
+              { id: 'content', label: t.taskCategory.Campaign },
+              { id: 'personal', label: t.taskCategory['Personal Focus'] },
+              { id: 'admin', label: t.taskCategory.Admin },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategoryFilter(tab.id)}
+              className={cn(
+                'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                categoryFilter === tab.id
+                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
@@ -410,8 +426,6 @@ export function TasksPage() {
                   >
                     <option value="Personal Focus">{t.taskCategory['Personal Focus']}</option>
                     <option value="Campaign">{t.taskCategory.Campaign}</option>
-                    <option value="Content Review">{t.taskCategory['Content Review']}</option>
-                    <option value="Compliance">{t.taskCategory.Compliance}</option>
                     <option value="Admin">{t.taskCategory.Admin}</option>
                   </Select>
                 </div>

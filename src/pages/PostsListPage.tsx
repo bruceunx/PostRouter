@@ -170,7 +170,7 @@ export function PostsListPage() {
   const handleExportCsv = () => {
     exportRowsToCsv(
       'postrouter-posts.csv',
-      ['Title', 'Campaign', 'Status', 'AI Generated', 'Variants', 'Statuses', 'Scheduled UTC'],
+      ['Title', 'Topic', 'Status', 'AI Generated', 'Variants', 'Statuses', 'Scheduled UTC'],
       filteredPosts.map((p) => [
         p.title,
         p.campaign,

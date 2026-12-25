@@ -73,7 +73,7 @@ export function PostEditorPage({
   const newPostForm = useForm({
     defaultValues: {
       title: '',
-      campaign: 'Q1 2027 Campaigns',
+      campaign: '',
       body: '',
       tagsText: '',
       primaryUrl: '',
@@ -368,7 +368,7 @@ export function PostEditorPage({
                     <Input
                       value={field.state.value}
                       onChange={(e) => field.handleChange(e.target.value)}
-                      placeholder={lang === 'zh' ? '活动名称或内容栏目' : 'Campaign or pillar'}
+                      placeholder={lang === 'zh' ? '例如：教程、随笔、产品更新' : 'e.g. Tutorial, Notes, Product'}
                     />
                   </div>
                 )}
@@ -402,7 +402,7 @@ export function PostEditorPage({
                     placeholder={
                       lang === 'zh'
                         ? '撰写主内容文案，下一步可按各平台独立调整语气、链接与字数。'
-                        : 'Write the master post copy. You will customize tone, links, and length per platform next.'
+                        : 'Write your main post. You can adjust it for each platform next.'
                     }
                   />
                 </div>

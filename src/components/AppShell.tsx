@@ -62,14 +62,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeTitles: Record<string, string> = {
     '/dashboard': t.nav.overview,
     '/posts': t.nav.posts,
-    '/posts/new': t.nav.newMasterPost,
-    '/calendar': t.nav.publishingCalendar,
-    '/tasks': t.nav.workTasksTitle,
-    '/feed': t.nav.allPublishedFeed,
+    '/posts/new': t.nav.newPost,
+    '/calendar': t.nav.calendar,
+    '/tasks': t.nav.tasks,
+    '/feed': t.nav.feed,
     '/media': t.nav.media,
-    '/platforms': t.nav.platformMatrixTitle,
-    '/extension': t.nav.extensionRulesTitle,
-    '/settings': t.nav.settingsTitle,
+    '/platforms': t.nav.platforms,
+    '/extension': t.nav.extension,
+    '/settings': t.nav.settings,
   };
 
   const breadcrumbLabel =

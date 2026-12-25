@@ -1201,11 +1201,34 @@
       let pubLabels = 0;
       let editBtns = 0;
       let xOriginFrames = 0;
-      const sampleLinks = [];
+      let bodyLen = 0;
+      const postLinkDiag = [];
       for (const root of roots) {
-        biliPostLinks += root.querySelectorAll('a[href*="/opus/"], a[href*="/video/BV"], a[href*="/video/av"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]').length;
+        const rootText = root.body ? root.body.textContent : root.textContent;
+        bodyLen += (rootText || '').trim().length;
+        const matchedLinks = root.querySelectorAll('a[href*="/opus/"], a[href*="/video/BV"], a[href*="/video/av"], a[href*="/read/cv"], a[href*="t.bilibili.com/"]');
+        biliPostLinks += matchedLinks.length;
+        for (const a of matchedLinks) {
+          if (postLinkDiag.length >= 6) break;
+          const raw = String(a.getAttribute('href') || '').split('?')[0].replace(/^https?:\/\//i, '').slice(0, 40);
+          let reason = 'ok';
+          if (isInsideBilibiliNavChrome(a)) {
+            const blocker = a.closest('nav, header, [role="tablist"], [class*="sidebar" i], [class*="nav-header" i], [class*="mini-header" i], [class*="side-menu" i]');
+            reason = `nav:${(blocker?.tagName || '').toLowerCase()}.${String(blocker?.className || '').trim().split(/\s+/)[0].slice(0, 16)}`;
+          } else if (!parseBilibiliPostUrl(a.getAttribute('href'))) {
+            reason = 'parse';
+          } else {
+            const card = findBilibiliCardForLink(a);
+            const title =
+              extractBilibiliTitleFromCard(card) ||
+              cleanText(a.getAttribute('title'), 120) ||
+              cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
+            if (!title && !card.querySelector('img, svg')) reason = 'empty';
+          }
+          postLinkDiag.push(`${raw}[${reason}]`);
+        }
         cardEls += root.querySelectorAll(
-          '[data-opus-id], [data-dyn-id], [data-bvid], .article-card, .opus-card, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="video-card"], [class*="archive-item"], [class*="list-item"]'
+          '[data-opus-id], [data-dyn-id], [data-bvid], .article-card, .opus-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="article-list" i], [class*="video-card" i], [class*="video-item" i], [class*="archive-item" i], [class*="list-item" i]'
         ).length;
         biliImgs += Array.from(root.querySelectorAll('img')).filter((i) =>
           /hdslb|bilibili|bilivideo|biliimg/i.test(i.currentSrc || i.getAttribute('src') || '')
@@ -1220,21 +1243,11 @@
         for (const el of root.querySelectorAll('span, div, p, button, a')) {
           if (el.children.length > 0) continue;
           const t = (el.textContent || '').trim();
-          if (/发布于\s*\d|投稿于\s*\d|\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)) pubLabels++;
+          if (/发布于|投稿于|\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(t)) pubLabels++;
           if (/^(?:编辑|删除|数据|查看数据|置顶|取消置顶|管理|查看)$/.test(t)) editBtns++;
         }
-        if (sampleLinks.length < 6) {
-          for (const a of root.querySelectorAll('a[href]')) {
-            const raw = String(a.getAttribute('href') || '').split('?')[0];
-            if (!raw || raw === '#' || /^javascript:/i.test(raw)) continue;
-            if (/\/platform\/(?:home|data|comment|danmu|fans|allowance|grow|academy|settings|appeal|contract|workshop|upload\/)/i.test(raw)) continue;
-            const short = raw.replace(/^https?:\/\//i, '').slice(0, 48);
-            if (!sampleLinks.includes(short)) sampleLinks.push(short);
-            if (sampleLinks.length >= 6) break;
-          }
-        }
       }
-      biliExtra = ` biliPostLinks=${biliPostLinks} cardEls=${cardEls} biliImgs=${biliImgs} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames}${sampleLinks.length ? ` a=[${sampleLinks.join('|')}]` : ''}`;
+      biliExtra = ` biliPostLinks=${biliPostLinks} cardEls=${cardEls} biliImgs=${biliImgs} pubLabels=${pubLabels} editBtns=${editBtns} xOriginFrames=${xOriginFrames} bodyLen=${bodyLen}${postLinkDiag.length ? ` pl=[${postLinkDiag.join('|')}]` : ''}`;
     }
     let wxExtra = '';
     if (platform === 'wechat_mp') {
@@ -3102,7 +3115,11 @@
   }
 
   function parseBilibiliPostUrl(rawHref) {
-    const url = safeHttpsUrl(rawHref);
+    if (!rawHref || typeof rawHref !== 'string') return null;
+    const upgraded = rawHref
+      .trim()
+      .replace(/^http:\/\/([a-z0-9.-]*bilibili\.com)(\/|$)/i, 'https://$1$2');
+    const url = safeHttpsUrl(upgraded);
     if (!url) return null;
     let parsed;
     try {
@@ -3123,7 +3140,7 @@
         mediaHint: 'image',
       };
     }
-    const bvMatch = /\/video\/(BV[0-9A-Za-z]{8,})/.exec(path);
+    const bvMatch = /\/video\/(BV[0-9A-Za-z]{8,})/i.exec(path);
     if (bvMatch) {
       return {
         id: bvMatch[1],
@@ -3160,16 +3177,23 @@
     return null;
   }
 
+  function isBilibiliDateMarkerText(text) {
+    const t = String(text || '').trim();
+    if (!t || t.length > 48) return false;
+    return (
+      /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
+      /\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}(?:\s*日)?/.test(t) ||
+      /^(?:今天|昨天|前天|刚刚)\s*(?:\d{1,2}:\d{2})?$/.test(t) ||
+      /^\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s+\d{1,2}:\d{2})?$/.test(t) ||
+      /^\d+\s*(?:分钟前|小时前|天前)$/.test(t)
+    );
+  }
+
   function countBilibiliDateMarkers(el) {
     let count = 0;
     for (const node of el.querySelectorAll('span, div, p, time, a')) {
       if (node.children.length > 0) continue;
-      const t = (node.textContent || '').trim();
-      if (
-        /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
-        /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
-        /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
-      ) {
+      if (isBilibiliDateMarkerText(node.textContent)) {
         count++;
         if (count > 1) return count;
       }
@@ -3240,7 +3264,7 @@
     const s = String(line || '').trim();
     if (!s) return true;
     if (
-      /^(?:编辑|删除|数据|查看数据|置顶|取消置顶|更多|分享|已发布|已通过|审核中|未通过|已退回|退回|仅自己可见|草稿|定时发布|图文|动态|专栏|视频|全部|全部图文|全部动态|全部稿件|稿件管理|图文管理|动态管理|投稿|上传|查看|推广|必火|申诉|管理|互动管理|edit|delete|data|analytics|more|published|draft|under review|private)$/i.test(
+      /^(?:编辑|删除|数据|查看数据|置顶|取消置顶|更多|分享|已发布|已通过|审核中|未通过|已退回|退回|仅自己可见|草稿|定时发布|图文|动态|专栏|视频|全部|全部图文|全部动态|全部稿件|全部视频|稿件管理|视频管理|互动视频管理|图文管理|动态管理|投稿|上传|查看|推广|必火|申诉|管理|互动管理|edit|delete|data|analytics|more|published|draft|under review|private)$/i.test(
         s
       )
     ) {
@@ -3248,6 +3272,8 @@
     }
     if (/^(?:发布于|编辑于|提交于|投稿于|通过于|创建于|定时于|published|posted)\s*[:：]?\s*\d/i.test(s)) return true;
     if (/^\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/.test(s) && s.length <= 32) return true;
+    if (/^\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s+\d{1,2}:\d{2})?$/.test(s)) return true;
+    if (/^(?:今天|昨天|前天|刚刚|\d+\s*(?:分钟前|小时前|天前))/.test(s) && s.length <= 24) return true;
     if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s)) return true;
     if (/^\d+(?:\.\d+)?[kKmMwW万亿]?$/.test(s)) return true;
     if (
@@ -3266,9 +3292,11 @@
       '.meta-title, .article-title, .opus-title, .title, [class*="title" i], h3, h4, a[href*="/opus/"], a[href*="/video/"], a[href*="/read/"]'
     );
     for (const el of preferred) {
-      if (el.closest('nav, header, [class*="tab" i], [class*="sidebar" i]')) continue;
+      if (isInsideBilibiliNavChrome(el)) continue;
       const txt = cleanText(el.textContent, 120);
       if (txt && txt.length >= 2 && !isBilibiliUiNoiseLine(txt)) return txt;
+      const attrTitle = cleanText(el.getAttribute?.('title'), 120);
+      if (attrTitle && attrTitle.length >= 2 && !isBilibiliUiNoiseLine(attrTitle)) return attrTitle;
     }
     const rawLines = String(card.innerText || card.textContent || '')
       .split(/\r?\n+/)
@@ -3375,9 +3403,13 @@
       '';
 
     const isOpusPage = /\/opus(?:\/|$|\?)/i.test(window.location.pathname);
+    const isVideoManagerPage = /\/platform\/upload-manager\/article(?:\/|$|\?)/i.test(window.location.pathname);
+    const hasDurationBadge = rawText
+      .split(/\r?\n+/)
+      .some((line) => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(line.trim()));
     const isVideo =
       forcedParsed?.mediaHint === 'video' ||
-      (!forcedParsed && !isOpusPage && Boolean(card.querySelector?.('video')));
+      (!forcedParsed && !isOpusPage && (isVideoManagerPage || Boolean(card.querySelector?.('video')) || hasDurationBadge));
 
     let externalUrl = forcedParsed?.url || '';
     if (!externalUrl && itemId) {
@@ -3420,7 +3452,7 @@
   function isBilibiliBemSubElement(el) {
     const cls = typeof el?.className === 'string' ? el.className : '';
     if (!cls) return false;
-    return /(?:article[-_]?card|opus[-_]?card|opus[-_]?item|video[-_]?card|dynamic[-_]?card|archive[-_]?item|list[-_]?item)__[a-z0-9_-]+/i.test(cls);
+    return /(?:article[-_]?card|article[-_]?list|opus[-_]?card|opus[-_]?item|video[-_]?card|video[-_]?item|dynamic[-_]?card|archive[-_]?item|list[-_]?item|manage[-_]?item)__[a-z0-9_-]+/i.test(cls);
   }
 
   function isInsideBilibiliNavChrome(el) {
@@ -3431,7 +3463,7 @@
 
   function findBilibiliCardForLink(linkEl) {
     const preferred = linkEl.closest?.(
-      'article, tr, .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="video-card" i], [class*="archive-item" i], [class*="list-item" i], li'
+      'article, tr, .article-card, .article-list-item, .opus-card, .bili-opus-list__item, .bili-video-card, .dynamic-card, .video-card, .video-item, .archive-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="article-list" i], [class*="video-card" i], [class*="video-item" i], [class*="archive-item" i], [class*="manage-item" i], [class*="list-item" i], li'
     );
     if (
       preferred &&
@@ -3468,7 +3500,10 @@
         const parsed = parseBilibiliPostUrl(a.getAttribute('href'));
         if (!parsed) continue;
         const card = findBilibiliCardForLink(a);
-        const title = extractBilibiliTitleFromCard(card);
+        const title =
+          extractBilibiliTitleFromCard(card) ||
+          cleanText(a.getAttribute('title'), 120) ||
+          cleanText(card.querySelector?.('img')?.getAttribute?.('alt'), 120);
         if (!title && !card.querySelector('img, svg')) continue;
         items.push(buildBilibiliItemFromCard(card, pageCanonicalUrl, parsed));
       }
@@ -3479,7 +3514,7 @@
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          'article, [data-opus-id], [data-dyn-id], [data-dynamic-id], [data-bvid], .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="article-item" i], [class*="video-card" i], [class*="archive-item" i], [class*="dynamic-card" i], [class*="list-item" i], [class*="content-item" i], [class*="manage-item" i]'
+          'article, [data-opus-id], [data-dyn-id], [data-dynamic-id], [data-bvid], .article-card, .article-list-item, .opus-card, .bili-opus-list__item, .bili-video-card, .dynamic-card, .video-card, .video-item, .archive-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="article-item" i], [class*="article-list" i], [class*="video-card" i], [class*="video-item" i], [class*="archive-item" i], [class*="dynamic-card" i], [class*="list-item" i], [class*="content-item" i], [class*="manage-item" i]'
         );
         for (const el of els) {
           if (isBilibiliBemSubElement(el)) continue;
@@ -3506,11 +3541,11 @@
           card.querySelector('img, video, svg, time, [class*="title" i], [class*="time" i], [class*="date" i]')
         );
         const hasActionOrDate =
-          /发布于|投稿于|编辑|删除|置顶|阅读|播放|点赞|评论|转发|分享|仅自己可见|已发布|已通过|审核中|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/i.test(
+          /发布于|投稿于|编辑|删除|置顶|阅读|播放|点赞|评论|转发|分享|仅自己可见|已发布|已通过|审核中|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*日|今天|昨天|刚刚|\d+\s*(?:分钟前|小时前|天前)/i.test(
             txt
           ) || Boolean(extractBilibiliIdFromCard(card));
         if (!hasMediaOrMeta || !hasActionOrDate) continue;
-        if (isCreatorPage && /^(?:全部|全部图文|全部动态|稿件管理|图文管理|投稿|上传)$/.test(txt)) {
+        if (isCreatorPage && /^(?:全部|全部图文|全部动态|全部视频|稿件管理|视频管理|互动视频管理|图文管理|投稿|上传)$/.test(txt)) {
           continue;
         }
         items.push(buildBilibiliItemFromCard(card, pageCanonicalUrl, null));
@@ -3525,12 +3560,7 @@
         for (const el of root.querySelectorAll('span, div, p, time, a')) {
           if (el.children.length > 0) continue;
           if (isInsideBilibiliNavChrome(el)) continue;
-          const t = (el.textContent || '').trim();
-          if (
-            /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
-            /\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t) ||
-            /\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(t)
-          ) {
+          if (isBilibiliDateMarkerText(el.textContent)) {
             anchors.push(el);
           }
         }

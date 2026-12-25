@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   ArrowRight,
-  ArrowUpRight,
   Calendar,
   Check,
   Copy,
@@ -14,15 +13,13 @@ import {
   formatCopyPack,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
-  type SyncedExternalPost,
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
-import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
+import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
-import { Button, PageHeader, SafeImage, Surface } from '@/src/components/ui';
-import { resolveSyncedPostAccount, SyncedPostPreviewModal } from '@/src/components/SyncedPostPreviewModal';
+import { Button, PageHeader, Surface } from '@/src/components/ui';
 import {
   getDefaultCustomRange,
   getYearMonthInTz,
@@ -36,7 +33,6 @@ export function OverviewPage() {
   const { lang, t } = useI18n();
   const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
-  const [previewPost, setPreviewPost] = useState<SyncedExternalPost | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -158,7 +154,6 @@ export function OverviewPage() {
     });
   }, [data.accounts, filteredVariants]);
 
-  const recentSynced = useMemo(() => filteredSyncedPosts.slice(0, 3), [filteredSyncedPosts]);
 
   const modeHeading = t.overview.headingUnified;
   const modeDesc = t.overview.descMarketing;
@@ -585,78 +580,6 @@ export function OverviewPage() {
             </div>
         </Surface>
       </div>
-
-      {/* Bottom Row: Recent Synced Posts */}
-      <div>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              {t.overview.recentSynced}
-            </h2>
-            <Link
-              to="/feed"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline whitespace-nowrap dark:text-[#60A5FA]"
-            >
-              {t.overview.viewFeed}
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          {recentSynced.length === 0 ? (
-            <Surface className="px-5 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
-              {t.overview.emptySynced}
-            </Surface>
-          ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {recentSynced.map((item) => {
-              const { label } = resolveSyncedPostAccount(item, data.accounts);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setPreviewPost(item)}
-                  className="text-left cursor-pointer group"
-                >
-                  <Surface className="overflow-hidden flex h-full flex-col transition-colors group-hover:border-[#1D4ED8] dark:group-hover:border-[#60A5FA]">
-                    <div className="h-36 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
-                      <SafeImage
-                        src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
-                        alt={item.title}
-                        fallbackLabel={lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
-                        className="h-full w-full"
-                      />
-                    </div>
-                    <div className="flex flex-1 flex-col p-4">
-                      <div className="flex items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
-                          {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
-                        </span>
-                        {label && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate">{label}</span>
-                          </>
-                        )}
-                      </div>
-                      <h3 className="mt-1.5 line-clamp-2 text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                        {item.title}
-                      </h3>
-                      <div className="mt-auto pt-3 flex items-center gap-4 border-t border-[#E4E7EC] text-xs font-mono tabular-nums text-[#475467] dark:border-[#1E293B] dark:text-[#94A3B8]">
-                        <span>{formatNumber(item.metrics.views)} {t.overview.views}</span>
-                        <span>{formatNumber(item.metrics.likes)} {t.overview.likes}</span>
-                        <span>{formatNumber(item.metrics.shares)} {t.overview.shares}</span>
-                      </div>
-                    </div>
-                  </Surface>
-                </button>
-              );
-            })}
-          </div>
-          )}
-        </div>
-
-      <SyncedPostPreviewModal
-        post={previewPost ? data.syncedPosts.find((p) => p.id === previewPost.id) ?? previewPost : null}
-        onClose={() => setPreviewPost(null)}
-      />
     </div>
   );
 }

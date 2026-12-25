@@ -62,9 +62,22 @@ function normalizeUser(raw: Partial<AuthUser> & { id: string; name: string; emai
   };
 }
 
-// Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
-// On HTTPS origins, Better Auth also issues an HttpOnly; Secure; SameSite=None; Partitioned cookie.
-let inMemoryToken: string | null = null;
+// HttpOnly cookies remain the primary credential. Mirror the active bearer token in tab-scoped
+// sessionStorage as a refresh fallback when embedded previews or strict browsers drop/partition cookies.
+// Never stored in localStorage; cleared on tab close, sign-out, or 401/403 from /api/me.
+const SESSION_TOKEN_STORAGE_KEY = 'postrouter_session_token';
+
+function readStoredSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+let inMemoryToken: string | null = readStoredSessionToken();
 let cachedUser: AuthUser | null = null;
 
 export function getSessionToken(): string | null {
@@ -72,7 +85,18 @@ export function getSessionToken(): string | null {
 }
 
 export function setSessionToken(token: string | null): void {
-  inMemoryToken = token;
+  const normalized = token && token.trim() ? token.trim() : null;
+  inMemoryToken = normalized;
+  if (typeof window === 'undefined') return;
+  try {
+    if (normalized) {
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, normalized);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota or privacy-mode errors
+  }
 }
 
 export function isAuthenticated(): boolean {
@@ -116,24 +140,41 @@ export const authClient = createAuthClient({
 
 // Uses /api/me so the client always receives the authoritative server-side role and avatar.
 export async function fetchSessionUser(): Promise<AuthUser | null> {
-  try {
-    const res = await fetch('/api/me', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: buildAuthHeaders(),
-    });
-    if (!res.ok) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch('/api/me', {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: buildAuthHeaders(),
+      });
+      if (res.status === 401 || res.status === 403) {
+        setSessionToken(null);
+        cachedUser = null;
+        return null;
+      }
+      if (!res.ok) {
+        if (attempt === 0 && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+        cachedUser = null;
+        return null;
+      }
+      const payload = (await res.json()) as { user?: AuthUser } | null;
+      cachedUser = payload?.user ? normalizeUser(payload.user) : null;
+      return cachedUser;
+    } catch {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
       cachedUser = null;
       return null;
     }
-    const payload = (await res.json()) as { user?: AuthUser } | null;
-    cachedUser = payload?.user ? normalizeUser(payload.user) : null;
-    return cachedUser;
-  } catch {
-    cachedUser = null;
-    return null;
   }
+  cachedUser = null;
+  return null;
 }
 
 export async function fetchAuthConfig(): Promise<AuthConfigResponse> {

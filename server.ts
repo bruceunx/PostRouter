@@ -260,14 +260,31 @@ function validateAvatarImage(raw: unknown): { ok: true; value: string | null } |
   return { ok: false, error: 'Avatar URL must start with https://, http://, or /.' };
 }
 
-// Read signing secret from environment; fall back to an ephemeral in-memory secret in preview.
-const authSecret =
-  process.env.BETTER_AUTH_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
-
 // Initialize SQLite database via Node 22 built-in node:sqlite (zero native compilation).
 const dataDir = path.resolve(process.cwd(), 'data');
 const mediaDir = path.resolve(dataDir, 'media');
 fs.mkdirSync(mediaDir, { recursive: true });
+
+// Read signing secret from environment; persist a local random secret in data/ for preview so restarts keep sessions valid.
+const authSecret = (() => {
+  const fromEnv = process.env.BETTER_AUTH_SECRET?.trim();
+  if (fromEnv) return fromEnv;
+  const secretPath = path.resolve(dataDir, '.auth-secret');
+  try {
+    const existing = fs.readFileSync(secretPath, 'utf8').trim();
+    if (existing.length >= 32) return existing;
+  } catch {
+    // create below
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(secretPath, generated, { mode: 0o600 });
+  } catch {
+    // fall back to in-memory secret if disk is read-only
+  }
+  return generated;
+})();
+
 const dbPath = path.resolve(dataDir, 'postrouter.sqlite');
 const sqlite = new DatabaseSync(dbPath);
 sqlite.exec('PRAGMA foreign_keys = ON;');

@@ -764,6 +764,8 @@ export function extractCanonicalPostId(platform: Platform, raw?: string | null):
     case 'bilibili': {
       const m = /(BV[0-9A-Za-z]+|cv\d+)/.exec(decoded);
       if (m) return m[1];
+      const opus = /\/opus\/(\d{10,})/.exec(decoded);
+      if (opus) return opus[1];
       const dyn = /t\.bilibili\.com\/(\d{10,})/.exec(decoded);
       return dyn ? dyn[1] : null;
     }

@@ -3301,23 +3301,37 @@
 
     if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
       const metricRow = card.querySelector?.(
-        '.meta-footer, .meta-view, [class*="opus-card-bottom"], [class*="article-card-meta"], [class*="info-footer"], [class*="meta-status"], [class*="stat"], [class*="data-list"], [class*="count"]'
+        '.meta-footer, .meta-view, [class*="opus-card-bottom" i], [class*="article-card-meta" i], [class*="info-footer" i], [class*="meta-status" i], [class*="stat" i], [class*="data-list" i], [class*="count" i]'
       );
-      if (metricRow) {
-        const nums = [];
-        for (const el of metricRow.querySelectorAll('span, div')) {
+      const parseMetricContainer = (container) => {
+        const vals = [];
+        if (!container) return vals;
+        for (const el of container.querySelectorAll('span, div, em, i')) {
           if (el.children.length > 0) continue;
           const t = (el.textContent || '').trim();
-          if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
-            nums.push(parseCompactCount(t));
+          if (/^[-–—]$/.test(t)) vals.push(0);
+          else if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) vals.push(parseCompactCount(t));
+        }
+        return vals;
+      };
+      let nums = parseMetricContainer(metricRow);
+      if (nums.length < 3) {
+        // Fallback: find the single compact numeric/dash metric row anywhere in the card (e.g. "2 - - -")
+        for (const row of card.querySelectorAll('div, ul')) {
+          if (row.children.length < 3 || row.children.length > 6) continue;
+          const rowVals = parseMetricContainer(row);
+          if (rowVals.length >= 3 && rowVals.length <= 6 && (row.textContent || '').trim().length <= 40) {
+            nums = rowVals;
+            break;
           }
         }
-        if (nums.length >= 3) {
-          views = nums[0] || 0;
-          likes = nums[1] || 0;
-          comments = nums[2] || 0;
-          shares = nums[3] || 0;
-        }
+      }
+      if (nums.length >= 3) {
+        // Bilibili opus/article row order: views, comments, likes, favorites (shares may be absent)
+        views = nums[0] || 0;
+        comments = nums[1] || 0;
+        likes = nums[2] || 0;
+        shares = nums[4] || 0;
       }
     }
     return { views, likes, comments, shares };
@@ -3403,16 +3417,33 @@
     };
   }
 
+  function isBilibiliBemSubElement(el) {
+    const cls = typeof el?.className === 'string' ? el.className : '';
+    if (!cls) return false;
+    return /(?:article[-_]?card|opus[-_]?card|opus[-_]?item|video[-_]?card|dynamic[-_]?card|archive[-_]?item|list[-_]?item)__[a-z0-9_-]+/i.test(cls);
+  }
+
+  function isInsideBilibiliNavChrome(el) {
+    return Boolean(
+      el.closest?.('nav, header, [role="tablist"], [class*="sidebar" i], [class*="nav-header" i], [class*="mini-header" i], [class*="side-menu" i]')
+    );
+  }
+
   function findBilibiliCardForLink(linkEl) {
     const preferred = linkEl.closest?.(
-      'article, tr, .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="video-card"], [class*="archive-item"], [class*="list-item"], li'
+      'article, tr, .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="video-card" i], [class*="archive-item" i], [class*="list-item" i], li'
     );
-    if (preferred && countBilibiliPostLinks(preferred) <= 1 && countBilibiliDateMarkers(preferred) <= 1) {
+    if (
+      preferred &&
+      !isBilibiliBemSubElement(preferred) &&
+      countBilibiliPostLinks(preferred) <= 1 &&
+      countBilibiliDateMarkers(preferred) <= 1
+    ) {
       return preferred;
     }
     let cur = linkEl;
     let best = linkEl.parentElement || linkEl;
-    for (let d = 0; d < 8 && cur && cur.parentElement; d++) {
+    for (let d = 0; d < 8 && cur && cur.parentElement && cur.parentElement.nodeType === 1; d++) {
       const p = cur.parentElement;
       if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
       if (p.querySelector('h1, nav, [role="tablist"]')) break;
@@ -3430,27 +3461,29 @@
     const isCreatorPage = /member\.bilibili\.com/i.test(window.location.hostname);
 
     // Pass 1: /opus/, /video/BV, /video/av, /read/cv, t.bilibili.com/ links across all roots
+    // (Do NOT filter out [class*="tab"] because Bilibili wraps the whole manage list inside tab-panel/el-tabs containers!)
     for (const root of roots) {
       for (const a of root.querySelectorAll('a[href]')) {
-        if (a.closest('nav, header, [class*="sidebar" i], [class*="tab" i]')) continue;
+        if (isInsideBilibiliNavChrome(a)) continue;
         const parsed = parseBilibiliPostUrl(a.getAttribute('href'));
         if (!parsed) continue;
         const card = findBilibiliCardForLink(a);
+        const title = extractBilibiliTitleFromCard(card);
+        if (!title && !card.querySelector('img, svg')) continue;
         items.push(buildBilibiliItemFromCard(card, pageCanonicalUrl, parsed));
       }
     }
 
-    // Pass 2: linkless creator cards on member.bilibili.com (e.g. /platform/upload-manager/opus)
+    // Pass 2: linkless creator cards on member.bilibili.com (skip BEM __sub-elements)
     if (items.length === 0) {
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          'article, [data-opus-id], [data-dyn-id], [data-dynamic-id], [data-bvid], .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card"], [class*="opus-item"], [class*="article-card"], [class*="article-item"], [class*="video-card"], [class*="archive-item"], [class*="dynamic-card"], [class*="list-item"], [class*="content-item"], [class*="manage-item"]'
+          'article, [data-opus-id], [data-dyn-id], [data-dynamic-id], [data-bvid], .article-card, .opus-card, .bili-opus-list__item, .dynamic-card, .video-card, .meta-wrp, [class*="opus-card" i], [class*="opus-item" i], [class*="article-card" i], [class*="article-item" i], [class*="video-card" i], [class*="archive-item" i], [class*="dynamic-card" i], [class*="list-item" i], [class*="content-item" i], [class*="manage-item" i]'
         );
         for (const el of els) {
-          if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
-            continue;
-          }
+          if (isBilibiliBemSubElement(el)) continue;
+          if (isInsideBilibiliNavChrome(el)) continue;
           if (el.querySelector('h1, [role="tablist"]')) continue;
           const r = el.getBoundingClientRect();
           if (r.width > 0 && r.height > 0 && (r.width < 120 || r.height < 48)) continue;
@@ -3470,10 +3503,10 @@
       for (const card of singleCards) {
         const txt = (card.textContent || '').trim();
         const hasMediaOrMeta = Boolean(
-          card.querySelector('img, video, time, [class*="title" i], [class*="time" i], [class*="date" i]')
+          card.querySelector('img, video, svg, time, [class*="title" i], [class*="time" i], [class*="date" i]')
         );
         const hasActionOrDate =
-          /发布于|投稿于|编辑|删除|置顶|阅读|播放|点赞|评论|转发|分享|仅自己可见|已发布|审核中|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/i.test(
+          /发布于|投稿于|编辑|删除|置顶|阅读|播放|点赞|评论|转发|分享|仅自己可见|已发布|已通过|审核中|查看数据|\d{4}\s*[-/年.]\s*\d{1,2}\s*[-/月.]\s*\d{1,2}/i.test(
             txt
           ) || Boolean(extractBilibiliIdFromCard(card));
         if (!hasMediaOrMeta || !hasActionOrDate) continue;
@@ -3484,13 +3517,14 @@
       }
     }
 
-    // Pass 3: structural fallback anchored on date/publish labels
+    // Pass 3: structural fallback anchored on date/publish labels (handles SVG placeholder covers & icon buttons)
     if (items.length === 0) {
       const seenCards = new Set();
       for (const root of roots) {
         const anchors = [];
         for (const el of root.querySelectorAll('span, div, p, time, a')) {
           if (el.children.length > 0) continue;
+          if (isInsideBilibiliNavChrome(el)) continue;
           const t = (el.textContent || '').trim();
           if (
             /^(?:发布于|投稿于|提交于|通过于|published)\s*[:：]?\s*\d/i.test(t) ||
@@ -3501,17 +3535,18 @@
           }
         }
         for (const anchor of anchors) {
-          if (anchor.closest('nav, header')) continue;
           let cur = anchor;
           let best = null;
-          for (let d = 0; d < 10 && cur && cur.parentElement; d++) {
+          for (let d = 0; d < 10 && cur && cur.parentElement && cur.parentElement.nodeType === 1; d++) {
             const p = cur.parentElement;
             if (p.tagName === 'BODY' || p.tagName === 'HTML' || p.tagName === 'MAIN') break;
             if (p.querySelector('h1, nav, [role="tablist"]')) break;
             if (countBilibiliDateMarkers(p) > 1) break;
+            const title = extractBilibiliTitleFromCard(p);
             const hasMediaOrActions = Boolean(
-              (p.querySelector('img, video') && /(?:编辑|删除|数据|置顶|阅读|播放|点赞|评论|转发|查看)/.test(p.textContent || '')) ||
-                /(?:编辑|删除)/.test(p.textContent || '') && /(?:阅读|播放|点赞|评论|转发)/.test(p.textContent || '')
+              title &&
+                (p.querySelector('img, video, svg') ||
+                  /(?:编辑|删除|数据|置顶|阅读|播放|点赞|评论|转发|查看)/.test(p.textContent || ''))
             );
             if (hasMediaOrActions) best = p;
             cur = p;

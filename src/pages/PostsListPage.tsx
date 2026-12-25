@@ -12,7 +12,6 @@ import { ArrowUpDown, Download, Plus, Search } from 'lucide-react';
 import {
   PLATFORM_SPECS,
   type MasterPost,
-  type PostStatus,
   VARIANT_STATUS_LABEL,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
@@ -22,12 +21,43 @@ import { Button, EmptyState, Input, PageHeader, Surface } from '@/src/components
 
 const col = createColumnHelper<MasterPost>();
 
+function getDerivedPostStatus(
+  post: MasterPost,
+  t: ReturnType<typeof useI18n>['t'],
+  lang: ReturnType<typeof useI18n>['lang']
+): { label: string; className: string } {
+  if (post.status === 'archived') {
+    return { label: t.common.archived, className: 'text-[#667085] dark:text-[#64748B]' };
+  }
+  const variants = post.variants;
+  const published = variants.filter((v) => v.status === 'published').length;
+  if (variants.length > 0 && published === variants.length) {
+    return { label: t.variantStatus.published, className: 'text-[#15803D] dark:text-[#4ADE80]' };
+  }
+  if (published > 0) {
+    return {
+      label: `${published}/${variants.length} ${t.posts.live}`,
+      className: 'text-[#1D4ED8] dark:text-[#60A5FA]',
+    };
+  }
+  if (variants.some((v) => ['ready', 'reminded', 'opened', 'filled'].includes(v.status))) {
+    return { label: t.common.active, className: 'text-[#1D4ED8] dark:text-[#60A5FA]' };
+  }
+  if (variants.some((v) => Boolean(v.scheduledAt))) {
+    return {
+      label: lang === 'zh' ? '已排期' : 'Scheduled',
+      className: 'text-[#B45309] dark:text-[#FBBF24]',
+    };
+  }
+  return { label: t.common.draft, className: 'text-[#475467] dark:text-[#94A3B8]' };
+}
+
 export function PostsListPage() {
   const { data, notify } = useWorkspace();
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
+  const [archiveView, setArchiveView] = useState<'active' | 'archived'>('active');
   const [regionFilter, setRegionFilter] = useState<'all' | 'global' | 'china'>('all');
   const [aiOnly, setAiOnly] = useState(false);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'updatedAt', desc: true }]);
@@ -35,7 +65,8 @@ export function PostsListPage() {
   const filteredPosts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.posts.filter((p) => {
-      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      const isArchived = p.status === 'archived';
+      if (archiveView === 'archived' ? !isArchived : isArchived) return false;
       if (aiOnly && !p.aiGenerated) return false;
       if (regionFilter !== 'all') {
         const hasRegion = p.variants.some((v) => PLATFORM_SPECS[v.platform].region === regionFilter);
@@ -47,7 +78,7 @@ export function PostsListPage() {
       }
       return true;
     });
-  }, [aiOnly, data.posts, regionFilter, search, statusFilter]);
+  }, [aiOnly, archiveView, data.posts, regionFilter, search]);
 
   const columns = useMemo(
     () => [
@@ -77,22 +108,12 @@ export function PostsListPage() {
           );
         },
       }),
-      col.accessor('status', {
+      col.accessor((row) => getDerivedPostStatus(row, t, lang).label, {
+        id: 'status',
         header: t.posts.colStatus,
         cell: (info) => {
-          const s = info.getValue();
-          return (
-            <span
-              className={cn(
-                'text-xs font-medium',
-                s === 'active' && 'text-[#15803D] dark:text-[#4ADE80]',
-                s === 'draft' && 'text-[#475467] dark:text-[#94A3B8]',
-                s === 'archived' && 'text-[#667085] dark:text-[#64748B]'
-              )}
-            >
-              {t.common[s]}
-            </span>
-          );
+          const derived = getDerivedPostStatus(info.row.original, t, lang);
+          return <span className={cn('text-xs font-medium whitespace-nowrap', derived.className)}>{derived.label}</span>;
         },
       }),
       col.display({
@@ -155,7 +176,7 @@ export function PostsListPage() {
         ),
       }),
     ],
-    [data.timezone, t]
+    [data.timezone, lang, t]
   );
 
   const table = useReactTable({
@@ -174,7 +195,7 @@ export function PostsListPage() {
       filteredPosts.map((p) => [
         p.title,
         p.campaign,
-        p.status,
+        getDerivedPostStatus(p, t, lang).label,
         p.aiGenerated ? 'Yes' : 'No',
         p.variants.map((v) => PLATFORM_SPECS[v.platform].name).join('; '),
         p.variants.map((v) => `${PLATFORM_SPECS[v.platform].shortName}:${VARIANT_STATUS_LABEL[v.status]}`).join('; '),
@@ -209,19 +230,19 @@ export function PostsListPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
-            {(['all', 'active', 'draft', 'archived'] as const).map((st) => (
+            {(['active', 'archived'] as const).map((view) => (
               <button
-                key={st}
+                key={view}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => setArchiveView(view)}
                 className={cn(
                   'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                  statusFilter === st
+                  archiveView === view
                     ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
                     : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
                 )}
               >
-                {t.common[st]}
+                {t.common[view]}
               </button>
             ))}
           </div>

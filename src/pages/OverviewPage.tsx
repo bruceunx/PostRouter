@@ -59,9 +59,9 @@ export function OverviewPage() {
 
   const allVariants = useMemo(
     () =>
-      data.posts.flatMap((post) =>
-        post.variants.map((variant) => ({ post, variant }))
-      ),
+      data.posts
+        .filter((post) => post.status !== 'archived')
+        .flatMap((post) => post.variants.map((variant) => ({ post, variant }))),
     [data.posts]
   );
 

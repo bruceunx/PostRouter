@@ -18,7 +18,7 @@ import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/sc
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
-import { Button, PageHeader, Select, Surface } from '@/src/components/ui';
+import { Button, PageHeader, Surface } from '@/src/components/ui';
 
 type CalItem =
   | {
@@ -45,7 +45,7 @@ type CalItem =
 
 export function CalendarPage() {
   const { lang, t } = useI18n();
-  const { data, updateWorkspaceSettings } = useWorkspace();
+  const { data } = useWorkspace();
   const [cursorMonth, setCursorMonth] = useState(() => new Date('2026-12-20T00:00:00.000Z'));
   const [filter, setFilter] = useState<'all' | 'variants' | 'tasks'>('all');
   const [selectedDay, setSelectedDay] = useState<Date>(() => new Date('2026-12-20T00:00:00.000Z'));
@@ -54,6 +54,7 @@ export function CalendarPage() {
     const out: CalItem[] = [];
     if (filter !== 'tasks') {
       for (const post of data.posts) {
+        if (post.status === 'archived') continue;
         for (const v of post.variants) {
           if (!v.scheduledAt) continue;
           const d = parseISO(v.scheduledAt);
@@ -122,18 +123,13 @@ export function CalendarPage() {
         title={t.calendar.title}
         description={t.calendar.desc}
         actions={
-          <Select
-            aria-label="Workspace timezone"
-            value={data.timezone}
-            onChange={(e) => updateWorkspaceSettings({ timezone: e.target.value })}
-            className="py-1.5 text-xs font-mono"
+          <Link
+            to="/settings"
+            title={t.settings.timezone}
+            className="inline-flex items-center rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-1.5 font-mono text-xs text-[#475467] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
           >
-            <option value="UTC">UTC</option>
-            <option value="Asia/Shanghai">Asia/Shanghai</option>
-            <option value="America/Los_Angeles">America/Los_Angeles</option>
-            <option value="America/New_York">America/New_York</option>
-            <option value="Europe/London">Europe/London</option>
-          </Select>
+            {data.timezone}
+          </Link>
         }
       />
 

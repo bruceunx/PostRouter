@@ -38,6 +38,109 @@ export function formatDateTimeInTz(iso: string | null | undefined, tz = 'UTC'): 
   }
 }
 
+const FALLBACK_TIMEZONES = [
+  'UTC',
+  'Pacific/Honolulu',
+  'America/Anchorage',
+  'America/Los_Angeles',
+  'America/Denver',
+  'America/Chicago',
+  'America/New_York',
+  'America/Toronto',
+  'America/Sao_Paulo',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Europe/Amsterdam',
+  'Europe/Madrid',
+  'Europe/Zurich',
+  'Europe/Istanbul',
+  'Africa/Johannesburg',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Asia/Bangkok',
+  'Asia/Singapore',
+  'Asia/Hong_Kong',
+  'Asia/Taipei',
+  'Asia/Shanghai',
+  'Asia/Seoul',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+  'Pacific/Auckland',
+];
+
+function formatTimezoneOffset(tz: string, refDate: Date): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(refDate);
+    const raw = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (!raw) return '';
+    return raw === 'GMT' ? 'UTC' : raw.replace('GMT', 'UTC');
+  } catch {
+    return '';
+  }
+}
+
+export interface TimezoneOption {
+  value: string;
+  label: string;
+}
+
+export function getTimezoneOptions(currentTz?: string): TimezoneOption[] {
+  const tzSet = new Set<string>();
+  const add = (tz: string | undefined) => {
+    const cleaned = tz?.trim();
+    if (!cleaned) return;
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: cleaned });
+      tzSet.add(cleaned);
+    } catch {
+      // Skip invalid timezone identifiers.
+    }
+  };
+
+  add('UTC');
+  add(currentTz);
+  try {
+    add(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    // Ignore environments without resolvedOptions().
+  }
+
+  let supported: string[] = [];
+  try {
+    const intlWithSupported = Intl as typeof Intl & {
+      supportedValuesOf?: (key: string) => string[];
+    };
+    if (typeof intlWithSupported.supportedValuesOf === 'function') {
+      supported = intlWithSupported.supportedValuesOf('timeZone');
+    }
+  } catch {
+    supported = [];
+  }
+
+  for (const tz of supported.length > 0 ? supported : FALLBACK_TIMEZONES) {
+    add(tz);
+  }
+
+  const now = new Date();
+  return Array.from(tzSet)
+    .sort((a, b) => {
+      if (a === 'UTC') return -1;
+      if (b === 'UTC') return 1;
+      return a.localeCompare(b);
+    })
+    .map((tz) => {
+      const offset = formatTimezoneOffset(tz, now);
+      return {
+        value: tz,
+        label: tz === 'UTC' ? 'UTC' : offset ? `${tz} (${offset})` : tz,
+      };
+    });
+}
+
 export function formatDateShort(iso: string | null | undefined): string {
   if (!iso) return '—';
   try {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CheckCircle2, Download, ExternalLink, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
@@ -20,7 +20,7 @@ import {
 import { AVATAR_ASSET } from '@/src/lib/seedData';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { downloadTextFile, formatDateTimeInTz } from '@/src/lib/utils';
+import { downloadTextFile, formatDateTimeInTz, getTimezoneOptions } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 
 function compressImageToAvatarDataUrl(file: File): Promise<string> {
@@ -83,6 +83,7 @@ export function SettingsPage() {
   const [ownerName, setOwnerName] = useState(data.ownerName);
   const [ownerRole, setOwnerRole] = useState(data.ownerRole);
   const [timezone, setTimezone] = useState(data.timezone);
+  const timezoneOptions = useMemo(() => getTimezoneOptions(data.timezone), [data.timezone]);
 
   // Admin-only server-fetched stack info and user directory
   const [adminStack, setAdminStack] = useState<AdminStackInfo | null>(null);
@@ -191,6 +192,13 @@ export function SettingsPage() {
     setProfileName(user?.name || '');
     setProfileImage(user?.image || '');
   }, [user?.name, user?.image]);
+
+  useEffect(() => {
+    setWsName(data.workspaceName);
+    setOwnerName(data.ownerName);
+    setOwnerRole(data.ownerRole);
+    setTimezone(data.timezone);
+  }, [data.workspaceName, data.ownerName, data.ownerRole, data.timezone]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -489,15 +497,16 @@ export function SettingsPage() {
               {t.settings.timezone}
             </label>
             <Select
+              aria-label={t.settings.timezone}
               className="w-full font-mono text-xs"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
             >
-              <option value="UTC">UTC</option>
-              <option value="Asia/Shanghai">Asia/Shanghai</option>
-              <option value="America/Los_Angeles">America/Los_Angeles</option>
-              <option value="America/New_York">America/New_York</option>
-              <option value="Europe/London">Europe/London</option>
+              {timezoneOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </Select>
           </div>
           <div className="sm:col-span-2 lg:col-span-4 flex justify-end">

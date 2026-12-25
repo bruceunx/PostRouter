@@ -3,13 +3,14 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useForm } from '@tanstack/react-form';
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Check,
   CheckCircle2,
   ClipboardCopy,
   Code2,
   Download,
-  ExternalLink,
   Link2,
   Plus,
   Send,
@@ -17,24 +18,20 @@ import {
   Video,
 } from 'lucide-react';
 import {
-  buildDirectIntentUrl,
   CHINA_PLATFORMS,
   countChars,
-  formatCopyPack,
   formatWeChatHtml,
   GLOBAL_PLATFORMS,
   PLATFORM_SPECS,
   type HandoffTokenRecord,
   type Platform,
-  type PostStatus,
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
-import { getSessionToken } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { cn, copyToClipboard, downloadTextFile, formatDateTimeInTz } from '@/src/lib/utils';
+import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 
 export function PostEditorPage({
@@ -529,7 +526,6 @@ export function PostEditorPage({
   }
 
   const spec = activeVariant ? PLATFORM_SPECS[activeVariant.platform] : null;
-  const intentUrl = activeVariant ? buildDirectIntentUrl(activeVariant) : null;
   const bodyLen = activeVariant ? countChars(activeVariant.body) : 0;
   const titleLen = activeVariant ? countChars(activeVariant.title) : 0;
   const titleOver = Boolean(spec?.titleLimit && titleLen > spec.titleLimit);
@@ -712,92 +708,6 @@ export function PostEditorPage({
     });
   };
 
-  const attachedMediaAssets = activeVariant
-    ? activeVariant.mediaAssetIds
-        .map((id) => activeMediaLibrary.find((m) => m.id === id))
-        .filter((m): m is (typeof activeMediaLibrary)[number] => Boolean(m))
-    : [];
-
-  const copyPackMediaItems = attachedMediaAssets.map((m) => {
-    const rawUrl = m.externalUrl || (m.previewUrl ? m.previewUrl : m.id.startsWith('med_') ? `/api/media/${m.id}/file` : null);
-    const absoluteUrl =
-      rawUrl && rawUrl.startsWith('/') && typeof window !== 'undefined'
-        ? `${window.location.origin}${rawUrl}`
-        : rawUrl;
-    return {
-      name: m.originalFilename,
-      url: absoluteUrl,
-      externalProvider: m.externalProvider,
-      mediaType: m.mediaType,
-    };
-  });
-
-  const handleDownloadAttachedMedia = async (asset: (typeof activeMediaLibrary)[number]) => {
-    if (asset.externalUrl) {
-      window.open(asset.externalUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    const downloadUrl = asset.previewUrl || `/api/media/${asset.id}/file`;
-    try {
-      const headers = new Headers();
-      const isApiUrl = downloadUrl.startsWith('/api/');
-      if (isApiUrl) {
-        const token = getSessionToken();
-        if (token) headers.set('Authorization', `Bearer ${token}`);
-      }
-      const res = await fetch(downloadUrl, {
-        credentials: isApiUrl ? 'include' : 'same-origin',
-        headers,
-      });
-      if (!res.ok) {
-        notify(lang === 'zh' ? '无法下载该素材文件' : 'Could not download media file', 'error');
-        return;
-      }
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objUrl;
-      a.download = asset.originalFilename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
-      notify(
-        lang === 'zh' ? `已下载 ${asset.originalFilename}` : `Downloaded ${asset.originalFilename}`,
-        'success'
-      );
-    } catch {
-      notify(lang === 'zh' ? '下载失败，请稍后重试' : 'Download failed. Please try again.', 'error');
-    }
-  };
-
-  const handleCopyPack = async () => {
-    if (!activeVariant || !spec) return;
-    const isHtml = showHtmlPreview && activeVariant.platform === 'wechat_mp';
-    const pack = isHtml
-      ? formatWeChatHtml(activeVariant)
-      : formatCopyPack(activeVariant, copyPackMediaItems);
-    await copyToClipboard(pack);
-    recordPublishEvent({
-      postId: existingPost.id,
-      variantId: activeVariant.id,
-      platform: activeVariant.platform,
-      actorType: 'user',
-      eventType: 'copy_pack_used',
-      note: `Copied ${isHtml ? 'rich HTML' : 'plain text'} pack (${copyPackMediaItems.length} media) to clipboard.`,
-    });
-    notify(
-      copyPackMediaItems.length > 0 && !isHtml
-        ? lang === 'zh'
-          ? `已复制 ${spec.nativeName} 文案与 ${copyPackMediaItems.length} 个素材链接`
-          : `Copied ${spec.name} pack (${copyPackMediaItems.length} media link${copyPackMediaItems.length === 1 ? '' : 's'})`
-        : lang === 'zh'
-          ? `已复制 ${spec.nativeName} 文案包`
-          : `Copied ${spec.name} pack to clipboard`,
-      'success'
-    );
-  };
-
   const handleMarkPublished = () => {
     if (!activeVariant || !spec) return;
     if (activeVariant.aiDisclosureRequired && !activeVariant.aiDisclosureConfirmed) {
@@ -852,6 +762,14 @@ export function PostEditorPage({
               <span>{existingPost.campaign || 'General'}</span>
               <span aria-hidden="true">·</span>
               <span>{existingPost.variants.length} {t.editor.variantsCount}</span>
+              {existingPost.status === 'archived' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-[#667085] dark:text-[#94A3B8]">
+                    {t.common.archived}
+                  </span>
+                </>
+              )}
               {existingPost.aiGenerated && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -864,16 +782,36 @@ export function PostEditorPage({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Select
-            aria-label="Post status"
-            value={existingPost.status}
-            onChange={(e) => updatePost(existingPost.id, { status: e.target.value as PostStatus })}
-            className="py-1.5 text-xs"
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              const nextArchived = existingPost.status !== 'archived';
+              updatePost(existingPost.id, { status: nextArchived ? 'archived' : 'active' });
+              notify(
+                nextArchived
+                  ? lang === 'zh'
+                    ? '已归档帖子'
+                    : 'Post archived'
+                  : lang === 'zh'
+                    ? '已恢复帖子'
+                    : 'Post restored',
+                'success'
+              );
+            }}
           >
-            <option value="draft">{t.common.draft}</option>
-            <option value="active">{t.common.active}</option>
-            <option value="archived">{t.common.archived}</option>
-          </Select>
+            {existingPost.status === 'archived' ? (
+              <>
+                <ArchiveRestore className="h-3.5 w-3.5" />
+                {t.common.unarchive}
+              </>
+            ) : (
+              <>
+                <Archive className="h-3.5 w-3.5" />
+                {t.common.archive}
+              </>
+            )}
+          </Button>
           <Button
             variant="danger"
             size="sm"
@@ -1438,209 +1376,44 @@ export function PostEditorPage({
                 )}
               </Surface>
 
-              {/* 3-Tier Human-Clicks-Publish Panel */}
+              {/* Safe Publish Assist (Browser Extension Only) */}
               <Surface className="p-5">
-                <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                  <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                    {t.editor.safeAssistTitle}
-                  </h2>
-                  <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
-                    {t.editor.safeAssistSub}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {/* Tier 1 */}
-                  <div className="flex flex-col justify-between rounded-lg border border-[#E4E7EC] p-3.5 dark:border-[#1E293B]">
-                    <div>
-                      <div className="text-xs font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                        {t.editor.tier1}
-                      </div>
-                      <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        {spec.directUrlNote}
-                      </p>
-                    </div>
-                    <div className="mt-3">
-                      {intentUrl ? (
-                        <a
-                          href={intentUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() =>
-                            recordPublishEvent({
-                              postId: existingPost.id,
-                              variantId: activeVariant.id,
-                              platform: activeVariant.platform,
-                              actorType: 'user',
-                              eventType: 'intent_opened',
-                              note: 'Launched Tier 1 direct intent URL.',
-                              nextStatus: 'opened',
-                            })
-                          }
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#101828] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          {lang === 'zh' ? `打开 ${spec.shortName} 直达链接` : `Open ${spec.shortName} Intent`}
-                        </a>
-                      ) : (
-                        <a
-                          href={spec.composerUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#475467] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          {t.editor.openCreatorWeb}
-                        </a>
-                      )}
-                    </div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                      {t.editor.safeAssistTitle}
+                    </h2>
+                    <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                      {spec.extensionFillNote}
+                    </p>
                   </div>
-
-                  {/* Tier 2 */}
-                  <div className="flex flex-col justify-between rounded-lg border border-[#E4E7EC] p-3.5 dark:border-[#1E293B]">
-                    <div>
-                      <div className="text-xs font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                        {t.editor.tier2}
-                      </div>
-                      <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        {spec.extensionFillNote}
-                      </p>
-                      {requiresMediaForFill && transferableMediaCount === 0 && (
-                        <p className="mt-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[11px] font-medium text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
-                          {lang === 'zh'
-                            ? '当前没有可发送给扩展的真实图片/视频（0 个）。请先在上方选中真实图片或上传素材。'
-                            : '0 real media files will be sent. Select an actual image/video above before Open & Fill.'}
-                        </p>
-                      )}
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="mt-3 w-full"
-                      onClick={handleOpenAndFill}
-                      disabled={issuingHandoff}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      {issuingHandoff
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={handleOpenAndFill}
+                    disabled={issuingHandoff}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {issuingHandoff
+                      ? lang === 'zh'
+                        ? '正在创建令牌...'
+                        : 'Creating handoff...'
+                      : extVersion
                         ? lang === 'zh'
-                          ? '正在创建令牌...'
-                          : 'Creating handoff...'
-                        : extVersion
-                          ? lang === 'zh'
-                            ? '打开并自动填充'
-                            : 'Open & Fill Now'
-                          : t.editor.createHandoff}
-                    </Button>
-                  </div>
-
-                  {/* Tier 3 */}
-                  <div className="flex flex-col justify-between rounded-lg border border-[#E4E7EC] p-3.5 dark:border-[#1E293B]">
-                    <div>
-                      <div className="text-xs font-semibold text-[#101828] dark:text-[#F1F5F9]">
-                        {t.editor.tier3}
-                      </div>
-                      <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        {spec.copyPackNote}
-                      </p>
-                      {attachedMediaAssets.length > 0 && (
-                        <div className="mt-2.5 space-y-1.5">
-                          <div className="text-[11px] font-medium text-[#475467] dark:text-[#CBD5E1]">
-                            {lang === 'zh'
-                              ? `已包含 ${attachedMediaAssets.length} 个素材：`
-                              : `${attachedMediaAssets.length} attached media:`}
-                          </div>
-                          <div className="flex flex-col gap-1.5">
-                            {attachedMediaAssets.map((asset, idx) => {
-                              const resolvedUrl = copyPackMediaItems[idx]?.url ?? null;
-                              return (
-                                <div
-                                  key={asset.id}
-                                  className="rounded border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1.5 text-[11px] text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate font-medium">{asset.originalFilename}</span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {resolvedUrl && (
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            await copyToClipboard(resolvedUrl);
-                                            notify(
-                                              lang === 'zh' ? '已复制素材链接' : 'Copied media URL',
-                                              'success'
-                                            );
-                                          }}
-                                          title={lang === 'zh' ? '复制链接' : 'Copy URL'}
-                                          className="rounded p-0.5 text-[#475467] hover:bg-[#E4E7EC] hover:text-[#1D4ED8] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#60A5FA]"
-                                        >
-                                          <Link2 className="h-3 w-3" />
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleDownloadAttachedMedia(asset)}
-                                        title={
-                                          asset.externalUrl
-                                            ? lang === 'zh'
-                                              ? '打开链接'
-                                              : 'Open link'
-                                            : lang === 'zh'
-                                              ? '下载文件'
-                                              : 'Download file'
-                                        }
-                                        className="rounded p-0.5 text-[#475467] hover:bg-[#E4E7EC] hover:text-[#1D4ED8] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#60A5FA]"
-                                      >
-                                        {asset.externalUrl ? (
-                                          <ExternalLink className="h-3 w-3" />
-                                        ) : (
-                                          <Download className="h-3 w-3" />
-                                        )}
-                                      </button>
-                                    </div>
-                                  </div>
-                                  {resolvedUrl && (
-                                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#667085] dark:text-[#94A3B8]">
-                                      {resolvedUrl}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                      <details className="mt-2.5">
-                        <summary className="cursor-pointer select-none text-[11px] font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]">
-                          {lang === 'zh' ? '预览复制内容' : 'Preview copied text'}
-                        </summary>
-                        <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border border-[#E4E7EC] bg-[#F9FAFB] p-2 font-mono text-[10px] text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
-                          {showHtmlPreview && activeVariant.platform === 'wechat_mp'
-                            ? formatWeChatHtml(activeVariant)
-                            : formatCopyPack(activeVariant, copyPackMediaItems)}
-                        </pre>
-                      </details>
-                    </div>
-                    <div className="mt-3 flex gap-1.5">
-                      <Button variant="secondary" size="sm" className="flex-1" onClick={handleCopyPack}>
-                        <ClipboardCopy className="h-3.5 w-3.5" />
-                        {t.common.copy}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          downloadTextFile(
-                            `${activeVariant.platform}-copy-pack.txt`,
-                            formatCopyPack(activeVariant, copyPackMediaItems)
-                          );
-                          notify(lang === 'zh' ? '已下载文案包 .txt' : 'Downloaded copy pack .txt', 'success');
-                        }}
-                      >
-                        .txt
-                      </Button>
-                    </div>
-                  </div>
+                          ? '打开并自动填充'
+                          : 'Open & Fill Now'
+                        : t.editor.createHandoff}
+                  </Button>
                 </div>
+
+                {requiresMediaForFill && transferableMediaCount === 0 && (
+                  <p className="mt-3 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] font-medium text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
+                    {lang === 'zh'
+                      ? '当前没有可发送给扩展的真实图片/视频（0 个）。请先在上方选中真实图片或上传素材。'
+                      : '0 real media files will be sent. Select an actual image/video above before Open & Fill.'}
+                  </p>
+                )}
 
                 {/* Mark Published Confirmation Row */}
                 <div className="mt-4 flex flex-col gap-2 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:items-center dark:border-[#1E293B]">

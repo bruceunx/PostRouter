@@ -3836,18 +3836,91 @@
     return 'published';
   }
 
+  function normalizeWechatThumbUrl(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
+    if (!trimmed || /^data:/i.test(trimmed)) return null;
+    const upgraded = trimmed
+      .replace(/^\/\//, 'https://')
+      .replace(/^http:\/\/([a-z0-9.-]*(?:qpic\.cn|qlogo\.cn|weixin\.qq\.com))(\/|$)/i, 'https://$1$2');
+    const url = safeHttpsUrl(upgraded);
+    if (!url) return null;
+    if (/avatar|headimg|emoji|\/icon|\/logo|1x1|blank\.gif|spacer\.gif|\/cgi-bin\/getheadimg/i.test(url)) {
+      return null;
+    }
+    return url;
+  }
+
+  function extractWechatThumbFromNode(scope) {
+    if (!scope || !scope.querySelectorAll) return null;
+    // 1. <img> tags including lazy data-src / data-original / http qpic URLs
+    const imgs = Array.from(scope.querySelectorAll('img'));
+    for (const img of imgs) {
+      const raw =
+        img.getAttribute('data-src') ||
+        img.getAttribute('data-original') ||
+        img.getAttribute('data-lazy-src') ||
+        img.currentSrc ||
+        img.getAttribute('src') ||
+        '';
+      const url = normalizeWechatThumbUrl(raw);
+      if (!url) continue;
+      const r = img.getBoundingClientRect ? img.getBoundingClientRect() : { width: 0, height: 0 };
+      if (r.width === 0 || (r.width >= 32 && r.height >= 32)) {
+        return url;
+      }
+    }
+    // 2. CSS background-image on WeUI thumb/cover elements (e.g. <i class="weui-desktop-mass-appmsg__thumb">)
+    const bgNodes = [
+      scope,
+      ...Array.from(
+        scope.querySelectorAll(
+          '[style*="background" i], .weui-desktop-mass-appmsg__thumb, .weui-desktop-mass-media__thumb, .appmsg_thumb, [class*="thumb" i], [class*="cover" i], [class*="poster" i], [class*="media" i]'
+        )
+      ).slice(0, 20),
+    ];
+    for (const node of bgNodes) {
+      let bg = node.getAttribute?.('style') || '';
+      if (!/url\(/i.test(bg)) {
+        try {
+          bg = window.getComputedStyle(node).backgroundImage || '';
+        } catch {
+          bg = '';
+        }
+      }
+      const m = /url\((?:["']?)([^"')]+)(?:["']?)\)/i.exec(bg);
+      if (!m) continue;
+      const url = normalizeWechatThumbUrl(m[1]);
+      if (!url) continue;
+      const r = node.getBoundingClientRect ? node.getBoundingClientRect() : { width: 0, height: 0 };
+      if (r.width === 0 || (r.width >= 32 && r.height >= 32)) {
+        return url;
+      }
+    }
+    return null;
+  }
+
+  function extractWechatThumbUrl(card) {
+    const direct = extractWechatThumbFromNode(card);
+    if (direct) return direct;
+    // WeUI frequently places the cover thumb inside a sibling __hd wrapper next to __bd
+    let anc = card?.parentElement;
+    for (let d = 0; d < 2 && anc; d++) {
+      if (anc.tagName === 'BODY' || anc.tagName === 'HTML' || anc.tagName === 'MAIN') break;
+      if (isInsideWechatIgnoredChrome(anc)) break;
+      if (countWechatArticleLinks(anc) > 1 || countWechatDateMarkers(anc) > 1) break;
+      const fromParent = extractWechatThumbFromNode(anc);
+      if (fromParent) return fromParent;
+      anc = anc.parentElement;
+    }
+    return null;
+  }
+
   function buildWechatItemFromCard(card, pageCanonicalUrl, forcedParsed) {
     const rawText = String(card.innerText || card.textContent || '');
     const title = extractWechatTitleFromCard(card);
     const itemId = forcedParsed?.id || extractWechatIdFromCard(card);
-    const imgs = Array.from(card.querySelectorAll?.('img') || []).filter((img) => {
-      const src = img.currentSrc || img.getAttribute('src') || '';
-      if (!src || /avatar|headimg|emoji|icon|logo|1x1/i.test(src)) return false;
-      const r = img.getBoundingClientRect();
-      return r.width === 0 || (r.width >= 36 && r.height >= 36);
-    });
-    const thumbImg = imgs[0] || null;
-    const thumbnailUrl = safeThumbUrl(thumbImg);
+    const thumbnailUrl = extractWechatThumbUrl(card);
     const publishedAt = extractWechatDateFromCard(card, rawText);
 
     const hashSeed = `${pageCanonicalUrl}:${title.slice(0, 120)}:${publishedAt}:${(thumbnailUrl || '').slice(-48)}`;
@@ -3883,7 +3956,7 @@
 
   function findWechatCardForLink(linkEl) {
     const preferred = linkEl.closest?.(
-      '.weui-desktop-mass__item, .publish_item, .weui-desktop-mass-appmsg__bd, .appmsg_item, .weui-desktop-media__item, .weui-desktop-table__row, tr, li, [class*="publish_item"], [class*="publish-item"], [class*="mass__item"], [class*="mass-item"]'
+      '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-mass-media__item, .publish_item, .appmsg_item, .weui-desktop-block__item, .weui-desktop-table__row, tr, li, [class*="publish_item"], [class*="publish-item"], [class*="mass__item"], [class*="mass-item"]'
     );
     if (preferred && countWechatArticleLinks(preferred) <= 1 && countWechatDateMarkers(preferred) <= 1) {
       return preferred;
@@ -3930,7 +4003,7 @@
       const cardCandidates = [];
       for (const root of roots) {
         const els = root.querySelectorAll(
-          '.weui-desktop-mass__item, .publish_item, .weui-desktop-mass-appmsg__bd, .weui-desktop-media__item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"]'
+          '.weui-desktop-mass__item, .weui-desktop-mass-appmsg__item, .weui-desktop-media__item, .publish_item, .appmsg_item, .weui-desktop-table__row, tr, [data-appmsgid], [data-msgid], [class*="publish-item"], [class*="publish_item"], [class*="mass-item"], [class*="mass__item"], [class*="recent-item"], [class*="article-card"], [class*="appmsg-item"], .weui-desktop-mass-appmsg__bd'
         );
         for (const el of els) {
           if (isInsideWechatIgnoredChrome(el)) continue;

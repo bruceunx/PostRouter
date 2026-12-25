@@ -2420,6 +2420,7 @@
     ) {
       return true;
     }
+    if (/^全部\s*\d+$/.test(s)) return true;
     if (/^(?:发布于|编辑于|创建于|定时于|更新于|published|posted)\s*[:：]?\s*(?:\d|今天|昨天|前天|[a-z]{3})/i.test(s)) return true;
     if (/^\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(s) && s.length <= 32) return true;
     if (/^\d{1,2}[-/]\d{1,2}(?:\s+\d{1,2}:\d{2})?$/.test(s)) return true;
@@ -2457,18 +2458,27 @@
     let comments = extractMetricByKeywords(cardText, ['评论', 'comments?']);
     let shares = extractMetricByKeywords(cardText, ['分享', '转发', 'shares?']);
 
-    // Icon-only metric row fallback (XHS note-manager shows compact numbers under icons: views, comments, likes, collects, shares)
+    // Icon-only metric row fallback (XHS note-manager shows 5 compact numbers: views, comments, likes, collects, shares)
     if (views === 0 && likes === 0 && comments === 0 && shares === 0) {
-      const iconRow = card.querySelector?.('.icon_list, .data-info, .stats, .metrics, [class*="icon_list" i], [class*="icon-list" i], [class*="iconList"], [class*="data-list" i], [class*="note-data" i]');
-      const nums = [];
-      if (iconRow) {
-        for (const el of iconRow.querySelectorAll('span, div')) {
+      const iconRow = card.querySelector?.(
+        '.icon_list, .data-info, .stats, .metrics, [class*="icon_list" i], [class*="icon-list" i], [class*="iconList"], [class*="data-list" i], [class*="note-data" i], [class*="note-card__stat" i], [class*="note-card__metric" i], [class*="note-card__footer" i], [class*="note-card__data" i], [class*="stat" i], [class*="metric" i], [class*="count" i]'
+      );
+      const readNums = (container) => {
+        const list = [];
+        if (!container) return list;
+        for (const el of container.querySelectorAll('span, div, em, i, p')) {
           if (el.children.length > 0) continue;
           const t = (el.textContent || '').trim();
           if (/^\d+(?:\.\d+)?\s*(?:万|亿|[kKmMwW])?$/.test(t)) {
-            nums.push(parseCompactCount(t));
+            list.push(parseCompactCount(t));
           }
         }
+        return list;
+      };
+      let nums = readNums(iconRow);
+      if (nums.length < 3) {
+        // Fallback: leaf numeric tokens anywhere inside the card (excludes durations like 00:42 and dates like 2026-12-25 13:44)
+        nums = readNums(card);
       }
       if (nums.length >= 3) {
         views = nums[0] || 0;
@@ -2529,8 +2539,12 @@
         ? `url:${externalUrl}`
         : `xhs:${pageCanonicalUrl}:${hashId}`;
 
+    const hasDurationBadge = rawText
+      .split(/\r?\n+/)
+      .some((l) => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(l.trim()));
     const isVideo = Boolean(
-      card.querySelector?.('video, [class*="video-icon" i], [class*="play-icon" i], [class*="duration" i]')
+      hasDurationBadge ||
+        card.querySelector?.('video, [class*="video-icon" i], [class*="play-icon" i], [class*="duration" i]')
     );
     const cleanBodyLines = rawText
       .split(/\r?\n+/)
@@ -2593,6 +2607,12 @@
     return Boolean(extractXhsBackgroundUrl(el));
   }
 
+  function isXhsBemSubElement(el) {
+    const cls = typeof el?.className === 'string' ? el.className : '';
+    if (!cls) return false;
+    return /(?:note[-_]?card|note[-_]?item|note[-_]?list[-_]?item|note[-_]?wrapper)__[a-z0-9_-]+/i.test(cls);
+  }
+
   function extractXiaohongshu() {
     const items = [];
     const roots = collectSyncRoots(document);
@@ -2615,7 +2635,7 @@
       }
     }
 
-    // Pass 2: Xiaohongshu creator note-manager cards (case-insensitive Vue/React cards inside shadow DOM or iframe)
+    // Pass 2: Xiaohongshu creator note-manager card ROOTS (skip BEM __child sub-elements like note-card__body)
     if (items.length === 0) {
       const cardCandidates = [];
       for (const root of roots) {
@@ -2623,6 +2643,7 @@
           '.note-card, .note, [class*="note-card" i], [class*="note_card" i], [class*="noteCard"], [class*="note-item" i], [class*="note_item" i], [class*="noteItem"], [class*="note-list-item" i], [class*="note-wrapper" i], [class*="content-item" i], [class*="content-card" i], [data-note-id], [data-impression*="note"]'
         );
         for (const el of els) {
+          if (isXhsBemSubElement(el)) continue;
           if (el.closest('nav, header, [class*="sidebar" i], [class*="menu" i], [class*="tab-bar" i], [class*="tabs" i]')) {
             continue;
           }
@@ -2635,7 +2656,7 @@
           cardCandidates.push(el);
         }
       }
-      // Keep innermost cards that represent a single note (avoid wrapping container lists)
+      // Keep innermost non-BEM single-note card roots (never list containers wrapping multiple notes)
       const candSet = new Set(cardCandidates);
       const singleCards = cardCandidates.filter((el) => {
         for (const other of cardCandidates) {
@@ -2654,14 +2675,14 @@
             txt
           ) || Boolean(extractXhsNoteIdFromCard(card));
         if (!hasMediaOrMeta || !hasActionOrDate) continue;
-        if (isCreatorPage && /^(?:全部|全部笔记|草稿箱|已发布|审核中|未通过|笔记管理|发布笔记)$/.test(txt)) {
+        if (isCreatorPage && /^(?:全部|全部\s*\d+|全部笔记|草稿箱|已发布|审核中|未通过|笔记管理|发布笔记)$/.test(txt)) {
           continue;
         }
         items.push(buildXhsItemFromCard(card, pageCanonicalUrl, null, null));
       }
     }
 
-    // Pass 3: structural fallback using broadened date/publish anchors (handles split spans, relative times, CSS background covers, hashed classes)
+    // Pass 3: structural fallback using broadened date/publish anchors (works even when hover-only edit/delete buttons are hidden)
     if (items.length === 0) {
       const seenCards = new Set();
       for (const root of roots) {
@@ -2681,11 +2702,11 @@
             if (p.querySelector('h1, nav, [role="tablist"]')) break;
             if (countXhsActionMarkers(p) > 1 || countXhsEditButtons(p) > 1) break;
             const pTxt = p.textContent || '';
-            const hasMediaOrActions = Boolean(
-              (hasXhsCardMedia(p) && /(?:编辑|删除|数据|权限设置|置顶|Edit|Delete|Analytics|观看|浏览|点赞|评论)/i.test(pTxt)) ||
-                (/(?:编辑|Edit)/i.test(pTxt) && /(?:删除|Delete|权限设置|置顶)/i.test(pTxt))
+            const hasMediaAndTitle = Boolean(hasXhsCardMedia(p) && extractXhsTitleFromCard(p));
+            const hasActionPair = Boolean(
+              /(?:编辑|Edit)/i.test(pTxt) && /(?:删除|Delete|权限设置|置顶)/i.test(pTxt)
             );
-            if (hasMediaOrActions) best = p;
+            if (hasMediaAndTitle || hasActionPair) best = p;
             cur = p;
           }
           if (!best || seenCards.has(best)) continue;

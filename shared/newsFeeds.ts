@@ -287,6 +287,19 @@ const MAX_FEED_BYTES = 1_500_000;
 const MAX_ITEMS_PER_FEED = 20;
 const MAX_SUBSCRIPTIONS_PER_FETCH = 12;
 const FETCH_TIMEOUT_MS = 10_000;
+const BLOOMBERG_THUMB_TIMEOUT_MS = 4_000;
+const BLOOMBERG_THUMB_MAX_PER_SYNC = 4;
+const BLOOMBERG_THUMB_CACHE_MAX = 200;
+const BLOOMBERG_THUMB_HIT_TTL_MS = 24 * 60 * 60 * 1000;
+const BLOOMBERG_THUMB_MISS_TTL_MS = 15 * 60 * 1000;
+
+const ALLOWED_BLOOMBERG_IMAGE_HOSTS = new Set<string>([
+  'assets.bwbx.io',
+  'www.bloomberg.com',
+  'bloomberg.com',
+]);
+
+const bloombergThumbCache = new Map<string, { url: string | null; expiresAt: number }>();
 
 export function isValidFeedProvider(val: unknown): val is FeedProvider {
   return typeof val === 'string' && VALID_PROVIDERS.has(val as FeedProvider);
@@ -671,6 +684,119 @@ function makeFeedItemId(externalKey: string): string {
   return `fi_${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
 }
 
+function extractInlineImageUrl(rawHtml: string): string {
+  if (!rawHtml) return '';
+  const decoded = decodeXmlEntities(unwrapCdata(rawHtml));
+  const match = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i.exec(decoded);
+  return match ? decodeXmlEntities(match[1]).trim() : '';
+}
+
+function isAllowedBloombergImageUrl(raw: unknown): string | undefined {
+  const safe = sanitizeImageUrl(raw);
+  if (!safe) return undefined;
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.toLowerCase();
+    const isAllowedHost =
+      ALLOWED_BLOOMBERG_IMAGE_HOSTS.has(host) ||
+      host.endsWith('.bbhub.io') ||
+      host.endsWith('.bwbx.io');
+    if (!isAllowedHost) return undefined;
+    const lower = safe.toLowerCase();
+    if (lower.includes('favicon') || lower.includes('bloomberg_logo') || lower.endsWith('.ico')) {
+      return undefined;
+    }
+    return safe;
+  } catch {
+    return undefined;
+  }
+}
+
+function getCachedBloombergThumb(articleUrl: string): { hit: boolean; url: string | null } {
+  const entry = bloombergThumbCache.get(articleUrl);
+  if (!entry) return { hit: false, url: null };
+  if (entry.expiresAt <= Date.now()) {
+    bloombergThumbCache.delete(articleUrl);
+    return { hit: false, url: null };
+  }
+  return { hit: true, url: entry.url };
+}
+
+function setCachedBloombergThumb(articleUrl: string, thumbUrl: string | null): void {
+  bloombergThumbCache.delete(articleUrl);
+  bloombergThumbCache.set(articleUrl, {
+    url: thumbUrl,
+    expiresAt: Date.now() + (thumbUrl ? BLOOMBERG_THUMB_HIT_TTL_MS : BLOOMBERG_THUMB_MISS_TTL_MS),
+  });
+  while (bloombergThumbCache.size > BLOOMBERG_THUMB_CACHE_MAX) {
+    const oldestKey = bloombergThumbCache.keys().next().value;
+    if (oldestKey == null) break;
+    bloombergThumbCache.delete(oldestKey);
+  }
+}
+
+function isEligibleBloombergArticleUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'www.bloomberg.com' && host !== 'bloomberg.com') return false;
+    // Video pages consistently fail metadata extraction on free-tier endpoints
+    if (parsed.pathname.startsWith('/news/videos/')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchBloombergHeroThumbnail(articleUrl: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BLOOMBERG_THUMB_TIMEOUT_MS);
+  try {
+    const apiUrl = `https://api.microlink.io/?url=${encodeURIComponent(articleUrl)}`;
+    const res = await fetch(apiUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': FEED_USER_AGENTS[0],
+      },
+    });
+    if (!res.ok) return null;
+    const payload = (await res.json()) as { data?: { image?: { url?: unknown } } };
+    return isAllowedBloombergImageUrl(payload?.data?.image?.url) ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function enrichBloombergThumbnails(items: FeedArticleItem[]): Promise<void> {
+  const toFetch: FeedArticleItem[] = [];
+  for (const item of items) {
+    if (item.thumbnailUrl) continue;
+    const cached = getCachedBloombergThumb(item.url);
+    if (cached.hit) {
+      if (cached.url) item.thumbnailUrl = cached.url;
+      continue;
+    }
+    if (isEligibleBloombergArticleUrl(item.url) && toFetch.length < BLOOMBERG_THUMB_MAX_PER_SYNC) {
+      toFetch.push(item);
+    }
+  }
+  if (toFetch.length === 0) return;
+
+  await Promise.allSettled(
+    toFetch.map(async (item) => {
+      const thumb = await fetchBloombergHeroThumbnail(item.url);
+      setCachedBloombergThumb(item.url, thumb);
+      if (thumb) {
+        item.thumbnailUrl = thumb;
+      }
+    })
+  );
+}
+
 function parseRssOrAtomItems(
   xmlRaw: string,
   sub: FeedSubscriptionConfig,
@@ -715,13 +841,19 @@ function parseRssOrAtomItems(
       extractTagContent(block, 'dc:date');
     const publishedAt = parseIsoDate(pubRaw);
 
+    const rawContentEncoded = extractTagContent(block, 'content:encoded');
     const mediaThumb =
       extractTagAttr(block, 'media:thumbnail', 'url') ||
       extractTagAttr(block, 'media:content', 'url') ||
       (extractTagAttr(block, 'enclosure', 'type').toLowerCase().startsWith('image/')
         ? extractTagAttr(block, 'enclosure', 'url')
-        : '');
-    const thumbnailUrl = sanitizeImageUrl(mediaThumb);
+        : '') ||
+      extractInlineImageUrl(rawContentEncoded) ||
+      extractInlineImageUrl(rawDesc);
+    const thumbnailUrl =
+      sub.provider === 'bloomberg'
+        ? isAllowedBloombergImageUrl(mediaThumb)
+        : sanitizeImageUrl(mediaThumb);
 
     const guid = htmlToPlainText(extractTagContent(block, isAtom ? 'id' : 'guid'));
     const externalKey = `${sub.provider}:${(guid || safeUrl).slice(0, 500)}`;
@@ -852,6 +984,10 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
       sub.provider === 'hacker_news'
         ? parseHackerNewsItems(res.text, sub, fetchedAt)
         : parseRssOrAtomItems(res.text, sub, fetchedAt);
+
+    if (sub.provider === 'bloomberg') {
+      await enrichBloombergThumbnails(items);
+    }
 
     return {
       subscriptionId: sub.id,

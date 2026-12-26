@@ -65,6 +65,74 @@ function safeThumbnailUrl(raw?: string | null): string | null {
   }
 }
 
+function getBloombergSectionName(label: string): string {
+  const cleaned = label.replace(/^Bloomberg\s*·\s*/i, '').trim();
+  return cleaned || 'News';
+}
+
+function FeedArticleThumbnail({
+  item,
+  thumb,
+  href,
+}: {
+  item: FeedArticleItem;
+  thumb: string | null;
+  href: string | null;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const isBloomberg = item.provider === 'bloomberg';
+
+  if (thumb && !imgFailed) {
+    return (
+      <a
+        href={href || '#'}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="hidden sm:block shrink-0 overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
+      >
+        {isBloomberg ? (
+          <img
+            src={thumb}
+            alt={item.title}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="h-20 w-28 object-cover"
+          />
+        ) : (
+          <SafeImage
+            src={thumb}
+            alt={item.title}
+            className="h-20 w-28 object-cover"
+          />
+        )}
+      </a>
+    );
+  }
+
+  if (isBloomberg) {
+    return (
+      <a
+        href={href || '#'}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={item.title}
+        className="hidden sm:flex h-20 w-28 shrink-0 flex-col items-center justify-center rounded-lg border border-[#1E293B] bg-[#0B0F17] px-2 text-center text-white transition-colors hover:bg-[#111827]"
+      >
+        <span className="font-display text-sm font-bold tracking-tight text-white">
+          Bloomberg
+        </span>
+        <span className="mt-0.5 text-[11px] font-medium text-[#94A3B8] truncate max-w-full">
+          {getBloombergSectionName(item.subscriptionLabel)}
+        </span>
+      </a>
+    );
+  }
+
+  return null;
+}
+
 export function FeedsPage() {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
@@ -591,20 +659,12 @@ export function FeedsPage() {
                     )}
                   </div>
 
-                  {thumb && (
-                    <a
-                      href={href || '#'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hidden sm:block shrink-0 overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
-                    >
-                      <SafeImage
-                        src={thumb}
-                        alt={item.title}
-                        className="h-20 w-28 object-cover"
-                      />
-                    </a>
-                  )}
+                  <FeedArticleThumbnail
+                    key={`${item.id}:${thumb ?? ''}`}
+                    item={item}
+                    thumb={thumb}
+                    href={href}
+                  />
                 </div>
 
                 {/* Action Row */}

@@ -14,7 +14,7 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from './shared/defaultSelectors';
-import { runGroqAiAssist, validateAiAssistRequest } from './shared/groqAssist';
+import { runDeepSeekAiAssist, validateAiAssistRequest } from './shared/deepseekAssist';
 import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
@@ -1935,7 +1935,7 @@ async function startServer(): Promise<void> {
     res.send(Buffer.from(zipBytes));
   });
 
-  // Groq free-plan server-side content generation, editing & translation proxy
+  // DeepSeek official API server-side content generation, editing & translation proxy
   app.post('/api/ai/assist', async (req, res) => {
     if (!verifyMutationOrigin(req)) {
       res.status(403).json({ error: 'Invalid request origin.' });
@@ -1951,9 +1951,9 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: parsed.error });
       return;
     }
-    const out = await runGroqAiAssist({
-      apiKey: process.env.GROQ_API_KEY,
-      model: process.env.GROQ_MODEL,
+    const out = await runDeepSeekAiAssist({
+      apiKey: process.env.DEEPSEEK_API_KEY,
+      model: process.env.DEEPSEEK_MODEL,
       input: parsed.data,
     });
     res.setHeader('Cache-Control', 'no-store');
@@ -1964,7 +1964,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, ...out.result });
   });
 
-  // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News)
+  // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google Trends, GitHub Trending)
   app.post('/api/feeds/fetch', async (req, res) => {
     if (!verifyMutationOrigin(req)) {
       res.status(403).json({ error: 'Invalid request origin.' });

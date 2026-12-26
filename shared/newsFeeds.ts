@@ -1,4 +1,4 @@
-export type FeedProvider = 'wsj' | 'bloomberg' | 'hacker_news';
+export type FeedProvider = 'wsj' | 'bloomberg' | 'hacker_news' | 'google_trends' | 'github_trending';
 
 export interface FeedSubscriptionConfig {
   id: string;
@@ -70,6 +70,16 @@ export const FEED_PROVIDER_META: Record<
     nameEn: 'Hacker News',
     nameZh: 'Hacker News',
     shortName: 'HN',
+  },
+  google_trends: {
+    nameEn: 'Google Trends',
+    nameZh: 'Google 热搜趋势',
+    shortName: 'Trends',
+  },
+  github_trending: {
+    nameEn: 'GitHub Trending',
+    nameZh: 'GitHub 热门仓库',
+    shortName: 'GitHub',
   },
 };
 
@@ -206,6 +216,136 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     labelZh: '关键词订阅',
     supportsQuery: true,
   },
+
+  // Google Trends (official daily trending RSS)
+  {
+    provider: 'google_trends',
+    section: 'us',
+    labelEn: 'United States',
+    labelZh: '美国 (US)',
+    url: 'https://trends.google.com/trending/rss?geo=US',
+  },
+  {
+    provider: 'google_trends',
+    section: 'gb',
+    labelEn: 'United Kingdom',
+    labelZh: '英国 (UK)',
+    url: 'https://trends.google.com/trending/rss?geo=GB',
+  },
+  {
+    provider: 'google_trends',
+    section: 'jp',
+    labelEn: 'Japan',
+    labelZh: '日本 (JP)',
+    url: 'https://trends.google.com/trending/rss?geo=JP',
+  },
+  {
+    provider: 'google_trends',
+    section: 'tw',
+    labelEn: 'Taiwan',
+    labelZh: '台湾 (TW)',
+    url: 'https://trends.google.com/trending/rss?geo=TW',
+  },
+  {
+    provider: 'google_trends',
+    section: 'hk',
+    labelEn: 'Hong Kong',
+    labelZh: '香港 (HK)',
+    url: 'https://trends.google.com/trending/rss?geo=HK',
+  },
+  {
+    provider: 'google_trends',
+    section: 'sg',
+    labelEn: 'Singapore',
+    labelZh: '新加坡 (SG)',
+    url: 'https://trends.google.com/trending/rss?geo=SG',
+  },
+  {
+    provider: 'google_trends',
+    section: 'ca',
+    labelEn: 'Canada',
+    labelZh: '加拿大 (CA)',
+    url: 'https://trends.google.com/trending/rss?geo=CA',
+  },
+  {
+    provider: 'google_trends',
+    section: 'de',
+    labelEn: 'Germany',
+    labelZh: '德国 (DE)',
+    url: 'https://trends.google.com/trending/rss?geo=DE',
+  },
+  {
+    provider: 'google_trends',
+    section: 'fr',
+    labelEn: 'France',
+    labelZh: '法国 (FR)',
+    url: 'https://trends.google.com/trending/rss?geo=FR',
+  },
+  {
+    provider: 'google_trends',
+    section: 'au',
+    labelEn: 'Australia',
+    labelZh: '澳大利亚 (AU)',
+    url: 'https://trends.google.com/trending/rss?geo=AU',
+  },
+
+  // GitHub Trending (official trending HTML pages)
+  {
+    provider: 'github_trending',
+    section: 'daily',
+    labelEn: 'All Languages · Today',
+    labelZh: '全部语言 · 今日',
+    url: 'https://github.com/trending?since=daily',
+  },
+  {
+    provider: 'github_trending',
+    section: 'weekly',
+    labelEn: 'All Languages · This Week',
+    labelZh: '全部语言 · 本周',
+    url: 'https://github.com/trending?since=weekly',
+  },
+  {
+    provider: 'github_trending',
+    section: 'monthly',
+    labelEn: 'All Languages · This Month',
+    labelZh: '全部语言 · 本月',
+    url: 'https://github.com/trending?since=monthly',
+  },
+  {
+    provider: 'github_trending',
+    section: 'typescript',
+    labelEn: 'TypeScript · Today',
+    labelZh: 'TypeScript · 今日',
+    url: 'https://github.com/trending/typescript?since=daily',
+  },
+  {
+    provider: 'github_trending',
+    section: 'python',
+    labelEn: 'Python · Today',
+    labelZh: 'Python · 今日',
+    url: 'https://github.com/trending/python?since=daily',
+  },
+  {
+    provider: 'github_trending',
+    section: 'rust',
+    labelEn: 'Rust · Today',
+    labelZh: 'Rust · 今日',
+    url: 'https://github.com/trending/rust?since=daily',
+  },
+  {
+    provider: 'github_trending',
+    section: 'go',
+    labelEn: 'Go · Today',
+    labelZh: 'Go · 今日',
+    url: 'https://github.com/trending/go?since=daily',
+  },
+  {
+    provider: 'github_trending',
+    section: 'javascript',
+    labelEn: 'JavaScript · Today',
+    labelZh: 'JavaScript · 今日',
+    url: 'https://github.com/trending/javascript?since=daily',
+  },
 ];
 
 export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
@@ -272,15 +412,41 @@ export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
     lastFetchedAt: null,
     lastError: null,
   },
+  {
+    id: 'sub_gtrends_us',
+    provider: 'google_trends',
+    section: 'us',
+    label: 'Trends · United States',
+    enabled: true,
+    lastFetchedAt: null,
+    lastError: null,
+  },
+  {
+    id: 'sub_gh_daily',
+    provider: 'github_trending',
+    section: 'daily',
+    label: 'GitHub · Daily Trending',
+    enabled: true,
+    lastFetchedAt: null,
+    lastError: null,
+  },
 ];
 
-const VALID_PROVIDERS = new Set<FeedProvider>(['wsj', 'bloomberg', 'hacker_news']);
+const VALID_PROVIDERS = new Set<FeedProvider>([
+  'wsj',
+  'bloomberg',
+  'hacker_news',
+  'google_trends',
+  'github_trending',
+]);
 
 const ALLOWED_FEED_HOSTS = new Set<string>([
   'feeds.content.dowjones.io',
   'feeds.bloomberg.com',
   'www.bloomberg.com',
   'hn.algolia.com',
+  'trends.google.com',
+  'github.com',
 ]);
 
 const MAX_FEED_BYTES = 1_500_000;
@@ -406,7 +572,12 @@ export function validateFeedFetchRequest(raw: unknown):
 }
 
 export function buildFeedRequestUrl(sub: FeedSubscriptionConfig): string | null {
-  if (sub.provider === 'wsj' || sub.provider === 'bloomberg') {
+  if (
+    sub.provider === 'wsj' ||
+    sub.provider === 'bloomberg' ||
+    sub.provider === 'google_trends' ||
+    sub.provider === 'github_trending'
+  ) {
     const preset = FEED_SECTION_PRESETS.find(
       (p) => p.provider === sub.provider && p.section === sub.section
     );
@@ -944,6 +1115,161 @@ function parseHackerNewsItems(
   return items;
 }
 
+function parseGoogleTrendsItems(
+  xmlRaw: string,
+  sub: FeedSubscriptionConfig,
+  fetchedAt: string
+): FeedArticleItem[] {
+  const xml = xmlRaw.replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '');
+  const blocks = extractAllTagBlocks(xml, 'item');
+  const geo = sub.section.toUpperCase();
+  const trendsPageUrl = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}`;
+  const items: FeedArticleItem[] = [];
+
+  for (const block of blocks) {
+    const topicTitle = htmlToPlainText(extractTagContent(block, 'title'));
+    if (!topicTitle) continue;
+
+    const traffic = htmlToPlainText(extractTagContent(block, 'ht:approx_traffic'));
+    const pictureSource = htmlToPlainText(extractTagContent(block, 'ht:picture_source'));
+    const pubRaw = extractTagContent(block, 'pubDate');
+    const publishedAt = parseIsoDate(pubRaw);
+
+    const newsBlocks = extractAllTagBlocks(block, 'ht:news_item');
+    let primaryUrl: string | null = null;
+    let primarySource = pictureSource;
+    let primaryThumb = sanitizeImageUrl(decodeXmlEntities(extractTagContent(block, 'ht:picture')));
+    const relatedSummaries: string[] = [];
+
+    for (const nb of newsBlocks) {
+      const nTitle = htmlToPlainText(extractTagContent(nb, 'ht:news_item_title'));
+      const nSnippet = htmlToPlainText(extractTagContent(nb, 'ht:news_item_snippet'));
+      const nUrl = sanitizeArticleUrl(decodeXmlEntities(extractTagContent(nb, 'ht:news_item_url')));
+      const nSource = htmlToPlainText(extractTagContent(nb, 'ht:news_item_source'));
+      const nPic = sanitizeImageUrl(decodeXmlEntities(extractTagContent(nb, 'ht:news_item_picture')));
+
+      if (!primaryUrl && nUrl) primaryUrl = nUrl;
+      if (!primarySource && nSource) primarySource = nSource;
+      if (!primaryThumb && nPic) primaryThumb = nPic;
+
+      if (nTitle) {
+        const line = nSource ? `${nSource}: ${nTitle}` : nTitle;
+        relatedSummaries.push(nSnippet ? `${line} — ${nSnippet}` : line);
+      }
+    }
+
+    const safeUrl = primaryUrl ?? trendsPageUrl;
+    const summaryParts: string[] = [];
+    if (traffic) summaryParts.push(`${traffic} searches`);
+    if (relatedSummaries.length > 0) summaryParts.push(relatedSummaries.slice(0, 2).join(' · '));
+
+    const externalKey = `google_trends:${geo}:${topicTitle.toLowerCase().slice(0, 200)}`;
+    items.push({
+      id: makeFeedItemId(externalKey),
+      externalKey,
+      subscriptionId: sub.id,
+      subscriptionLabel: sub.label,
+      provider: 'google_trends',
+      title: topicTitle.slice(0, 240),
+      summary: summaryParts.join(' · ').slice(0, 900),
+      url: safeUrl,
+      discussionUrl: trendsPageUrl,
+      author: '',
+      sourceName: (primarySource || `Google Trends (${geo})`).slice(0, 120),
+      thumbnailUrl: primaryThumb,
+      publishedAt,
+      fetchedAt,
+    });
+  }
+
+  return items;
+}
+
+function parseCompactCount(raw: string): number | undefined {
+  const cleaned = raw.replace(/,/g, '').trim().toLowerCase();
+  const match = /^([0-9]+(?:\.[0-9]+)?)\s*([km]?)$/.exec(cleaned);
+  if (!match) return undefined;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num)) return undefined;
+  if (match[2] === 'k') return Math.round(num * 1000);
+  if (match[2] === 'm') return Math.round(num * 1_000_000);
+  return Math.round(num);
+}
+
+function parseGitHubTrendingItems(
+  htmlRaw: string,
+  sub: FeedSubscriptionConfig,
+  fetchedAt: string
+): FeedArticleItem[] {
+  const articleRegex = /<article\b[^>]*class="[^"]*\bBox-row\b[^"]*"[^>]*>([\s\S]*?)<\/article>/gi;
+  const items: FeedArticleItem[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = articleRegex.exec(htmlRaw)) !== null && items.length < MAX_ITEMS_PER_FEED) {
+    const block = match[1];
+    const h2Match = /<h2\b[^>]*>[\s\S]*?<a\b[^>]*href="\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)"[^>]*>/i.exec(
+      block
+    );
+    if (!h2Match) continue;
+    const owner = h2Match[1];
+    const repo = h2Match[2];
+    const fullName = `${owner}/${repo}`;
+    const repoUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const ogThumb = `https://opengraph.githubassets.com/1/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+
+    const descMatch = /<p\b[^>]*class="[^"]*\bcol-9\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i.exec(block);
+    const description = descMatch ? htmlToPlainText(descMatch[1]) : '';
+
+    const langMatch = /<span\b[^>]*itemprop="programmingLanguage"[^>]*>([\s\S]*?)<\/span>/i.exec(block);
+    const language = langMatch ? htmlToPlainText(langMatch[1]) : '';
+
+    const starsMatch = new RegExp(
+      `<a\\b[^>]*href="\\/${owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/stargazers"[^>]*>([\\s\\S]*?)<\\/a>`,
+      'i'
+    ).exec(block);
+    const starsText = starsMatch ? htmlToPlainText(starsMatch[1]) : '';
+    const totalStars = starsText ? parseCompactCount(starsText) : undefined;
+
+    const forksMatch = new RegExp(
+      `<a\\b[^>]*href="\\/${owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/forks"[^>]*>([\\s\\S]*?)<\\/a>`,
+      'i'
+    ).exec(block);
+    const forksText = forksMatch ? htmlToPlainText(forksMatch[1]) : '';
+
+    const periodMatch = /([0-9,]+\s+stars?\s+(?:today|this week|this month))/i.exec(htmlToPlainText(block));
+    const periodStarsText = periodMatch ? periodMatch[1].replace(/\s+/g, ' ').trim() : '';
+
+    const metaParts: string[] = [];
+    if (periodStarsText) metaParts.push(periodStarsText);
+    if (forksText) metaParts.push(`${forksText} forks`);
+    const summary =
+      description && metaParts.length > 0
+        ? `${description}\n${metaParts.join(' · ')}`
+        : description || metaParts.join(' · ');
+
+    const windowKey = sub.section;
+    const externalKey = `github_trending:${windowKey}:${fullName.toLowerCase()}`;
+    items.push({
+      id: makeFeedItemId(externalKey),
+      externalKey,
+      subscriptionId: sub.id,
+      subscriptionLabel: sub.label,
+      provider: 'github_trending',
+      title: fullName.slice(0, 240),
+      summary: summary.slice(0, 900),
+      url: repoUrl,
+      author: owner.slice(0, 120),
+      sourceName: (language ? `GitHub · ${language}` : 'GitHub').slice(0, 120),
+      thumbnailUrl: ogThumb,
+      publishedAt: fetchedAt,
+      fetchedAt,
+      points: totalStars,
+    });
+  }
+
+  return items;
+}
+
 export interface SingleFeedFetchResult {
   subscriptionId: string;
   provider: FeedProvider;
@@ -967,7 +1293,8 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
     };
   }
 
-  const res = await fetchAllowlistedFeedBody(targetUrl, sub.provider !== 'hacker_news');
+  const expectXml = sub.provider !== 'hacker_news' && sub.provider !== 'github_trending';
+  const res = await fetchAllowlistedFeedBody(targetUrl, expectXml);
   if (!res.ok) {
     return {
       subscriptionId: sub.id,
@@ -983,7 +1310,11 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
     const items =
       sub.provider === 'hacker_news'
         ? parseHackerNewsItems(res.text, sub, fetchedAt)
-        : parseRssOrAtomItems(res.text, sub, fetchedAt);
+        : sub.provider === 'google_trends'
+          ? parseGoogleTrendsItems(res.text, sub, fetchedAt)
+          : sub.provider === 'github_trending'
+            ? parseGitHubTrendingItems(res.text, sub, fetchedAt)
+            : parseRssOrAtomItems(res.text, sub, fetchedAt);
 
     if (sub.provider === 'bloomberg') {
       await enrichBloombergThumbnails(items);

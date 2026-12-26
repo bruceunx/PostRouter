@@ -8,7 +8,7 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from '../shared/defaultSelectors';
-import { runGroqAiAssist, validateAiAssistRequest } from '../shared/groqAssist';
+import { runDeepSeekAiAssist, validateAiAssistRequest } from '../shared/deepseekAssist';
 import { fetchNewsFeed, validateFeedFetchRequest } from '../shared/newsFeeds';
 
 interface D1PreparedStatement {
@@ -61,8 +61,8 @@ export interface Env {
   DEMO_LOGIN_ENABLED?: string;
   DISABLE_SIGNUP?: string;
   ADMIN_EMAILS?: string;
-  GROQ_API_KEY?: string;
-  GROQ_MODEL?: string;
+  DEEPSEEK_API_KEY?: string;
+  DEEPSEEK_MODEL?: string;
 }
 
 const DEMO_EMAIL = 'demo@postrouter.app';
@@ -2459,7 +2459,7 @@ export default {
       });
     }
 
-    // Groq free-plan server-side content generation, editing & translation proxy
+    // DeepSeek official API server-side content generation, editing & translation proxy
     if (url.pathname === '/api/ai/assist' && request.method === 'POST') {
       if (!isSameHostOrigin(request, url)) {
         return jsonResponse({ error: 'Invalid request origin.' }, 403);
@@ -2481,9 +2481,9 @@ export default {
       if (!parsed.ok) {
         return jsonResponse({ error: parsed.error }, 400);
       }
-      const out = await runGroqAiAssist({
-        apiKey: env.GROQ_API_KEY,
-        model: env.GROQ_MODEL,
+      const out = await runDeepSeekAiAssist({
+        apiKey: env.DEEPSEEK_API_KEY,
+        model: env.DEEPSEEK_MODEL,
         input: parsed.data,
       });
       if (!out.ok) {
@@ -2492,7 +2492,7 @@ export default {
       return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
     }
 
-    // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News)
+    // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google Trends, GitHub Trending)
     if (url.pathname === '/api/feeds/fetch' && request.method === 'POST') {
       if (!isSameHostOrigin(request, url)) {
         return jsonResponse({ error: 'Invalid request origin.' }, 403);

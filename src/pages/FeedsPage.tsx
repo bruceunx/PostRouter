@@ -31,7 +31,13 @@ import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
-const PROVIDERS: FeedProvider[] = ['wsj', 'bloomberg', 'hacker_news'];
+const PROVIDERS: FeedProvider[] = [
+  'wsj',
+  'bloomberg',
+  'hacker_news',
+  'google_trends',
+  'github_trending',
+];
 
 function normalizeUrlKey(raw: string): string {
   try {
@@ -81,6 +87,8 @@ function FeedArticleThumbnail({
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const isBloomberg = item.provider === 'bloomberg';
+  const isGitHub = item.provider === 'github_trending';
+  const usesDirectFallbackImg = isBloomberg || isGitHub;
 
   if (thumb && !imgFailed) {
     return (
@@ -90,7 +98,7 @@ function FeedArticleThumbnail({
         rel="noopener noreferrer"
         className="hidden sm:block shrink-0 overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
       >
-        {isBloomberg ? (
+        {usesDirectFallbackImg ? (
           <img
             src={thumb}
             alt={item.title}
@@ -98,7 +106,10 @@ function FeedArticleThumbnail({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="h-20 w-28 object-cover"
+            className={cn(
+              'h-20 w-28',
+              isGitHub ? 'bg-[#F6F8FA] object-cover dark:bg-[#0D1117]' : 'object-cover'
+            )}
           />
         ) : (
           <SafeImage
@@ -125,6 +136,25 @@ function FeedArticleThumbnail({
         </span>
         <span className="mt-0.5 text-[11px] font-medium text-[#94A3B8] truncate max-w-full">
           {getBloombergSectionName(item.subscriptionLabel)}
+        </span>
+      </a>
+    );
+  }
+
+  if (isGitHub) {
+    return (
+      <a
+        href={href || '#'}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={item.title}
+        className="hidden sm:flex h-20 w-28 shrink-0 flex-col items-center justify-center rounded-lg border border-[#30363D] bg-[#0D1117] px-2 text-center text-white transition-colors hover:bg-[#161B22]"
+      >
+        <span className="font-display text-sm font-semibold tracking-tight text-white">
+          GitHub
+        </span>
+        <span className="mt-0.5 text-[11px] font-medium text-[#8B949E] truncate max-w-full">
+          {item.title.split('/')[1] || 'Repo'}
         </span>
       </a>
     );
@@ -233,6 +263,8 @@ export function FeedsPage() {
       wsj: 0,
       bloomberg: 0,
       hacker_news: 0,
+      google_trends: 0,
+      github_trending: 0,
     };
     for (const item of feedItems) {
       counts[item.provider]++;
@@ -613,7 +645,10 @@ export function FeedsPage() {
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono text-[11px] tabular-nums">
-                            {item.points} {t.feeds.pointsLabel}
+                            {item.points.toLocaleString()}{' '}
+                            {item.provider === 'github_trending'
+                              ? t.feeds.starsLabel
+                              : t.feeds.pointsLabel}
                           </span>
                         </>
                       )}
@@ -736,7 +771,9 @@ export function FeedsPage() {
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#344054] whitespace-nowrap hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
                       >
                         <MessageSquare className="h-3.5 w-3.5" />
-                        {t.feeds.hnComments}
+                        {item.provider === 'google_trends'
+                          ? t.feeds.viewTrend
+                          : t.feeds.hnComments}
                       </a>
                     )}
                   </div>
@@ -889,7 +926,7 @@ export function FeedsPage() {
                   }}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  {lang === 'zh' ? '重置为科技与财经' : 'Use Tech & Finance'}
+                  {lang === 'zh' ? '重置为默认订阅' : 'Reset Defaults'}
                 </Button>
                 {feedItems.length > 0 && (
                   <Button

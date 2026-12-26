@@ -1327,7 +1327,7 @@ export function PostEditorPage({
                   </div>
                 )}
 
-                {/* Groq AI Auto-Edit & Translation Bar */}
+                {/* DeepSeek AI Auto-Edit & Translation Bar */}
                 <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">

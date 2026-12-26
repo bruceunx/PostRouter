@@ -21,6 +21,9 @@ export interface AiAssistOutput {
   model: string;
 }
 
+export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
+
 const VALID_ACTIONS = new Set<AiAssistAction>([
   'generate',
   'rewrite',
@@ -214,7 +217,7 @@ function parseJsonResponse(
   };
 }
 
-export async function runGroqAiAssist(params: {
+export async function runDeepSeekAiAssist(params: {
   apiKey?: string;
   model?: string;
   input: AiAssistInput;
@@ -227,18 +230,18 @@ export async function runGroqAiAssist(params: {
     return {
       ok: false,
       status: 503,
-      error: 'GROQ_API_KEY is not configured on the server.',
+      error: 'DEEPSEEK_API_KEY is not configured on the server.',
     };
   }
 
-  const model = params.model?.trim() || 'llama-3.3-70b-versatile';
+  const model = params.model?.trim() || DEFAULT_DEEPSEEK_MODEL;
   const { system, user } = buildPrompts(params.input);
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 25_000);
 
   try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const response = await fetch(DEEPSEEK_API_URL, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -261,7 +264,7 @@ export async function runGroqAiAssist(params: {
       return {
         ok: false,
         status: 429,
-        error: 'Groq free-tier rate limit reached. Please wait a few seconds and try again.',
+        error: 'DeepSeek API rate limit reached. Please wait a few seconds and try again.',
       };
     }
 
@@ -269,7 +272,7 @@ export async function runGroqAiAssist(params: {
       return {
         ok: false,
         status: 502,
-        error: 'Groq API rejected the configured server GROQ_API_KEY.',
+        error: 'DeepSeek API rejected the configured server DEEPSEEK_API_KEY.',
       };
     }
 
@@ -283,7 +286,7 @@ export async function runGroqAiAssist(params: {
       return {
         ok: false,
         status: response.status >= 400 && response.status < 600 ? response.status : 502,
-        error: payload?.error?.message || `Groq API request failed (${response.status}).`,
+        error: payload?.error?.message || `DeepSeek API request failed (${response.status}).`,
       };
     }
 
@@ -292,7 +295,7 @@ export async function runGroqAiAssist(params: {
       return {
         ok: false,
         status: 502,
-        error: 'Groq returned an empty response.',
+        error: 'DeepSeek returned an empty response.',
       };
     }
 
@@ -321,8 +324,8 @@ export async function runGroqAiAssist(params: {
       ok: false,
       status: isAbort ? 504 : 502,
       error: isAbort
-        ? 'Groq request timed out. Please try again.'
-        : 'Unable to reach Groq API from server.',
+        ? 'DeepSeek request timed out. Please try again.'
+        : 'Unable to reach DeepSeek API from server.',
     };
   } finally {
     clearTimeout(timeoutId);

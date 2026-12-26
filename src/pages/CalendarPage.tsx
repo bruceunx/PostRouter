@@ -13,10 +13,11 @@ import {
   startOfWeek,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
+import { formatRepeatSummary, projectRepeatOccurrencesInRange } from '@/src/lib/taskRepeat';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, PageHeader, Surface } from '@/src/components/ui';
 
@@ -41,6 +42,7 @@ type CalItem =
       meta: string;
       toneClass: string;
       done: boolean;
+      repeatLabel?: string | null;
     };
 
 export function CalendarPage() {
@@ -49,6 +51,18 @@ export function CalendarPage() {
   const [cursorMonth, setCursorMonth] = useState(() => new Date('2026-12-20T00:00:00.000Z'));
   const [filter, setFilter] = useState<'all' | 'variants' | 'tasks'>('all');
   const [selectedDay, setSelectedDay] = useState<Date>(() => new Date('2026-12-20T00:00:00.000Z'));
+
+  const calendarDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(cursorMonth), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(cursorMonth), { weekStartsOn: 1 });
+    const days: Date[] = [];
+    let d = start;
+    while (d <= end) {
+      days.push(d);
+      d = addDays(d, 1);
+    }
+    return days;
+  }, [cursorMonth]);
 
   const items = useMemo<CalItem[]>(() => {
     const out: CalItem[] = [];
@@ -73,9 +87,14 @@ export function CalendarPage() {
       }
     }
     if (filter !== 'variants') {
+      const rangeStartMs = calendarDays[0]?.getTime() ?? 0;
+      const lastDay = calendarDays[calendarDays.length - 1];
+      const rangeEndMs = lastDay ? lastDay.getTime() + 24 * 60 * 60 * 1000 - 1 : 0;
+
       for (const task of data.tasks) {
         if (!task.dueAt) continue;
         const d = parseISO(task.dueAt);
+        const repeatLabel = formatRepeatSummary(task.repeat, lang);
         out.push({
           id: task.id,
           kind: 'task',
@@ -85,23 +104,37 @@ export function CalendarPage() {
           meta: t.taskCategory[task.category],
           toneClass: task.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
           done: task.status === 'done',
+          repeatLabel,
         });
+
+        if (repeatLabel && rangeEndMs > rangeStartMs) {
+          const upcoming = projectRepeatOccurrencesInRange(
+            task,
+            rangeStartMs,
+            rangeEndMs,
+            data.timezone,
+            16
+          );
+          for (const nextIso of upcoming) {
+            const nextDate = parseISO(nextIso);
+            if (isSameDay(nextDate, d)) continue;
+            out.push({
+              id: `${task.id}_rep_${nextIso}`,
+              kind: 'task',
+              date: nextDate,
+              iso: nextIso,
+              title: task.title,
+              meta: t.taskCategory[task.category],
+              toneClass: 'text-[#475467] dark:text-[#94A3B8]',
+              done: false,
+              repeatLabel,
+            });
+          }
+        }
       }
     }
     return out.sort((a, b) => a.date.getTime() - b.date.getTime());
-  }, [data.posts, data.tasks, filter, lang, t.taskCategory]);
-
-  const calendarDays = useMemo(() => {
-    const start = startOfWeek(startOfMonth(cursorMonth), { weekStartsOn: 1 });
-    const end = endOfWeek(endOfMonth(cursorMonth), { weekStartsOn: 1 });
-    const days: Date[] = [];
-    let d = start;
-    while (d <= end) {
-      days.push(d);
-      d = addDays(d, 1);
-    }
-    return days;
-  }, [cursorMonth]);
+  }, [calendarDays, data.posts, data.tasks, data.timezone, filter, lang, t.taskCategory]);
 
   const selectedDayItems = useMemo(
     () => items.filter((item) => isSameDay(item.date, selectedDay)),
@@ -292,13 +325,21 @@ export function CalendarPage() {
                       {it.title}
                     </Link>
                   ) : (
-                    <div
-                      className={cn(
-                        'mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]',
-                        it.done && 'line-through opacity-60'
+                    <div>
+                      <div
+                        className={cn(
+                          'mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]',
+                          it.done && 'line-through opacity-60'
+                        )}
+                      >
+                        {it.title}
+                      </div>
+                      {it.repeatLabel && (
+                        <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#475467] dark:text-[#94A3B8]">
+                          <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                          {it.repeatLabel}
+                        </div>
                       )}
-                    >
-                      {it.title}
                     </div>
                   )}
                 </li>

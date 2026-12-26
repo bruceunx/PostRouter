@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   Plus,
+  Repeat,
 } from 'lucide-react';
 import {
   buildDirectIntentUrl,
@@ -18,6 +19,7 @@ import {
 import { useI18n } from '@/src/lib/i18n';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
+import { formatRepeatSummary } from '@/src/lib/taskRepeat';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, PageHeader, Surface } from '@/src/components/ui';
 import {
@@ -464,49 +466,71 @@ export function OverviewPage() {
                 </div>
               ) : (
                 <ul className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-                  {openTasks.map((task) => (
-                  <li
-                    key={task.id}
-                    className="flex items-start gap-3 px-5 py-3 hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateTask(task.id, { status: 'done' });
-                        notify(lang === 'zh' ? '任务已完成' : 'Task marked done', 'success');
-                      }}
-                      aria-label={task.title}
-                      className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border border-[#98A2B3] text-transparent hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:hover:border-[#60A5FA]"
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
-                        {task.title}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                        <span>{t.taskCategory[task.category]}</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={cn(
-                            task.priority === 'high' && 'font-medium text-[#B91C1C] dark:text-[#F87171]',
-                            task.priority === 'medium' && 'text-[#B45309] dark:text-[#FBBF24]'
-                          )}
+                  {openTasks.map((task) => {
+                    const repeatSummary = formatRepeatSummary(task.repeat, lang);
+                    return (
+                      <li
+                        key={task.id}
+                        className="flex items-start gap-3 px-5 py-3 hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = updateTask(task.id, { status: 'done' });
+                            if (res.rolledOver && res.nextDueAt) {
+                              const nextLabel = formatDateTimeInTz(res.nextDueAt, data.timezone);
+                              notify(
+                                lang === 'zh'
+                                  ? `已完成，下次重复已安排至 ${nextLabel}`
+                                  : `Completed — next repeat: ${nextLabel}`,
+                                'success'
+                              );
+                            } else {
+                              notify(lang === 'zh' ? '任务已完成' : 'Task marked done', 'success');
+                            }
+                          }}
+                          aria-label={task.title}
+                          className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border border-[#98A2B3] text-transparent hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:hover:border-[#60A5FA]"
                         >
-                          {t.taskPriority[task.priority]} {t.overview.priorityLabel}
-                        </span>
-                        {task.dueAt && (
-                          <>
+                          <Check className="h-3 w-3" />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                            {task.title}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                            <span>{t.taskCategory[task.category]}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
-                              {formatDateTimeInTz(task.dueAt, data.timezone)}
+                            <span
+                              className={cn(
+                                task.priority === 'high' && 'font-medium text-[#B91C1C] dark:text-[#F87171]',
+                                task.priority === 'medium' && 'text-[#B45309] dark:text-[#FBBF24]'
+                              )}
+                            >
+                              {t.taskPriority[task.priority]} {t.overview.priorityLabel}
                             </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                ))}
+                            {task.dueAt && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  {formatDateTimeInTz(task.dueAt, data.timezone)}
+                                </span>
+                              </>
+                            )}
+                            {repeatSummary && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 text-[#475467] dark:text-[#CBD5E1]">
+                                  <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                                  {repeatSummary}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
           </Surface>

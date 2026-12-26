@@ -27,6 +27,7 @@ import {
   saveWorkspaceSnapshot,
 } from './workspaceApi';
 import { getServerHandoffStatus } from './extensionApi';
+import { computeNextRepeatDueAt, normalizeTaskRepeatRule } from './taskRepeat';
 import { sha256Hex, uid } from './utils';
 
 const LEGACY_STORAGE_KEYS = [
@@ -162,7 +163,7 @@ interface WorkspaceContextValue {
   extVersion: string | null;
   requestExtensionSyncPull: () => void;
   addTask: (task: Omit<WorkTask, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  updateTask: (taskId: string, patch: Partial<WorkTask>) => void;
+  updateTask: (taskId: string, patch: Partial<WorkTask>) => { rolledOver: boolean; nextDueAt: string | null };
   deleteTask: (taskId: string) => void;
   importSyncedPosts: (candidates: Omit<SyncedExternalPost, 'id' | 'syncedAt'>[]) => { inserted: number; updated: number };
   addMediaAsset: (asset: Omit<MediaAsset, 'id' | 'createdAt' | 'deletedAt' | 'storageDeletedAt'>) => MediaAsset;
@@ -681,8 +682,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       addTask: (taskInput) => {
         const now = new Date().toISOString();
+        const normalizedRepeat = normalizeTaskRepeatRule(taskInput.repeat);
         const newTask: WorkTask = {
           ...taskInput,
+          repeat: normalizedRepeat,
           id: uid('task'),
           createdAt: now,
           updatedAt: now,
@@ -692,10 +695,49 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       updateTask: (taskId, patch) => {
         const now = new Date().toISOString();
+        const current = queryClient.getQueryData<WorkspaceState>(queryKey) ?? emptyFallback;
+        const target = current.tasks.find((t) => t.id === taskId);
+        let result: { rolledOver: boolean; nextDueAt: string | null } = {
+          rolledOver: false,
+          nextDueAt: null,
+        };
+        if (target && patch.status === 'done') {
+          const effectiveRepeat = normalizeTaskRepeatRule('repeat' in patch ? patch.repeat : target.repeat);
+          if (effectiveRepeat && effectiveRepeat.frequency !== 'none') {
+            const baseDue = 'dueAt' in patch ? patch.dueAt : target.dueAt;
+            const nextDueAt = computeNextRepeatDueAt(baseDue, effectiveRepeat, current.timezone);
+            if (nextDueAt) {
+              result = { rolledOver: true, nextDueAt };
+            }
+          }
+        }
         commit((prev) => ({
           ...prev,
-          tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, ...patch, updatedAt: now } : t)),
+          tasks: prev.tasks.map((t) => {
+            if (t.id !== taskId) return t;
+            const hasRepeatPatch = 'repeat' in patch;
+            const nextRepeat = hasRepeatPatch ? normalizeTaskRepeatRule(patch.repeat) : t.repeat;
+            const merged: WorkTask = {
+              ...t,
+              ...patch,
+              repeat: nextRepeat,
+              updatedAt: now,
+            };
+            if (patch.status === 'done' && nextRepeat && nextRepeat.frequency !== 'none') {
+              const baseDue = 'dueAt' in patch ? patch.dueAt : t.dueAt;
+              const nextDueAt = computeNextRepeatDueAt(baseDue, nextRepeat, prev.timezone);
+              if (nextDueAt) {
+                return {
+                  ...merged,
+                  status: 'todo',
+                  dueAt: nextDueAt,
+                };
+              }
+            }
+            return merged;
+          }),
         }));
+        return result;
       },
       deleteTask: (taskId) => {
         commit((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) }));

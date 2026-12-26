@@ -107,6 +107,21 @@ export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 export const TaskPrioritySchema = z.enum(['low', 'medium', 'high']);
 export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
 
+export const TaskRepeatFrequencySchema = z.enum(['none', 'weekly', 'monthly', 'yearly']);
+export type TaskRepeatFrequency = z.infer<typeof TaskRepeatFrequencySchema>;
+
+export const TaskRepeatRuleSchema = z.object({
+  frequency: TaskRepeatFrequencySchema.default('none'),
+  /** Weekdays for 'weekly': 0 = Sun, 1 = Mon, ..., 6 = Sat */
+  weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  /** Day of month (1..31) for 'monthly' */
+  monthDay: z.number().int().min(1).max(31).optional(),
+  /** Month (1..12) and day (1..31) for 'yearly' */
+  yearMonth: z.number().int().min(1).max(12).optional(),
+  yearDay: z.number().int().min(1).max(31).optional(),
+});
+export type TaskRepeatRule = z.infer<typeof TaskRepeatRuleSchema>;
+
 export const WorkTaskSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(160),
@@ -116,6 +131,7 @@ export const WorkTaskSchema = z.object({
   priority: TaskPrioritySchema,
   dueAt: z.string().nullable().default(null),
   linkedPostId: z.string().nullable().default(null),
+  repeat: TaskRepeatRuleSchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

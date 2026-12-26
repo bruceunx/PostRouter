@@ -469,18 +469,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           posts: prev.posts.map((post) => {
             if (post.id !== postId) return post;
             const aiChanged = typeof patch.aiGenerated === 'boolean' && patch.aiGenerated !== post.aiGenerated;
-            const nextVariants = aiChanged
-              ? post.variants.map((v) => {
-                  const isChina = PLATFORM_SPECS[v.platform].region === 'china';
-                  if (!isChina) return v;
-                  return {
-                    ...v,
-                    aiDisclosureRequired: Boolean(patch.aiGenerated),
-                    aiDisclosureConfirmed: patch.aiGenerated ? false : true,
-                    updatedAt: now,
-                  };
-                })
-              : post.variants;
+            const scheduleChanged =
+              patch.scheduledAt !== undefined && patch.scheduledAt !== post.scheduledAt;
+            const nextVariants =
+              aiChanged || scheduleChanged
+                ? post.variants.map((v) => {
+                    let nextV = v;
+                    let touched = false;
+                    if (aiChanged && PLATFORM_SPECS[v.platform].region === 'china') {
+                      nextV = {
+                        ...nextV,
+                        aiDisclosureRequired: Boolean(patch.aiGenerated),
+                        aiDisclosureConfirmed: patch.aiGenerated ? false : true,
+                      };
+                      touched = true;
+                    }
+                    if (
+                      scheduleChanged &&
+                      v.status !== 'published' &&
+                      (patch.scheduledAt === null || v.scheduledAt === post.scheduledAt || v.scheduledAt === null)
+                    ) {
+                      nextV = {
+                        ...nextV,
+                        scheduledAt: patch.scheduledAt ?? null,
+                      };
+                      touched = true;
+                    }
+                    return touched ? { ...nextV, updatedAt: now } : nextV;
+                  })
+                : post.variants;
             return { ...post, ...patch, variants: nextVariants, updatedAt: now };
           }),
         }));

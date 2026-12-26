@@ -40,6 +40,14 @@ import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 
+function isoToLocalInput(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function PostEditorPage({
   postId,
   initialPlatform,
@@ -92,7 +100,7 @@ export function PostEditorPage({
       primaryUrl: '',
       aiGenerated: false,
       aiDisclosureNote: '',
-      scheduledLocal: '2026-12-22T14:00',
+      scheduledLocal: '',
     },
     onSubmit: async ({ value }) => {
       if (!value.title.trim()) {
@@ -1133,6 +1141,31 @@ export function PostEditorPage({
                 placeholder="https://..."
               />
             </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.editor.targetTime}
+                </label>
+                {existingPost.scheduledAt && (
+                  <button
+                    type="button"
+                    onClick={() => updatePost(existingPost.id, { scheduledAt: null })}
+                    className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                  >
+                    {t.editor.clearTime}
+                  </button>
+                )}
+              </div>
+              <Input
+                type="datetime-local"
+                value={isoToLocalInput(existingPost.scheduledAt)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const nextIso = raw ? new Date(raw).toISOString() : null;
+                  updatePost(existingPost.id, { scheduledAt: nextIso });
+                }}
+              />
+            </div>
             <label className="flex items-start gap-2.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 cursor-pointer dark:border-[#334155] dark:bg-[#0F172A]">
               <input
                 type="checkbox"
@@ -1553,6 +1586,45 @@ export function PostEditorPage({
                   </div>
                 </div>
 
+                {/* Variant Scheduled Time & Published Date */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                      <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                        {t.editor.variantSchedule}
+                      </label>
+                      {activeVariant.scheduledAt && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
+                          }
+                          className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                        >
+                          {t.editor.clearTime}
+                        </button>
+                      )}
+                    </div>
+                    <Input
+                      type="datetime-local"
+                      value={isoToLocalInput(activeVariant.scheduledAt)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const nextIso = raw ? new Date(raw).toISOString() : null;
+                        updateVariant(existingPost.id, activeVariant.id, { scheduledAt: nextIso });
+                      }}
+                    />
+                  </div>
+                  {activeVariant.publishedAt && (
+                    <div className="flex flex-col justify-end pb-2 text-xs text-[#475467] dark:text-[#94A3B8]">
+                      <span>{t.editor.publishedDate}</span>
+                      <span className="mt-0.5 font-mono tabular-nums text-[#15803D] dark:text-[#4ADE80]">
+                        {formatDateTimeInTz(activeVariant.publishedAt, data.timezone)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
                 {/* Long Video Links (YouTube / Bilibili) Quick Insert */}
                 <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1822,17 +1894,26 @@ export function PostEditorPage({
                     {t.editor.markPublished}
                   </Button>
                 </div>
-                {activeVariant.publishedUrl && (
-                  <div className="mt-2 text-xs text-[#15803D] dark:text-[#4ADE80]">
-                    {t.editor.liveUrl}{' '}
-                    <a
-                      href={activeVariant.publishedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline"
-                    >
-                      {activeVariant.publishedUrl}
-                    </a>
+                {(activeVariant.publishedUrl || activeVariant.publishedAt) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#15803D] dark:text-[#4ADE80]">
+                    {activeVariant.publishedAt && (
+                      <span className="font-mono tabular-nums">
+                        {t.editor.publishedDate} {formatDateTimeInTz(activeVariant.publishedAt, data.timezone)}
+                      </span>
+                    )}
+                    {activeVariant.publishedUrl && (
+                      <span>
+                        {t.editor.liveUrl}{' '}
+                        <a
+                          href={activeVariant.publishedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline"
+                        >
+                          {activeVariant.publishedUrl}
+                        </a>
+                      </span>
+                    )}
                   </div>
                 )}
               </Surface>

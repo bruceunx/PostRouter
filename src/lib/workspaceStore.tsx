@@ -182,6 +182,7 @@ interface WorkspaceContextValue {
   saveMaterials: (candidates: Omit<SavedMaterial, 'id' | 'savedAt' | 'updatedAt'>[]) => { inserted: number; updated: number };
   updateMaterial: (materialId: string, patch: Partial<SavedMaterial>) => void;
   deleteMaterial: (materialId: string) => void;
+  deleteMaterials: (materialIds: string[]) => number;
   resetWorkspace: () => void;
 }
 
@@ -1147,6 +1148,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           materials: (prev.materials ?? []).filter((m) => m.id !== materialId),
         }));
         notify('Material deleted');
+      },
+      deleteMaterials: (materialIds) => {
+        const idSet = new Set(materialIds);
+        if (idSet.size === 0) return 0;
+        let removed = 0;
+        commit((prev) => {
+          const list = prev.materials ?? [];
+          const next = list.filter((m) => !idSet.has(m.id));
+          removed = list.length - next.length;
+          return removed > 0 ? { ...prev, materials: next } : prev;
+        });
+        if (removed > 0) {
+          notify(`Deleted ${removed} material${removed === 1 ? '' : 's'}`);
+        }
+        return removed;
       },
       addPendingCapture,
       removePendingCapture,

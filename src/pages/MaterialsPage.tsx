@@ -406,7 +406,7 @@ function MaterialVideoPlayer({
 
 export function MaterialsPage() {
   const navigate = useNavigate();
-  const { data, theme, addMaterial, updateMaterial, deleteMaterial, notify } = useWorkspace();
+  const { data, theme, addMaterial, updateMaterial, deleteMaterial, deleteMaterials, notify } = useWorkspace();
   const { lang, t } = useI18n();
 
   const materials = data.materials ?? [];
@@ -432,6 +432,9 @@ export function MaterialsPage() {
   const [newTagsText, setNewTagsText] = useState('');
   const [newNotes, setNewNotes] = useState('');
 
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
     return materials.filter((item) => {
@@ -443,6 +446,57 @@ export function MaterialsPage() {
       return true;
     });
   }, [materials, search, sourceFilter]);
+
+  const filteredIdSet = useMemo(() => new Set(filteredMaterials.map((m) => m.id)), [filteredMaterials]);
+  const selectedInView = useMemo(
+    () => Array.from(selectedIds).filter((id) => filteredIdSet.has(id)),
+    [filteredIdSet, selectedIds]
+  );
+  const selectedInViewSet = useMemo(() => new Set(selectedInView), [selectedInView]);
+  const allFilteredSelected = filteredMaterials.length > 0 && selectedInView.length === filteredMaterials.length;
+
+  const toggleSelectMaterial = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of filteredIdSet) next.delete(id);
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of filteredIdSet) next.add(id);
+        return next;
+      });
+    }
+  };
+
+  const handleConfirmBatchDelete = () => {
+    if (selectedInView.length === 0) {
+      setBatchDeleteOpen(false);
+      return;
+    }
+    const toDelete = new Set(selectedInView);
+    deleteMaterials(selectedInView);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of toDelete) next.delete(id);
+      return next;
+    });
+    if (selectedId && toDelete.has(selectedId)) {
+      setSelectedId(null);
+    }
+    setBatchDeleteOpen(false);
+  };
 
   const openDetailModal = (item: SavedMaterial) => {
     setSelectedId(item.id);
@@ -608,34 +662,86 @@ export function MaterialsPage() {
               className="pl-9"
             />
           </div>
-          <div className="flex items-center gap-1 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-1 dark:border-[#334155] dark:bg-[#0B0F17]">
-            {(['all', 'platform', 'blog'] as const).map((key) => {
-              const active = sourceFilter === key;
-              const label =
-                key === 'all'
-                  ? t.materials.allSources
-                  : key === 'platform'
-                    ? t.materials.platformsOnly
-                    : t.materials.blogsOnly;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSourceFilter(key)}
-                  className={cn(
-                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
-                    active
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#1E293B] dark:text-[#F8FAFC]'
-                      : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
-                  )}
-                >
-                  {label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            {filteredMaterials.length > 0 && (
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-1.5 text-xs font-medium text-[#344054] cursor-pointer hover:bg-[#F2F4F7] whitespace-nowrap shrink-0 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]">
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  onChange={toggleSelectAllFiltered}
+                  className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+                />
+                <span>{allFilteredSelected ? t.materials.deselectAll : t.materials.selectAll}</span>
+              </label>
+            )}
+            <div className="flex items-center gap-1 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-1 dark:border-[#334155] dark:bg-[#0B0F17]">
+              {(['all', 'platform', 'blog'] as const).map((key) => {
+                const active = sourceFilter === key;
+                const label =
+                  key === 'all'
+                    ? t.materials.allSources
+                    : key === 'platform'
+                      ? t.materials.platformsOnly
+                      : t.materials.blogsOnly;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSourceFilter(key)}
+                    className={cn(
+                      'rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
+                      active
+                        ? 'bg-white text-[#101828] shadow-xs dark:bg-[#1E293B] dark:text-[#F8FAFC]'
+                        : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </Surface>
+
+      {/* Batch Selection Action Bar */}
+      {selectedInView.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
+          <span className="font-medium text-[#1E3A8A] dark:text-[#DBEAFE]">
+            <span className="font-mono tabular-nums">{selectedInView.length}</span>{' '}
+            {t.materials.selectedCountSuffix}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {!allFilteredSelected && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={toggleSelectAllFiltered}
+                className="h-7 px-2 text-xs whitespace-nowrap shrink-0"
+              >
+                {t.materials.selectAll}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+              className="h-7 px-2 text-xs whitespace-nowrap shrink-0"
+            >
+              {t.materials.clearSelection}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setBatchDeleteOpen(true)}
+              className="h-7 px-2.5 text-xs text-[#B42318] border-[#FDA29B] hover:bg-[#FEF3F2] whitespace-nowrap shrink-0 dark:border-[#7F1D1D] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]/30"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.materials.deleteSelected}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Materials Grid */}
       {filteredMaterials.length === 0 ? (
@@ -661,38 +767,54 @@ export function MaterialsPage() {
             const embedUrl = resolveMaterialEmbedUrl(item, theme);
             const posterUrl = images[0] || safeMediaUrl(item.thumbnailUrl);
             const isVideoPost = Boolean(videoUrl || embedUrl || item.mediaType === 'video');
+            const isSelected = selectedInViewSet.has(item.id);
 
             return (
-              <Surface key={item.id} className="flex flex-col justify-between p-5">
+              <Surface
+                key={item.id}
+                className={cn(
+                  'flex flex-col justify-between p-5 transition-colors',
+                  isSelected && 'border-[#1D4ED8] ring-1 ring-[#1D4ED8]/20 dark:border-[#60A5FA] dark:ring-[#60A5FA]/20'
+                )}
+              >
                 <div className="space-y-3">
-                  {/* Quiet 1-line unboxed metadata */}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                    <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
-                      {item.sourceType === 'platform' ? (
-                        <Bookmark className="h-3.5 w-3.5" />
-                      ) : (
-                        <Globe className="h-3.5 w-3.5" />
+                  {/* Quiet 1-line unboxed metadata + Selection checkbox */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                      <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                        {item.sourceType === 'platform' ? (
+                          <Bookmark className="h-3.5 w-3.5" />
+                        ) : (
+                          <Globe className="h-3.5 w-3.5" />
+                        )}
+                        {sourceLabel(item)}
+                      </span>
+                      {item.siteName && item.platform && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{item.siteName}</span>
+                        </>
                       )}
-                      {sourceLabel(item)}
-                    </span>
-                    {item.siteName && item.platform && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.siteName}</span>
-                      </>
-                    )}
-                    {item.author && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate max-w-[160px]">{item.author}</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono text-[11px] tabular-nums">
-                      {item.publishedAt
-                        ? `${t.materials.publishedAt} ${formatDateTimeInTz(item.publishedAt, data.timezone)}`
-                        : `${t.materials.savedAt} ${formatDateTimeInTz(item.savedAt, data.timezone)}`}
-                    </span>
+                      {item.author && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate max-w-[160px]">{item.author}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        {item.publishedAt
+                          ? `${t.materials.publishedAt} ${formatDateTimeInTz(item.publishedAt, data.timezone)}`
+                          : `${t.materials.savedAt} ${formatDateTimeInTz(item.savedAt, data.timezone)}`}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectMaterial(item.id)}
+                      aria-label={lang === 'zh' ? `选择 ${item.title}` : `Select ${item.title}`}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+                    />
                   </div>
 
                   {/* Primary Title & Text */}
@@ -838,6 +960,12 @@ export function MaterialsPage() {
                     type="button"
                     onClick={() => {
                       deleteMaterial(item.id);
+                      setSelectedIds((prev) => {
+                        if (!prev.has(item.id)) return prev;
+                        const next = new Set(prev);
+                        next.delete(item.id);
+                        return next;
+                      });
                       if (selectedId === item.id) setSelectedId(null);
                     }}
                     className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
@@ -1104,6 +1232,52 @@ export function MaterialsPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Batch Delete Confirmation Modal */}
+      <Modal
+        open={batchDeleteOpen}
+        onClose={() => setBatchDeleteOpen(false)}
+        title={t.materials.confirmBatchDeleteTitle}
+        description={t.materials.confirmBatchDeleteDesc}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[#344054] dark:text-[#E2E8F0]">
+            {lang === 'zh'
+              ? `即将删除 ${selectedInView.length} 条选中的素材：`
+              : `${selectedInView.length} selected material${selectedInView.length === 1 ? '' : 's'} will be removed:`}
+          </p>
+          <ul className="space-y-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#475467] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
+            {filteredMaterials
+              .filter((m) => selectedInViewSet.has(m.id))
+              .slice(0, 4)
+              .map((m) => (
+                <li key={m.id} className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                  • {m.title}
+                </li>
+              ))}
+            {selectedInView.length > 4 && (
+              <li className="text-[#667085] dark:text-[#94A3B8]">
+                {lang === 'zh'
+                  ? `以及另外 ${selectedInView.length - 4} 条...`
+                  : `and ${selectedInView.length - 4} more...`}
+              </li>
+            )}
+          </ul>
+          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+            <Button type="button" variant="secondary" onClick={() => setBatchDeleteOpen(false)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleConfirmBatchDelete}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t.materials.confirmDeleteBtn} ({selectedInView.length})
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -1088,6 +1088,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 siteName: cand.siteName || existing.siteName,
                 author: cand.author || existing.author,
                 thumbnailUrl: cand.thumbnailUrl || existing.thumbnailUrl,
+                imageUrls: cand.imageUrls && cand.imageUrls.length > 0 ? cand.imageUrls : existing.imageUrls,
+                videoUrl: cand.videoUrl || existing.videoUrl,
+                mediaType: cand.mediaType || existing.mediaType,
+                publishedAt: cand.publishedAt || existing.publishedAt,
+                metrics: cand.metrics
+                  ? {
+                      views: cand.metrics.views ?? existing.metrics?.views,
+                      likes: cand.metrics.likes ?? existing.metrics?.likes,
+                      reposts: cand.metrics.reposts ?? existing.metrics?.reposts,
+                      comments: cand.metrics.comments ?? existing.metrics?.comments,
+                      bookmarks: cand.metrics.bookmarks ?? existing.metrics?.bookmarks,
+                    }
+                  : existing.metrics,
                 platform: cand.platform || existing.platform,
                 sourceType: cand.sourceType,
                 updatedAt: now,
@@ -1375,6 +1388,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 .map((tag: string) => tag.trim().slice(0, 40))
                 .slice(0, 12)
             : [];
+          const imageUrls = Array.isArray(raw.imageUrls)
+            ? raw.imageUrls
+                .map((u: unknown) => sanitizeUrl(u, true))
+                .filter((u: string | undefined): u is string => Boolean(u))
+                .slice(0, 9)
+            : [];
+          const videoUrl = sanitizeUrl(raw.videoUrl, true);
+          const thumbnailUrl = sanitizeUrl(raw.thumbnailUrl, true) || imageUrls[0];
+          const mediaType =
+            raw.mediaType === 'video' || videoUrl
+              ? 'video'
+              : raw.mediaType === 'image' || imageUrls.length > 0 || thumbnailUrl
+                ? 'image'
+                : 'text';
+          const parsedPublishedAt =
+            typeof raw.publishedAt === 'string' &&
+            raw.publishedAt.trim() &&
+            Number.isFinite(Date.parse(raw.publishedAt))
+              ? new Date(Date.parse(raw.publishedAt)).toISOString()
+              : undefined;
+          const safeMetric = (v: unknown) => {
+            const n = Number(v);
+            return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+          };
+          const rawMetrics =
+            raw.metrics && typeof raw.metrics === 'object'
+              ? (raw.metrics as Record<string, unknown>)
+              : null;
+          const cleanedMetrics = rawMetrics
+            ? {
+                views: safeMetric(rawMetrics.views),
+                likes: safeMetric(rawMetrics.likes),
+                reposts: safeMetric(rawMetrics.reposts),
+                comments: safeMetric(rawMetrics.comments),
+                bookmarks: safeMetric(rawMetrics.bookmarks),
+              }
+            : undefined;
+          const hasMetrics = Boolean(
+            cleanedMetrics &&
+              Object.values(cleanedMetrics).some((val) => typeof val === 'number' && val > 0)
+          );
+
           validItems.push({
             title: rawTitle.slice(0, 200),
             content: typeof raw.content === 'string' ? raw.content.trim().slice(0, 15000) : '',
@@ -1384,7 +1439,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             platform,
             siteName: typeof raw.siteName === 'string' ? raw.siteName.trim().slice(0, 120) : '',
             author: typeof raw.author === 'string' ? raw.author.trim().slice(0, 120) : '',
-            thumbnailUrl: sanitizeUrl(raw.thumbnailUrl, true),
+            thumbnailUrl,
+            imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
+            videoUrl,
+            mediaType,
+            publishedAt: parsedPublishedAt,
+            metrics: hasMetrics ? cleanedMetrics : undefined,
             tags,
             notes: typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 2000) : '',
           });

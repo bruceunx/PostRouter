@@ -4,16 +4,21 @@ import {
   Bookmark,
   ClipboardCopy,
   ExternalLink,
+  Eye,
   FilePlus2,
   Globe,
+  Heart,
+  MessageCircle,
+  Play,
   Plus,
+  Repeat2,
   Search,
   Trash2,
 } from 'lucide-react';
 import { PLATFORM_SPECS, type Platform, type SavedMaterial } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
+import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Surface, Textarea } from '@/src/components/ui';
 
 function safeExternalUrl(raw?: string | null): string | null {
@@ -27,6 +32,35 @@ function safeExternalUrl(raw?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function safeMediaUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/src/assets/images/')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getMaterialImages(item: SavedMaterial): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const rawList = [...(item.imageUrls ?? []), ...(item.thumbnailUrl ? [item.thumbnailUrl] : [])];
+  for (const raw of rawList) {
+    const safe = safeMediaUrl(raw);
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      out.push(safe);
+    }
+  }
+  return out;
 }
 
 function detectPlatformFromUrl(rawUrl: string): { platform?: Platform; siteName: string } {
@@ -48,6 +82,62 @@ function detectPlatformFromUrl(rawUrl: string): { platform?: Platform; siteName:
   } catch {
     return { siteName: '' };
   }
+}
+
+function MaterialVideoPlayer({
+  videoUrl,
+  posterUrl,
+  title,
+  sourceHref,
+  videoNotice,
+  compact,
+}: {
+  videoUrl: string;
+  posterUrl?: string | null;
+  title: string;
+  sourceHref: string | null;
+  videoNotice: string;
+  compact?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div className={cn('relative overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]', compact ? 'h-48' : 'h-64')}>
+        <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3 py-2.5 text-xs text-white">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Play className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{videoNotice}</span>
+          </span>
+          {sourceHref && (
+            <a
+              href={sourceHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 font-medium underline underline-offset-2 hover:text-blue-200"
+            >
+              Open
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-black dark:border-[#334155]">
+      <video
+        src={videoUrl}
+        poster={posterUrl || undefined}
+        controls
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(true)}
+        className={cn('w-full bg-black object-contain', compact ? 'max-h-56' : 'max-h-80')}
+      />
+    </div>
+  );
 }
 
 export function MaterialsPage() {
@@ -73,6 +163,8 @@ export function MaterialsPage() {
   const [newContent, setNewContent] = useState('');
   const [newSiteName, setNewSiteName] = useState('');
   const [newAuthor, setNewAuthor] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [newVideoUrl, setNewVideoUrl] = useState('');
   const [newTagsText, setNewTagsText] = useState('');
   const [newNotes, setNewNotes] = useState('');
 
@@ -137,6 +229,8 @@ export function MaterialsPage() {
       notify(lang === 'zh' ? '请输入有效的 http/https 链接' : 'Please enter a valid http or https URL', 'error');
       return;
     }
+    const safeThumb = safeMediaUrl(newImageUrl);
+    const safeVideo = safeMediaUrl(newVideoUrl);
     const detected = detectPlatformFromUrl(cleanUrl);
     const cleanContent = newContent.trim().slice(0, 15000);
     const tags = newTagsText
@@ -154,6 +248,10 @@ export function MaterialsPage() {
       platform: detected.platform,
       siteName: (newSiteName.trim() || detected.siteName).slice(0, 120),
       author: newAuthor.trim().slice(0, 120),
+      thumbnailUrl: safeThumb ?? undefined,
+      imageUrls: safeThumb ? [safeThumb] : undefined,
+      videoUrl: safeVideo ?? undefined,
+      mediaType: safeVideo ? 'video' : safeThumb ? 'image' : 'text',
       tags,
       notes: newNotes.trim().slice(0, 2000),
     });
@@ -163,6 +261,8 @@ export function MaterialsPage() {
     setNewContent('');
     setNewSiteName('');
     setNewAuthor('');
+    setNewImageUrl('');
+    setNewVideoUrl('');
     setNewTagsText('');
     setNewNotes('');
     setAddOpen(false);
@@ -175,6 +275,45 @@ export function MaterialsPage() {
     }
     return item.siteName || t.materials.sourceBlog;
   };
+
+  const renderMetricsRow = (item: SavedMaterial, showLabels = false) => {
+    const m = item.metrics;
+    if (!m) return null;
+    const entries = [
+      { key: 'views', value: m.views, label: t.materials.views, icon: Eye },
+      { key: 'likes', value: m.likes, label: t.materials.likes, icon: Heart },
+      { key: 'reposts', value: m.reposts, label: t.materials.reposts, icon: Repeat2 },
+      { key: 'comments', value: m.comments, label: t.materials.comments, icon: MessageCircle },
+      { key: 'bookmarks', value: m.bookmarks, label: t.materials.bookmarks, icon: Bookmark },
+    ].filter((entry): entry is typeof entry & { value: number } => typeof entry.value === 'number' && entry.value > 0);
+
+    if (entries.length === 0) return null;
+
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#475467] dark:text-[#94A3B8]">
+        {entries.map((entry) => {
+          const Icon = entry.icon;
+          return (
+            <span
+              key={entry.key}
+              title={entry.label}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Icon className="h-3.5 w-3.5 text-[#667085] dark:text-[#64748B]" aria-hidden="true" />
+              <span className="font-mono tabular-nums font-medium text-[#101828] dark:text-[#E2E8F0]">
+                {formatNumber(entry.value)}
+              </span>
+              {showLabels && <span className="text-[#667085] dark:text-[#94A3B8]">{entry.label}</span>}
+              {!showLabels && <span className="sr-only">{entry.label}</span>}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const selectedImages = selectedMaterial ? getMaterialImages(selectedMaterial) : [];
+  const selectedVideoUrl = selectedMaterial ? safeMediaUrl(selectedMaterial.videoUrl) : null;
 
   return (
     <div className="space-y-6">
@@ -249,61 +388,139 @@ export function MaterialsPage() {
           {filteredMaterials.map((item) => {
             const href = safeExternalUrl(item.sourceUrl);
             const previewText = item.excerpt || item.content;
+            const images = getMaterialImages(item);
+            const videoUrl = safeMediaUrl(item.videoUrl);
+            const posterUrl = images[0] || safeMediaUrl(item.thumbnailUrl);
+            const isVideoPost = Boolean(videoUrl || item.mediaType === 'video');
+
             return (
               <Surface key={item.id} className="flex flex-col justify-between p-5">
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
-                      <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
-                        {item.sourceType === 'platform' ? (
-                          <Bookmark className="h-3.5 w-3.5" />
-                        ) : (
-                          <Globe className="h-3.5 w-3.5" />
-                        )}
-                        {sourceLabel(item)}
-                      </span>
-                      {item.siteName && item.platform && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.siteName}</span>
-                        </>
+                  {/* Quiet 1-line unboxed metadata */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                      {item.sourceType === 'platform' ? (
+                        <Bookmark className="h-3.5 w-3.5" />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5" />
                       )}
-                      {item.author && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[160px]">{item.author}</span>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[11px] tabular-nums">
-                        {formatDateTimeInTz(item.savedAt, data.timezone)}
-                      </span>
-                    </div>
+                      {sourceLabel(item)}
+                    </span>
+                    {item.siteName && item.platform && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.siteName}</span>
+                      </>
+                    )}
+                    {item.author && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate max-w-[160px]">{item.author}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-[11px] tabular-nums">
+                      {item.publishedAt
+                        ? `${t.materials.publishedAt} ${formatDateTimeInTz(item.publishedAt, data.timezone)}`
+                        : `${t.materials.savedAt} ${formatDateTimeInTz(item.savedAt, data.timezone)}`}
+                    </span>
                   </div>
 
-                  <div className="flex items-start gap-4">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => openDetailModal(item)}
-                        className="text-left font-display text-base font-semibold leading-snug text-[#101828] hover:text-[#1D4ED8] cursor-pointer dark:text-[#F8FAFC] dark:hover:text-[#60A5FA]"
-                      >
-                        {item.title}
-                      </button>
-                      {previewText && (
-                        <p className="line-clamp-3 text-sm leading-relaxed text-[#475467] dark:text-[#CBD5E1]">
-                          {previewText}
-                        </p>
-                      )}
-                    </div>
-                    {item.thumbnailUrl && (
-                      <SafeImage
-                        src={item.thumbnailUrl}
-                        alt={item.title}
-                        className="h-20 w-24 shrink-0 rounded-lg border border-[#E4E7EC] object-cover dark:border-[#334155]"
-                      />
+                  {/* Primary Title & Text */}
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openDetailModal(item)}
+                      className="text-left font-display text-base font-semibold leading-snug text-[#101828] hover:text-[#1D4ED8] cursor-pointer dark:text-[#F8FAFC] dark:hover:text-[#60A5FA]"
+                    >
+                      {item.title}
+                    </button>
+                    {previewText && (
+                      <p className="line-clamp-3 text-sm leading-relaxed text-[#475467] dark:text-[#CBD5E1]">
+                        {previewText}
+                      </p>
                     )}
                   </div>
+
+                  {/* Rendered Media (Video Player or Image Gallery) */}
+                  {videoUrl ? (
+                    <MaterialVideoPlayer
+                      videoUrl={videoUrl}
+                      posterUrl={posterUrl}
+                      title={item.title}
+                      sourceHref={href}
+                      videoNotice={t.materials.videoNotice}
+                      compact
+                    />
+                  ) : images.length === 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => openDetailModal(item)}
+                      className="relative block w-full overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]"
+                    >
+                      <SafeImage
+                        src={images[0]}
+                        alt={item.title}
+                        className="h-48 w-full object-cover"
+                      />
+                      {isVideoPost && (
+                        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 py-2 text-xs font-medium text-white">
+                          <Play className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{t.materials.videoNotice}</span>
+                        </div>
+                      )}
+                    </button>
+                  ) : images.length > 1 ? (
+                    <div
+                      className={cn(
+                        'grid gap-2',
+                        images.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                      )}
+                    >
+                      {images.slice(0, 3).map((imgUrl, idx) => {
+                        const extraCount = idx === 2 && images.length > 3 ? images.length - 3 : 0;
+                        return (
+                          <button
+                            key={imgUrl}
+                            type="button"
+                            onClick={() => openDetailModal(item)}
+                            className="relative overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]"
+                          >
+                            <SafeImage
+                              src={imgUrl}
+                              alt={`${item.title} (${idx + 1})`}
+                              className="h-32 w-full object-cover"
+                            />
+                            {extraCount > 0 && (
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/55 font-mono text-sm font-semibold text-white tabular-nums">
+                                +{extraCount}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : isVideoPost ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs text-[#475467] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Play className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                        <span>{t.materials.videoNotice}</span>
+                      </span>
+                      {href && (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                        >
+                          {t.materials.openSource}
+                        </a>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {/* Engagement Metrics Strip */}
+                  {renderMetricsRow(item)}
 
                   {item.notes && (
                     <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
@@ -367,7 +584,7 @@ export function MaterialsPage() {
         </div>
       )}
 
-      {/* Detail / Notes Modal */}
+      {/* Detail / Media / Notes Modal */}
       <Modal
         open={Boolean(selectedMaterial)}
         onClose={() => setSelectedId(null)}
@@ -377,7 +594,10 @@ export function MaterialsPage() {
             ? [
                 sourceLabel(selectedMaterial),
                 selectedMaterial.author,
-                formatDateTimeInTz(selectedMaterial.savedAt, data.timezone),
+                selectedMaterial.publishedAt
+                  ? `${t.materials.publishedAt} ${formatDateTimeInTz(selectedMaterial.publishedAt, data.timezone)}`
+                  : null,
+                `${t.materials.savedAt} ${formatDateTimeInTz(selectedMaterial.savedAt, data.timezone)}`,
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -387,6 +607,46 @@ export function MaterialsPage() {
       >
         {selectedMaterial && (
           <div className="space-y-4">
+            {renderMetricsRow(selectedMaterial, true)}
+
+            {selectedVideoUrl && (
+              <MaterialVideoPlayer
+                videoUrl={selectedVideoUrl}
+                posterUrl={selectedImages[0] || safeMediaUrl(selectedMaterial.thumbnailUrl)}
+                title={selectedMaterial.title}
+                sourceHref={safeExternalUrl(selectedMaterial.sourceUrl)}
+                videoNotice={t.materials.videoNotice}
+              />
+            )}
+
+            {selectedImages.length > 0 && (
+              <div
+                className={cn(
+                  'grid gap-2.5',
+                  selectedImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'
+                )}
+              >
+                {selectedImages.map((imgUrl, idx) => (
+                  <a
+                    key={imgUrl}
+                    href={imgUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
+                  >
+                    <SafeImage
+                      src={imgUrl}
+                      alt={`${selectedMaterial.title} (${idx + 1})`}
+                      className={cn(
+                        'w-full object-cover',
+                        selectedImages.length === 1 ? 'max-h-72' : 'h-36'
+                      )}
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
+
             {selectedMaterial.content && (
               <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3.5 text-sm leading-relaxed text-[#344054] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#E2E8F0]">
                 {selectedMaterial.content}
@@ -501,6 +761,30 @@ export function MaterialsPage() {
                 value={newAuthor}
                 onChange={(e) => setNewAuthor(e.target.value)}
                 placeholder="@handle or name"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.materials.imageUrlLabel}
+              </label>
+              <Input
+                type="url"
+                value={newImageUrl}
+                onChange={(e) => setNewImageUrl(e.target.value)}
+                placeholder="https://..."
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.materials.videoUrlLabel}
+              </label>
+              <Input
+                type="url"
+                value={newVideoUrl}
+                onChange={(e) => setNewVideoUrl(e.target.value)}
+                placeholder="https://.../video.mp4"
               />
             </div>
           </div>

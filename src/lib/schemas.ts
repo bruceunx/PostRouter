@@ -235,6 +235,15 @@ export interface SyncedExternalPost {
   syncedAt: string;
 }
 
+export const MaterialMetricsSchema = z.object({
+  views: z.number().nonnegative().optional(),
+  likes: z.number().nonnegative().optional(),
+  reposts: z.number().nonnegative().optional(),
+  comments: z.number().nonnegative().optional(),
+  bookmarks: z.number().nonnegative().optional(),
+});
+export type MaterialMetrics = z.infer<typeof MaterialMetricsSchema>;
+
 export const SavedMaterialSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(200),
@@ -246,6 +255,11 @@ export const SavedMaterialSchema = z.object({
   siteName: z.string().max(120).default(''),
   author: z.string().max(120).default(''),
   thumbnailUrl: z.string().max(1000).optional(),
+  imageUrls: z.array(z.string().max(1000)).max(9).optional(),
+  videoUrl: z.string().max(1000).optional(),
+  mediaType: z.enum(['text', 'image', 'video']).optional(),
+  publishedAt: z.string().max(64).optional(),
+  metrics: MaterialMetricsSchema.optional(),
   tags: z.array(z.string().max(40)).max(12).default([]),
   notes: z.string().max(2000).default(''),
   savedAt: z.string(),

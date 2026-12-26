@@ -77,6 +77,7 @@ export function FeedsPage() {
     deleteFeedSubscription,
     applyFeedFetchResults,
     dismissFeedItem,
+    resetFeedSubscriptions,
     clearFeedItems,
     notify,
   } = useWorkspace();
@@ -109,7 +110,7 @@ export function FeedsPage() {
   const [newLabel, setNewLabel] = useState('');
 
   const availableSections = useMemo(
-    () => FEED_SECTION_PRESETS.filter((p) => p.provider === newProvider),
+    () => FEED_SECTION_PRESETS.filter((p) => p.provider === newProvider && !p.legacy),
     [newProvider]
   );
 
@@ -727,7 +728,7 @@ export function FeedsPage() {
                   onChange={(e) => {
                     const nextP = e.target.value as FeedProvider;
                     setNewProvider(nextP);
-                    const first = FEED_SECTION_PRESETS.find((p) => p.provider === nextP);
+                    const first = FEED_SECTION_PRESETS.find((p) => p.provider === nextP && !p.legacy);
                     if (first) setNewSection(first.section);
                   }}
                   className="w-full"
@@ -827,16 +828,30 @@ export function FeedsPage() {
               <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
                 {t.feeds.activeSubsHeading} ({subscriptions.length})
               </h3>
-              {feedItems.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  onClick={() => clearFeedItems()}
+                  onClick={() => {
+                    resetFeedSubscriptions();
+                    void handleSyncSubscriptions(DEFAULT_FEED_SUBSCRIPTIONS);
+                  }}
                 >
-                  {t.feeds.clearInbox}
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {lang === 'zh' ? '重置为科技与财经' : 'Use Tech & Finance'}
                 </Button>
-              )}
+                {feedItems.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => clearFeedItems()}
+                  >
+                    {t.feeds.clearInbox}
+                  </Button>
+                )}
+              </div>
             </div>
 
             {subscriptions.length === 0 ? (

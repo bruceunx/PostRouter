@@ -41,6 +41,8 @@ export interface FeedSectionPreset {
   labelZh: string;
   url?: string;
   supportsQuery?: boolean;
+  /** Kept for backwards compatibility with older saved subscriptions; hidden from add-feed menu. */
+  legacy?: boolean;
 }
 
 export const FEED_PROVIDER_META: Record<
@@ -80,7 +82,7 @@ export const FEED_PROVIDER_META: Record<
 };
 
 export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
-  // WSJ (official Dow Jones RSS)
+  // WSJ (official Dow Jones RSS — focused on Tech & Financial)
   {
     provider: 'wsj',
     section: 'markets',
@@ -90,31 +92,24 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
   },
   {
     provider: 'wsj',
-    section: 'world',
-    labelEn: 'World News',
-    labelZh: '全球新闻',
-    url: 'https://feeds.content.dowjones.io/public/rss/RSSWorldNews',
+    section: 'technology',
+    labelEn: 'Technology',
+    labelZh: '科技',
+    url: 'https://feeds.content.dowjones.io/public/rss/RSSWSJD',
   },
   {
     provider: 'wsj',
-    section: 'us',
-    labelEn: 'U.S. News',
-    labelZh: '美国新闻',
-    url: 'https://feeds.content.dowjones.io/public/rss/RSSUSnews',
+    section: 'business',
+    labelEn: 'Business & Finance',
+    labelZh: '商业与财经',
+    url: 'https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness',
   },
   {
     provider: 'wsj',
     section: 'economy',
     labelEn: 'Economy',
-    labelZh: '经济',
+    labelZh: '宏观经济',
     url: 'https://feeds.content.dowjones.io/public/rss/socialeconomyfeed',
-  },
-  {
-    provider: 'wsj',
-    section: 'politics',
-    labelEn: 'Politics',
-    labelZh: '政治',
-    url: 'https://feeds.content.dowjones.io/public/rss/socialpoliticsfeed',
   },
   {
     provider: 'wsj',
@@ -123,13 +118,37 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     labelZh: '个人理财',
     url: 'https://feeds.content.dowjones.io/public/rss/RSSPersonalFinance',
   },
+  {
+    provider: 'wsj',
+    section: 'world',
+    labelEn: 'World News',
+    labelZh: '全球新闻',
+    url: 'https://feeds.content.dowjones.io/public/rss/RSSWorldNews',
+    legacy: true,
+  },
+  {
+    provider: 'wsj',
+    section: 'us',
+    labelEn: 'U.S. News',
+    labelZh: '美国新闻',
+    url: 'https://feeds.content.dowjones.io/public/rss/RSSUSnews',
+    legacy: true,
+  },
+  {
+    provider: 'wsj',
+    section: 'politics',
+    labelEn: 'Politics',
+    labelZh: '政治',
+    url: 'https://feeds.content.dowjones.io/public/rss/socialpoliticsfeed',
+    legacy: true,
+  },
 
-  // Bloomberg (official RSS)
+  // Bloomberg (official RSS — focused on Tech & Financial)
   {
     provider: 'bloomberg',
     section: 'markets',
     labelEn: 'Markets',
-    labelZh: '市场',
+    labelZh: '市场与金融',
     url: 'https://www.bloomberg.com/feeds/markets/news.rss',
   },
   {
@@ -148,13 +167,6 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
   },
   {
     provider: 'bloomberg',
-    section: 'politics',
-    labelEn: 'Politics',
-    labelZh: '政治',
-    url: 'https://www.bloomberg.com/feeds/politics/news.rss',
-  },
-  {
-    provider: 'bloomberg',
     section: 'industries',
     labelEn: 'Industries',
     labelZh: '行业',
@@ -166,6 +178,14 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     labelEn: 'Crypto',
     labelZh: '加密货币',
     url: 'https://www.bloomberg.com/feeds/crypto/news.rss',
+  },
+  {
+    provider: 'bloomberg',
+    section: 'politics',
+    labelEn: 'Politics',
+    labelZh: '政治',
+    url: 'https://www.bloomberg.com/feeds/politics/news.rss',
+    legacy: true,
   },
 
   // Hacker News (Algolia API)
@@ -204,6 +224,18 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
   },
   {
     provider: 'google_news',
+    section: 'technology',
+    labelEn: 'Technology',
+    labelZh: '科技',
+  },
+  {
+    provider: 'google_news',
+    section: 'business',
+    labelEn: 'Business & Finance',
+    labelZh: '商业与财经',
+  },
+  {
+    provider: 'google_news',
     section: 'search',
     labelEn: 'Topic / Keyword Search',
     labelZh: '主题 / 关键词订阅',
@@ -222,10 +254,19 @@ export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
     lastError: null,
   },
   {
-    id: 'sub_wsj_world',
+    id: 'sub_wsj_tech',
     provider: 'wsj',
-    section: 'world',
-    label: 'WSJ · World News',
+    section: 'technology',
+    label: 'WSJ · Technology',
+    enabled: true,
+    lastFetchedAt: null,
+    lastError: null,
+  },
+  {
+    id: 'sub_wsj_business',
+    provider: 'wsj',
+    section: 'business',
+    label: 'WSJ · Business & Finance',
     enabled: true,
     lastFetchedAt: null,
     lastError: null,
@@ -244,6 +285,15 @@ export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
     provider: 'bloomberg',
     section: 'technology',
     label: 'Bloomberg · Technology',
+    enabled: true,
+    lastFetchedAt: null,
+    lastError: null,
+  },
+  {
+    id: 'sub_bbg_economics',
+    provider: 'bloomberg',
+    section: 'economics',
+    label: 'Bloomberg · Economics',
     enabled: true,
     lastFetchedAt: null,
     lastError: null,
@@ -403,12 +453,18 @@ export function buildFeedRequestUrl(sub: FeedSubscriptionConfig): string | null 
     const hl = isZh ? 'zh-CN' : 'en-US';
     const gl = isZh ? 'CN' : 'US';
     const ceid = isZh ? 'CN:zh-Hans' : 'US:en';
+    if (sub.section === 'technology') {
+      return `https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=${hl}&gl=${gl}&ceid=${ceid}`;
+    }
+    if (sub.section === 'business') {
+      return `https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=${hl}&gl=${gl}&ceid=${ceid}`;
+    }
     if (sub.section === 'search') {
       const q = (sub.query || '').trim();
       if (!q) return null;
-      return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${encodeURIComponent(ceid)}`;
+      return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
     }
-    return `https://news.google.com/rss?hl=${hl}&gl=${gl}&ceid=${encodeURIComponent(ceid)}`;
+    return `https://news.google.com/rss?hl=${hl}&gl=${gl}&ceid=${ceid}`;
   }
 
   if (sub.provider === 'hacker_news') {
@@ -488,61 +544,109 @@ async function readResponseWithLimit(res: Response, maxBytes: number): Promise<s
   return new TextDecoder('utf-8', { fatal: false }).decode(merged);
 }
 
-async function fetchAllowlistedFeedBody(initialUrl: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  let currentUrl = initialUrl;
-  for (let hop = 0; hop < 4; hop++) {
-    if (!isAllowedFeedFetchUrl(currentUrl)) {
-      let blockedHost = 'unknown';
-      try {
-        blockedHost = new URL(currentUrl).hostname;
-      } catch {
-        // ignore invalid URL
-      }
-      return { ok: false, error: `Blocked redirect outside allowed news hosts (${blockedHost}).` };
+const RETRYABLE_FEED_STATUSES = new Set([429, 502, 503, 504]);
+const FEED_USER_AGENTS = [
+  'Mozilla/5.0 (compatible; PostRouter/1.0; +https://postrouter.simplecoder.dev)',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+];
+
+function formatFeedHttpError(url: string, status: number): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === 'news.google.com' && (status === 503 || status === 429)) {
+      return `Google News returned HTTP ${status} (rate-limited or blocked from this server's cloud IP). Try again later.`;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    let res: Response;
-    try {
-      res = await fetch(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'PostRouter/1.0 (RSS Reader)',
-          Accept: 'application/rss+xml, application/atom+xml, application/xml, application/json, text/xml;q=0.9, */*;q=0.1',
-        },
-      });
-    } catch (err) {
+  } catch {
+    // ignore
+  }
+  return `Feed responded with HTTP ${status}.`;
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchAllowlistedFeedBody(
+  initialUrl: string,
+  expectXml: boolean
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  let lastError = 'Unable to reach news feed.';
+
+  for (let attempt = 0; attempt < FEED_USER_AGENTS.length; attempt++) {
+    if (attempt > 0) {
+      await delayMs(600);
+    }
+    let currentUrl = initialUrl;
+    let shouldRetry = false;
+
+    for (let hop = 0; hop < 4; hop++) {
+      if (!isAllowedFeedFetchUrl(currentUrl)) {
+        let blockedHost = 'unknown';
+        try {
+          blockedHost = new URL(currentUrl).hostname;
+        } catch {
+          // ignore invalid URL
+        }
+        return { ok: false, error: `Blocked redirect outside allowed news hosts (${blockedHost}).` };
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      let res: Response;
+      try {
+        res = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': FEED_USER_AGENTS[attempt],
+            Accept: 'application/rss+xml, application/atom+xml, application/xml, application/json, text/xml;q=0.9, */*;q=0.1',
+            'Accept-Language': 'en-US,en;q=0.9,zh-CN;q=0.8',
+          },
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        lastError = isAbort ? 'Feed request timed out.' : 'Unable to reach news feed.';
+        shouldRetry = !isAbort && attempt === 0;
+        break;
+      }
       clearTimeout(timer);
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      return { ok: false, error: isAbort ? 'Feed request timed out.' : 'Unable to reach news feed.' };
-    }
-    clearTimeout(timer);
 
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
-      if (!loc) return { ok: false, error: `Feed returned redirect (${res.status}) without location.` };
-      try {
-        currentUrl = new URL(loc, currentUrl).toString();
-      } catch {
-        return { ok: false, error: 'Feed returned invalid redirect URL.' };
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc) return { ok: false, error: `Feed returned redirect (${res.status}) without location.` };
+        try {
+          currentUrl = new URL(loc, currentUrl).toString();
+        } catch {
+          return { ok: false, error: 'Feed returned invalid redirect URL.' };
+        }
+        continue;
       }
-      continue;
+
+      if (!res.ok) {
+        lastError = formatFeedHttpError(currentUrl, res.status);
+        shouldRetry = RETRYABLE_FEED_STATUSES.has(res.status) && attempt === 0;
+        break;
+      }
+
+      try {
+        const text = await readResponseWithLimit(res, MAX_FEED_BYTES);
+        if (expectXml && !/<(?:rss|feed|channel)\b/i.test(text)) {
+          lastError = 'Feed returned an unexpected HTML page instead of RSS XML.';
+          shouldRetry = attempt === 0;
+          break;
+        }
+        return { ok: true, text };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Failed reading feed response.' };
+      }
     }
 
-    if (!res.ok) {
-      return { ok: false, error: `Feed responded with HTTP ${res.status}.` };
-    }
-
-    try {
-      const text = await readResponseWithLimit(res, MAX_FEED_BYTES);
-      return { ok: true, text };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Failed reading feed response.' };
+    if (!shouldRetry) {
+      return { ok: false, error: lastError };
     }
   }
-  return { ok: false, error: 'Too many redirects from news feed.' };
+  return { ok: false, error: lastError };
 }
 
 function decodeXmlEntities(input: string): string {
@@ -820,7 +924,7 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
     };
   }
 
-  const res = await fetchAllowlistedFeedBody(targetUrl);
+  const res = await fetchAllowlistedFeedBody(targetUrl, sub.provider !== 'hacker_news');
   if (!res.ok) {
     return {
       subscriptionId: sub.id,

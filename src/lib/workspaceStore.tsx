@@ -189,6 +189,7 @@ interface WorkspaceContextValue {
   addFeedSubscription: (sub: Omit<FeedSubscriptionConfig, 'id' | 'lastFetchedAt' | 'lastError'>) => FeedSubscriptionConfig;
   updateFeedSubscription: (subId: string, patch: Partial<FeedSubscriptionConfig>) => void;
   deleteFeedSubscription: (subId: string) => void;
+  resetFeedSubscriptions: () => void;
   applyFeedFetchResults: (results: SingleFeedFetchResult[]) => { added: number; updated: number; failed: number };
   dismissFeedItem: (itemId: string) => void;
   clearFeedItems: (subscriptionId?: string) => void;
@@ -1237,6 +1238,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           };
         });
         notify('Feed subscription removed');
+      },
+      resetFeedSubscriptions: () => {
+        commit((prev) => ({
+          ...prev,
+          feedSubscriptions: DEFAULT_FEED_SUBSCRIPTIONS.map((s) => ({ ...s })),
+          feedItems: [],
+        }));
+        notify('Updated feeds to Tech & Finance defaults', 'success');
       },
       applyFeedFetchResults: (results) => {
         let added = 0;

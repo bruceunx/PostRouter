@@ -8,7 +8,7 @@ import {
   type SortingState,
   useReactTable,
 } from '@tanstack/react-table';
-import { ArrowUpDown, Check, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Calendar, Check, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
 import {
   type TaskCategory,
   type TaskPriority,
@@ -28,6 +28,14 @@ import {
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
+import {
+  getDefaultCustomRange,
+  getPreviousYearMonth,
+  getYearMonthInTz,
+  isInTimeframe,
+  type TimeframeValue,
+} from '@/src/lib/timeframe';
+import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
 
 const col = createColumnHelper<WorkTask>();
@@ -69,11 +77,23 @@ function getAnchorPartsFromInput(dueLocal: string, timeZone: string) {
 export function TasksPage() {
   const { lang, t } = useI18n();
   const { data, addTask, updateTask, deleteTask, notify } = useWorkspace();
+  const [scope, setScope] = useState<'open' | 'finished'>('open');
   const [view, setView] = useState<'table' | 'board'>('table');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'content' | 'personal' | 'admin'>('all');
+  const [timeframe, setTimeframe] = useState<TimeframeValue>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'dueAt', desc: false }]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<WorkTask | null>(null);
+
+  const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
+    const now = new Date();
+    return {
+      nowMs: now.getTime(),
+      currentYearMonth: getYearMonthInTz(now, data.timezone),
+      defaultCustomRange: getDefaultCustomRange(data.timezone, 30),
+    };
+  }, [data.timezone]);
+  const [customRange, setCustomRange] = useState<DateRangeValue>(defaultCustomRange);
 
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -228,7 +248,7 @@ export function TasksPage() {
     [data.timezone, lang, notify, updateTask]
   );
 
-  const filteredTasks = useMemo(
+  const categoryFilteredTasks = useMemo(
     () =>
       data.tasks.filter((task) => {
         if (categoryFilter === 'all') return true;
@@ -244,6 +264,54 @@ export function TasksPage() {
       }),
     [categoryFilter, data.tasks]
   );
+
+  const openTasksInTimeframe = useMemo(
+    () =>
+      categoryFilteredTasks.filter((task) => {
+        if (task.status === 'done') return false;
+        const refIso = task.dueAt || task.updatedAt || task.createdAt;
+        return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, true, customRange);
+      }),
+    [categoryFilteredTasks, currentYearMonth, customRange, data.timezone, nowMs, timeframe]
+  );
+
+  const finishedTasksInTimeframe = useMemo(
+    () =>
+      categoryFilteredTasks
+        .filter((task) => {
+          if (task.status !== 'done') return false;
+          const refIso = task.completedAt || task.updatedAt || task.dueAt || task.createdAt;
+          return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, false, customRange);
+        })
+        .sort((a, b) => {
+          const ta = new Date(a.completedAt || a.updatedAt || 0).getTime() || 0;
+          const tb = new Date(b.completedAt || b.updatedAt || 0).getTime() || 0;
+          return tb - ta;
+        }),
+    [categoryFilteredTasks, currentYearMonth, customRange, data.timezone, nowMs, timeframe]
+  );
+
+  const filteredTasks = scope === 'open' ? openTasksInTimeframe : finishedTasksInTimeframe;
+
+  const timeframeOptions: { value: Exclude<TimeframeValue, 'custom'>; label: string }[] = [
+    { value: 'all', label: t.overview.filterAll },
+    { value: '7d', label: t.overview.filter7d },
+    { value: 'last_week', label: t.tasks.filterLastWeek },
+    { value: '30d', label: t.overview.filter30d },
+    { value: 'month', label: t.overview.filterMonth },
+    { value: 'last_month', label: t.tasks.filterLastMonth },
+  ];
+
+  const activeTimeframeLabel = useMemo(() => {
+    if (timeframe === 'custom') {
+      return `${customRange.start} – ${customRange.end}`;
+    }
+    if (timeframe === 'month') return `${t.overview.filterMonth} (${currentYearMonth})`;
+    if (timeframe === 'last_month') {
+      return `${t.tasks.filterLastMonth} (${getPreviousYearMonth(currentYearMonth)})`;
+    }
+    return timeframeOptions.find((o) => o.value === timeframe)?.label ?? t.overview.filterAll;
+  }, [currentYearMonth, customRange.end, customRange.start, timeframe, t]);
 
   const columns = useMemo(
     () => [
@@ -355,14 +423,19 @@ export function TasksPage() {
           );
         },
       }),
-      col.accessor('dueAt', {
-        header: t.tasks.colDue,
-        cell: (info) => (
-          <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
-            {formatDateTimeInTz(info.getValue(), data.timezone)}
-          </span>
-        ),
-      }),
+      col.accessor(
+        (task) =>
+          scope === 'finished' ? task.completedAt || task.updatedAt || task.dueAt : task.dueAt,
+        {
+          id: 'dueAt',
+          header: scope === 'finished' ? t.tasks.colCompleted : t.tasks.colDue,
+          cell: (info) => (
+            <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
+              {formatDateTimeInTz(info.getValue(), data.timezone)}
+            </span>
+          ),
+        }
+      ),
       col.display({
         id: 'actions',
         header: '',
@@ -388,7 +461,7 @@ export function TasksPage() {
         ),
       }),
     ],
-    [data.posts, data.timezone, deleteTask, handleTaskStatusChange, lang, openEditModal, t]
+    [data.posts, data.timezone, deleteTask, handleTaskStatusChange, lang, openEditModal, scope, t]
   );
 
   const table = useReactTable({
@@ -413,52 +486,138 @@ export function TasksPage() {
         }
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
-          {(
-            [
-              { id: 'all', label: t.common.all },
-              { id: 'content', label: t.taskCategory.Campaign },
-              { id: 'personal', label: t.taskCategory['Personal Focus'] },
-              { id: 'admin', label: t.taskCategory.Admin },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setCategoryFilter(tab.id)}
-              className={cn(
-                'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
-                categoryFilter === tab.id
-                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <div className="space-y-3">
+        {/* Open / Finished viewer toggle + Category + List/Board */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+              <button
+                type="button"
+                onClick={() => setScope('open')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                  scope === 'open'
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                )}
+              >
+                {t.tasks.tabOpen}
+                <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                  {openTasksInTimeframe.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScope('finished');
+                  setView('table');
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                  scope === 'finished'
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                )}
+              >
+                {t.tasks.tabFinished}
+                <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                  {finishedTasksInTimeframe.length}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+              {(
+                [
+                  { id: 'all', label: t.common.all },
+                  { id: 'content', label: t.taskCategory.Campaign },
+                  { id: 'personal', label: t.taskCategory['Personal Focus'] },
+                  { id: 'admin', label: t.taskCategory.Admin },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.id)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                    categoryFilter === tab.id
+                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {scope === 'open' && (
+            <div className="flex w-fit items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+              {(['table', 'board'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  className={cn(
+                    'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap',
+                    view === v
+                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                  )}
+                >
+                  {v === 'table' ? t.tasks.listTable : t.tasks.statusBoard}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
-          {(['table', 'board'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
-                view === v
-                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
-              )}
-            >
-              {v === 'table' ? t.tasks.listTable : t.tasks.statusBoard}
-            </button>
-          ))}
+        {/* Shared Time Filter Bar (applies to both Open and Finished viewers) */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+            {timeframeOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTimeframe(opt.value)}
+                className={cn(
+                  'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
+                  timeframe === opt.value
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+            <DateRangePicker
+              active={timeframe === 'custom'}
+              value={customRange}
+              onApply={(next) => {
+                setCustomRange(next);
+                setTimeframe('custom');
+              }}
+            />
+          </div>
+          <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <Calendar className="h-3.5 w-3.5" />
+            <span>
+              {t.overview.showingLabel}:{' '}
+              <strong
+                className={cn(
+                  'font-medium text-[#344054] dark:text-[#E2E8F0]',
+                  timeframe === 'custom' && 'font-mono tabular-nums'
+                )}
+              >
+                {activeTimeframeLabel}
+              </strong>
+            </span>
+          </div>
         </div>
       </div>
 
-      {view === 'table' ? (
+      {scope === 'finished' || view === 'table' ? (
         <Surface className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -488,23 +647,34 @@ export function TasksPage() {
                 ))}
               </thead>
               <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-                {table.getRowModel().rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3 align-middle">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
+                {table.getRowModel().rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={columns.length}
+                      className="px-4 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]"
+                    >
+                      {scope === 'open' ? t.tasks.emptyOpen : t.tasks.emptyFinished}
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  table.getRowModel().rows.map((row) => (
+                    <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                      {row.getVisibleCells().map((cell) => (
+                        <td key={cell.id} className="px-4 py-3 align-middle">
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </Surface>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {(['todo', 'in_progress', 'done'] as const).map((status) => {
-            const columnTasks = filteredTasks.filter((task) => task.status === status);
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {(['todo', 'in_progress'] as const).map((status) => {
+            const columnTasks = openTasksInTimeframe.filter((task) => task.status === status);
             return (
               <Surface key={status} className="flex flex-col p-4">
                 <div className="mb-3 flex items-center justify-between border-b border-[#E4E7EC] pb-2.5 dark:border-[#1E293B]">

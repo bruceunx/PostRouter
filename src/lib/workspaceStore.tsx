@@ -752,10 +752,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             if (t.id !== taskId) return t;
             const hasRepeatPatch = 'repeat' in patch;
             const nextRepeat = hasRepeatPatch ? normalizeTaskRepeatRule(patch.repeat) : t.repeat;
+            const statusChanged = patch.status !== undefined && patch.status !== t.status;
+            const completedAt =
+              patch.completedAt !== undefined
+                ? patch.completedAt
+                : statusChanged
+                  ? patch.status === 'done'
+                    ? now
+                    : null
+                  : t.completedAt;
             const merged: WorkTask = {
               ...t,
               ...patch,
               repeat: nextRepeat,
+              completedAt,
               updatedAt: now,
             };
             if (patch.status === 'done' && nextRepeat && nextRepeat.frequency !== 'none') {
@@ -766,6 +776,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   ...merged,
                   status: 'todo',
                   dueAt: nextDueAt,
+                  completedAt: null,
                 };
               }
             }

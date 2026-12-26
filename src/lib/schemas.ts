@@ -134,6 +134,7 @@ export const WorkTaskSchema = z.object({
   dueAt: z.string().nullable().default(null),
   linkedPostId: z.string().nullable().default(null),
   repeat: TaskRepeatRuleSchema.optional(),
+  completedAt: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

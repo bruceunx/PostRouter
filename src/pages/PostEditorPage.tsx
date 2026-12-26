@@ -11,11 +11,16 @@ import {
   ClipboardCopy,
   Code2,
   Download,
+  Languages,
   Link2,
+  Loader2,
   Plus,
+  RotateCcw,
+  Scissors,
   Send,
   Trash2,
   Video,
+  Wand2,
 } from 'lucide-react';
 import {
   CHINA_PLATFORMS,
@@ -28,6 +33,7 @@ import {
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
+import { requestAiAssist, TARGET_LANGUAGES, type AiAssistAction } from '@/src/lib/aiApi';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -146,6 +152,22 @@ export function PostEditorPage({
   const [addVariantOpen, setAddVariantOpen] = useState(false);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
+  const [aiInstruction, setAiInstruction] = useState('');
+  const [aiTargetLang, setAiTargetLang] = useState(() =>
+    lang === 'zh' ? 'English' : 'Simplified Chinese (简体中文)'
+  );
+  const [aiLoadingAction, setAiLoadingAction] = useState<AiAssistAction | null>(null);
+  const [newFormUndo, setNewFormUndo] = useState<{
+    title: string;
+    body: string;
+    tagsText: string;
+  } | null>(null);
+  const [variantUndo, setVariantUndo] = useState<{
+    variantId: string;
+    title: string;
+    body: string;
+    hashtags: string[];
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -330,6 +352,61 @@ export function PostEditorPage({
     [activeVariant, data.events, existingPost]
   );
 
+  const handleNewFormAiAssist = async (action: 'generate' | 'rewrite' | 'translate') => {
+    if (aiLoadingAction) return;
+    const values = newPostForm.state.values;
+    const title = values.title.trim();
+    const body = values.body.trim();
+    const instruction = aiInstruction.trim();
+    const hashtags = values.tagsText
+      .split(',')
+      .map((tag) => tag.trim().replace(/^#/, ''))
+      .filter(Boolean);
+
+    if (action === 'generate') {
+      if (!title && !body && !instruction) {
+        notify(t.ai.needInputNotice, 'warning');
+        return;
+      }
+    } else if (!title && !body) {
+      notify(t.ai.needInputNotice, 'warning');
+      return;
+    }
+
+    setAiLoadingAction(action);
+    const res = await requestAiAssist({
+      action,
+      title,
+      body,
+      instruction,
+      targetLanguage: action === 'translate' ? aiTargetLang : '',
+      platform: 'general',
+      hashtags,
+    });
+    setAiLoadingAction(null);
+
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+
+    setNewFormUndo({
+      title: values.title,
+      body: values.body,
+      tagsText: values.tagsText,
+    });
+    if (res.title) {
+      newPostForm.setFieldValue('title', res.title);
+    }
+    if (res.body) {
+      newPostForm.setFieldValue('body', res.body);
+    }
+    if (res.hashtags.length > 0) {
+      newPostForm.setFieldValue('tagsText', res.hashtags.join(', '));
+    }
+    notify(action === 'translate' ? t.ai.translatedNotice : t.ai.applied, 'success');
+  };
+
   // New Post creation screen
   if (!postId) {
     const allPlatforms = [...GLOBAL_PLATFORMS, ...CHINA_PLATFORMS];
@@ -427,6 +504,99 @@ export function PostEditorPage({
                   </div>
                 )}
               </newPostForm.Field>
+            </div>
+
+            <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                  <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
+                  <span className="text-[#667085] dark:text-[#94A3B8]">{t.ai.subtitle}</span>
+                </div>
+                {newFormUndo && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      newPostForm.setFieldValue('title', newFormUndo.title);
+                      newPostForm.setFieldValue('body', newFormUndo.body);
+                      newPostForm.setFieldValue('tagsText', newFormUndo.tagsText);
+                      setNewFormUndo(null);
+                      notify(t.ai.reverted, 'neutral');
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {t.ai.undo}
+                  </Button>
+                )}
+              </div>
+              <Input
+                value={aiInstruction}
+                onChange={(e) => setAiInstruction(e.target.value)}
+                placeholder={t.ai.instructionPlaceholder}
+                className="text-xs"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={aiLoadingAction !== null}
+                    onClick={() => void handleNewFormAiAssist('generate')}
+                  >
+                    {aiLoadingAction === 'generate' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {aiLoadingAction === 'generate' ? t.ai.working : t.ai.generate}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={aiLoadingAction !== null}
+                    onClick={() => void handleNewFormAiAssist('rewrite')}
+                  >
+                    {aiLoadingAction === 'rewrite' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    aria-label={t.ai.targetLangLabel}
+                    value={aiTargetLang}
+                    onChange={(e) => setAiTargetLang(e.target.value)}
+                    className="h-8 py-1 text-xs"
+                  >
+                    {TARGET_LANGUAGES.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {lang === 'zh' ? opt.labelZh : opt.labelEn}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={aiLoadingAction !== null}
+                    onClick={() => void handleNewFormAiAssist('translate')}
+                  >
+                    {aiLoadingAction === 'translate' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Languages className="h-3.5 w-3.5" />
+                    )}
+                    {aiLoadingAction === 'translate' ? t.ai.working : t.ai.translate}
+                  </Button>
+                </div>
+              </div>
             </div>
 
             <newPostForm.Field name="body">
@@ -785,6 +955,63 @@ export function PostEditorPage({
     notify(`${spec.name} variant marked Ready`, 'success');
   };
 
+  const handleVariantAiAssist = async (action: AiAssistAction) => {
+    if (!activeVariant || !spec || aiLoadingAction) return;
+    const titleInput = (activeVariant.title || existingPost.title).trim();
+    const bodyInput = (activeVariant.body || existingPost.body).trim();
+    const instruction = aiInstruction.trim();
+
+    if (action === 'generate') {
+      if (!titleInput && !bodyInput && !instruction) {
+        notify(t.ai.needInputNotice, 'warning');
+        return;
+      }
+    } else if (!bodyInput && !titleInput) {
+      notify(t.ai.needInputNotice, 'warning');
+      return;
+    }
+
+    setAiLoadingAction(action);
+    const res = await requestAiAssist({
+      action,
+      title: titleInput,
+      body: bodyInput,
+      instruction,
+      targetLanguage: action === 'translate' ? aiTargetLang : '',
+      platform: activeVariant.platform,
+      titleLimit: spec.titleLimit,
+      bodyLimit: spec.bodyLimit,
+      hashtags:
+        activeVariant.hashtags.length > 0 ? activeVariant.hashtags : existingPost.tags,
+    });
+    setAiLoadingAction(null);
+
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+
+    setVariantUndo({
+      variantId: activeVariant.id,
+      title: activeVariant.title,
+      body: activeVariant.body,
+      hashtags: [...activeVariant.hashtags],
+    });
+
+    const patch: { title?: string; body?: string; hashtags?: string[] } = {};
+    if (res.body) {
+      patch.body = res.body;
+    }
+    if ((spec.titleLimit !== null || activeVariant.platform === 'linkedin') && res.title) {
+      patch.title = res.title;
+    }
+    if (activeVariant.platform !== 'reddit' && res.hashtags.length > 0) {
+      patch.hashtags = res.hashtags;
+    }
+    updateVariant(existingPost.id, activeVariant.id, patch);
+    notify(action === 'translate' ? t.ai.translatedNotice : t.ai.applied, 'success');
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Action Bar */}
@@ -1066,6 +1293,130 @@ export function PostEditorPage({
                     <span>{spec.warningNote}</span>
                   </div>
                 )}
+
+                {/* Groq AI Auto-Edit & Translation Bar */}
+                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                      <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
+                      <span className="text-[#667085] dark:text-[#94A3B8]">{t.ai.subtitle}</span>
+                    </div>
+                    {variantUndo?.variantId === activeVariant.id && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          updateVariant(existingPost.id, activeVariant.id, {
+                            title: variantUndo.title,
+                            body: variantUndo.body,
+                            hashtags: variantUndo.hashtags,
+                          });
+                          setVariantUndo(null);
+                          notify(t.ai.reverted, 'neutral');
+                        }}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {t.ai.undo}
+                      </Button>
+                    )}
+                  </div>
+                  <Input
+                    value={aiInstruction}
+                    onChange={(e) => setAiInstruction(e.target.value)}
+                    placeholder={t.ai.instructionPlaceholder}
+                    className="text-xs"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={aiLoadingAction !== null}
+                        onClick={() => void handleVariantAiAssist('generate')}
+                      >
+                        {aiLoadingAction === 'generate' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Wand2 className="h-3.5 w-3.5" />
+                        )}
+                        {aiLoadingAction === 'generate' ? t.ai.working : t.ai.generate}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={aiLoadingAction !== null}
+                        onClick={() => void handleVariantAiAssist('rewrite')}
+                      >
+                        {aiLoadingAction === 'rewrite' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Wand2 className="h-3.5 w-3.5" />
+                        )}
+                        {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={aiLoadingAction !== null}
+                        onClick={() => void handleVariantAiAssist('shorten')}
+                      >
+                        {aiLoadingAction === 'shorten' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Scissors className="h-3.5 w-3.5" />
+                        )}
+                        {aiLoadingAction === 'shorten' ? t.ai.working : t.ai.shorten}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={aiLoadingAction !== null}
+                        onClick={() => void handleVariantAiAssist('adapt')}
+                      >
+                        {aiLoadingAction === 'adapt' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Wand2 className="h-3.5 w-3.5" />
+                        )}
+                        {aiLoadingAction === 'adapt' ? t.ai.working : t.ai.adapt}
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select
+                        aria-label={t.ai.targetLangLabel}
+                        value={aiTargetLang}
+                        onChange={(e) => setAiTargetLang(e.target.value)}
+                        className="h-8 py-1 text-xs"
+                      >
+                        {TARGET_LANGUAGES.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {lang === 'zh' ? opt.labelZh : opt.labelEn}
+                          </option>
+                        ))}
+                      </Select>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={aiLoadingAction !== null}
+                        onClick={() => void handleVariantAiAssist('translate')}
+                      >
+                        {aiLoadingAction === 'translate' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Languages className="h-3.5 w-3.5" />
+                        )}
+                        {aiLoadingAction === 'translate' ? t.ai.working : t.ai.translate}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Title field (with strict limit e.g. XHS <= 20 chars) */}
                 {(spec.titleLimit !== null || activeVariant.platform === 'linkedin') && (

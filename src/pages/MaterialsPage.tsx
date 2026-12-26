@@ -8,6 +8,8 @@ import {
   FilePlus2,
   Globe,
   Heart,
+  Languages,
+  Loader2,
   MessageCircle,
   Play,
   Plus,
@@ -17,10 +19,11 @@ import {
   X,
 } from 'lucide-react';
 import { PLATFORM_SPECS, type Platform, type SavedMaterial } from '@/src/lib/schemas';
+import { requestAiAssist, TARGET_LANGUAGES } from '@/src/lib/aiApi';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
-import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Surface, Textarea } from '@/src/components/ui';
+import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 import { FormattedMaterialContent, FormattedMaterialPreview } from '@/src/components/FormattedMaterialText';
 
 function safeExternalUrl(raw?: string | null): string | null {
@@ -435,6 +438,18 @@ export function MaterialsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
+  const [translateLang, setTranslateLang] = useState(() =>
+    lang === 'zh' ? 'Simplified Chinese (简体中文)' : 'English'
+  );
+  const [translatingMaterial, setTranslatingMaterial] = useState(false);
+  const [materialTranslation, setMaterialTranslation] = useState<{
+    id: string;
+    lang: string;
+    title: string;
+    body: string;
+  } | null>(null);
+  const [showTranslated, setShowTranslated] = useState(false);
+
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
     return materials.filter((item) => {
@@ -502,6 +517,40 @@ export function MaterialsPage() {
     setSelectedId(item.id);
     setEditNotes(item.notes || '');
     setEditTagsText((item.tags || []).join(', '));
+    setShowTranslated(materialTranslation?.id === item.id);
+  };
+
+  const handleTranslateSelectedMaterial = async () => {
+    if (!selectedMaterial || translatingMaterial) return;
+    const sourceText = (selectedMaterial.content || selectedMaterial.excerpt || '').trim();
+    if (!sourceText && !selectedMaterial.title.trim()) {
+      notify(t.ai.needInputNotice, 'warning');
+      return;
+    }
+
+    setTranslatingMaterial(true);
+    const res = await requestAiAssist({
+      action: 'translate',
+      title: selectedMaterial.title,
+      body: sourceText,
+      targetLanguage: translateLang,
+      platform: selectedMaterial.platform ?? 'general',
+    });
+    setTranslatingMaterial(false);
+
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+
+    setMaterialTranslation({
+      id: selectedMaterial.id,
+      lang: translateLang,
+      title: res.title || selectedMaterial.title,
+      body: res.body || sourceText,
+    });
+    setShowTranslated(true);
+    notify(t.ai.translatedNotice, 'success');
   };
 
   const handleSaveDetail = () => {
@@ -636,6 +685,9 @@ export function MaterialsPage() {
   const selectedImages = selectedMaterial ? getMaterialImages(selectedMaterial) : [];
   const selectedVideoUrl = selectedMaterial ? safeMediaUrl(selectedMaterial.videoUrl) : null;
   const selectedEmbedUrl = selectedMaterial ? resolveMaterialEmbedUrl(selectedMaterial, theme) : null;
+  const activeTranslation =
+    selectedMaterial && materialTranslation?.id === selectedMaterial.id ? materialTranslation : null;
+  const showingTranslated = Boolean(activeTranslation && showTranslated);
 
   return (
     <div className="space-y-6">
@@ -1050,9 +1102,103 @@ export function MaterialsPage() {
               </div>
             )}
 
-            {selectedMaterial.content && (
-              <div className="max-h-96 overflow-y-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-4 dark:border-[#334155] dark:bg-[#0B0F17]">
-                <FormattedMaterialContent content={selectedMaterial.content} />
+            {(selectedMaterial.content || selectedMaterial.excerpt) && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Languages className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                    <Select
+                      aria-label={t.ai.targetLangLabel}
+                      value={translateLang}
+                      onChange={(e) => setTranslateLang(e.target.value)}
+                      className="h-8 py-1 text-xs"
+                    >
+                      {TARGET_LANGUAGES.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {lang === 'zh' ? opt.labelZh : opt.labelEn}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={translatingMaterial}
+                      onClick={() => void handleTranslateSelectedMaterial()}
+                    >
+                      {translatingMaterial ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Languages className="h-3.5 w-3.5" />
+                      )}
+                      {translatingMaterial ? t.ai.translating : t.ai.translateMaterial}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeTranslation && (
+                      <div className="inline-flex rounded-lg border border-[#D0D5DD] bg-white p-0.5 dark:border-[#334155] dark:bg-[#0F172A]">
+                        <button
+                          type="button"
+                          onClick={() => setShowTranslated(false)}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                            !showingTranslated
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                          )}
+                        >
+                          {t.ai.showOriginal}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTranslated(true)}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                            showingTranslated
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                          )}
+                        >
+                          {t.ai.showTranslated}
+                        </button>
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const text = showingTranslated && activeTranslation
+                          ? `${activeTranslation.title}\n\n${activeTranslation.body}`
+                          : `${selectedMaterial.title}\n\n${selectedMaterial.content || selectedMaterial.excerpt}`;
+                        void copyToClipboard(text).then(() => {
+                          notify(t.materials.copiedContent, 'success');
+                        });
+                      }}
+                    >
+                      <ClipboardCopy className="h-3.5 w-3.5" />
+                      {t.materials.copyContent}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="max-h-96 overflow-y-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-4 space-y-3 dark:border-[#334155] dark:bg-[#0B0F17]">
+                  {showingTranslated && activeTranslation ? (
+                    <>
+                      <div className="border-b border-[#E4E7EC] pb-2 dark:border-[#1E293B]">
+                        <div className="text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                          {activeTranslation.lang}
+                        </div>
+                        <div className="mt-0.5 font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                          {activeTranslation.title}
+                        </div>
+                      </div>
+                      <FormattedMaterialContent content={activeTranslation.body} />
+                    </>
+                  ) : (
+                    <FormattedMaterialContent content={selectedMaterial.content || selectedMaterial.excerpt} />
+                  )}
+                </div>
               </div>
             )}
 

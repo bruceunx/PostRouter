@@ -8,6 +8,7 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from '../shared/defaultSelectors';
+import { runGroqAiAssist, validateAiAssistRequest } from '../shared/groqAssist';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -59,6 +60,8 @@ export interface Env {
   DEMO_LOGIN_ENABLED?: string;
   DISABLE_SIGNUP?: string;
   ADMIN_EMAILS?: string;
+  GROQ_API_KEY?: string;
+  GROQ_MODEL?: string;
 }
 
 const DEMO_EMAIL = 'demo@postrouter.app';
@@ -2369,6 +2372,39 @@ export default {
         'cache-control': 'public, max-age=300',
         'x-cache': 'DEFAULT',
       });
+    }
+
+    // Groq free-plan server-side content generation, editing & translation proxy
+    if (url.pathname === '/api/ai/assist' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const parsed = validateAiAssistRequest(rawBody);
+      if (!parsed.ok) {
+        return jsonResponse({ error: parsed.error }, 400);
+      }
+      const out = await runGroqAiAssist({
+        apiKey: env.GROQ_API_KEY,
+        model: env.GROQ_MODEL,
+        input: parsed.data,
+      });
+      if (!out.ok) {
+        return jsonResponse({ error: out.error }, out.status, { 'cache-control': 'no-store' });
+      }
+      return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
     }
 
     // Delegate all non-API routes to Workers Static Assets (SPA fallback handled by wrangler.jsonc)

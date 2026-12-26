@@ -14,6 +14,7 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from './shared/defaultSelectors';
+import { runGroqAiAssist, validateAiAssistRequest } from './shared/groqAssist';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -1849,6 +1850,35 @@ async function startServer(): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     res.send(Buffer.from(zipBytes));
+  });
+
+  // Groq free-plan server-side content generation, editing & translation proxy
+  app.post('/api/ai/assist', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const parsed = validateAiAssistRequest(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const out = await runGroqAiAssist({
+      apiKey: process.env.GROQ_API_KEY,
+      model: process.env.GROQ_MODEL,
+      input: parsed.data,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    if (!out.ok) {
+      res.status(out.status).json({ error: out.error });
+      return;
+    }
+    res.json({ ok: true, ...out.result });
   });
 
   // API 404 fallback

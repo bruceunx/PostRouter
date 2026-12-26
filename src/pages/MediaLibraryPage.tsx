@@ -5,15 +5,17 @@ import { useI18n } from '@/src/lib/i18n';
 import {
   cleanupDeletedMedia,
   createExternalVideoAsset,
-  listMediaAssets,
+  listMediaAssetsPage,
   updateMediaAssetStatus,
   uploadMediaFile,
+  type MediaLibrarySummary,
   type ServerMediaAsset,
 } from '@/src/lib/mediaApi';
 import { formatVideoDuration, parseExternalVideoUrl } from '@/src/lib/videoLinks';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatBytes, formatDateShort } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import { Pagination } from '@/src/components/Pagination';
 
 const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -22,6 +24,15 @@ export function MediaLibraryPage() {
   const { isAdmin } = useAuth();
   const { notify } = useWorkspace();
   const [assets, setAssets] = useState<ServerMediaAsset[]>([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<MediaLibrarySummary>({
+    activeCount: 0,
+    trashCount: 0,
+    totalBytes: 0,
+    linkedVideoCount: 0,
+  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -34,29 +45,43 @@ export function MediaLibraryPage() {
   const [savingLink, setSavingLink] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadAssets = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    const result = await listMediaAssets();
-    if (!result.ok) {
-      setLoadError(result.error || 'Failed to load media library.');
-      setAssets([]);
-    } else {
-      setAssets(result.assets);
-    }
-    setLoading(false);
-  }, []);
+  const loadAssets = useCallback(
+    async (targetTab: 'active' | 'trash' = tab, targetPage: number = page, targetSize: number = pageSize) => {
+      setLoading(true);
+      setLoadError(null);
+      const safePage = Math.max(1, targetPage);
+      const result = await listMediaAssetsPage({
+        status: targetTab,
+        limit: targetSize,
+        offset: (safePage - 1) * targetSize,
+      });
+      if (!result.ok) {
+        setLoadError(result.error || 'Failed to load media library.');
+        setAssets([]);
+        setTotal(0);
+      } else {
+        const nextTotalPages = Math.max(1, Math.ceil(result.total / Math.max(1, targetSize)));
+        if (safePage > nextTotalPages && result.total > 0) {
+          setPage(nextTotalPages);
+          setLoading(false);
+          return;
+        }
+        setAssets(result.assets);
+        setTotal(result.total);
+        setSummary(result.summary);
+      }
+      setLoading(false);
+    },
+    [page, pageSize, tab]
+  );
 
   useEffect(() => {
-    void loadAssets();
-  }, [loadAssets]);
+    void loadAssets(tab, page, pageSize);
+  }, [loadAssets, page, pageSize, tab]);
 
-  const activeAssets = assets.filter((m) => !m.deletedAt && !m.storageDeletedAt);
-  const trashAssets = assets.filter((m) => m.deletedAt && !m.storageDeletedAt);
-  const shown = tab === 'active' ? activeAssets : trashAssets;
-
-  const totalBytes = activeAssets.reduce((sum, m) => sum + m.byteSize, 0);
-  const linkedVideoCount = activeAssets.filter((m) => Boolean(m.externalUrl)).length;
+  const shown = assets;
+  const totalBytes = summary.totalBytes;
+  const linkedVideoCount = summary.linkedVideoCount;
   const detectedVideo = parseExternalVideoUrl(videoUrlInput);
 
   const handleFileSelected = async (fileList: FileList | null) => {
@@ -94,7 +119,12 @@ export function MediaLibraryPage() {
         }
       }
       if (newAssets.length > 0) {
-        setAssets((prev) => [...newAssets, ...prev]);
+        if (tab === 'active' && page === 1) {
+          await loadAssets('active', 1, pageSize);
+        } else {
+          setTab('active');
+          setPage(1);
+        }
         notify(
           lang === 'zh'
             ? `已上传 ${uploadedCount} 个文件到存储桶`
@@ -140,12 +170,16 @@ export function MediaLibraryPage() {
         setVideoError(result.error || 'Could not save video link.');
         return;
       }
-      setAssets((prev) => [result.asset!, ...prev]);
       setVideoUrlInput('');
       setVideoTitleInput('');
       setVideoMinutesInput('');
       setLinkModalOpen(false);
-      setTab('active');
+      if (tab === 'active' && page === 1) {
+        await loadAssets('active', 1, pageSize);
+      } else {
+        setTab('active');
+        setPage(1);
+      }
       notify(t.media.linkedSaved, 'success');
     } finally {
       setSavingLink(false);
@@ -158,9 +192,7 @@ export function MediaLibraryPage() {
       notify(result.error || 'Action failed.', 'error');
       return;
     }
-    setAssets((prev) =>
-      prev.map((m) => (m.id === mediaId ? { ...m, deletedAt: result.deletedAt ?? null } : m))
-    );
+    await loadAssets(tab, page, pageSize);
     notify(
       action === 'soft_delete'
         ? lang === 'zh'
@@ -179,7 +211,8 @@ export function MediaLibraryPage() {
       notify(result.error || 'Cleanup failed.', 'error');
       return;
     }
-    await loadAssets();
+    await loadAssets(tab, 1, pageSize);
+    setPage(1);
     notify(
       lang === 'zh'
         ? `已永久清理 ${result.deletedCount ?? 0} 个文件`
@@ -190,7 +223,7 @@ export function MediaLibraryPage() {
 
   const summaryParts = [
     isAdmin ? t.media.descPrefix : t.media.descMember,
-    `${formatBytes(totalBytes)} ${t.media.activeAcross} ${activeAssets.length} ${t.media.files}`,
+    `${formatBytes(totalBytes)} ${t.media.activeAcross} ${summary.activeCount} ${t.media.files}`,
   ];
   if (linkedVideoCount > 0) {
     summaryParts.push(`${linkedVideoCount} ${t.media.linkedCountSuffix}`);
@@ -211,7 +244,7 @@ export function MediaLibraryPage() {
               className="hidden"
               onChange={(e) => void handleFileSelected(e.target.files)}
             />
-            {isAdmin && tab === 'trash' && trashAssets.length > 0 && (
+            {isAdmin && tab === 'trash' && summary.trashCount > 0 && (
               <Button variant="danger" size="sm" onClick={() => void handleCleanup()}>
                 {t.media.runCleanup}
               </Button>
@@ -279,7 +312,10 @@ export function MediaLibraryPage() {
       <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 w-fit dark:bg-[#1E293B]">
         <button
           type="button"
-          onClick={() => setTab('active')}
+          onClick={() => {
+            setTab('active');
+            setPage(1);
+          }}
           className={cn(
             'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
             tab === 'active'
@@ -287,11 +323,14 @@ export function MediaLibraryPage() {
               : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
           )}
         >
-          {t.media.activeTab} ({activeAssets.length})
+          {t.media.activeTab} ({summary.activeCount})
         </button>
         <button
           type="button"
-          onClick={() => setTab('trash')}
+          onClick={() => {
+            setTab('trash');
+            setPage(1);
+          }}
           className={cn(
             'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
             tab === 'trash'
@@ -299,7 +338,7 @@ export function MediaLibraryPage() {
               : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
           )}
         >
-          {t.media.trashTab} ({trashAssets.length})
+          {t.media.trashTab} ({summary.trashCount})
         </button>
       </div>
 
@@ -316,6 +355,7 @@ export function MediaLibraryPage() {
               : t.media.emptyTrashMember}
         </Surface>
       ) : (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((asset) => {
             const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
@@ -448,6 +488,19 @@ export function MediaLibraryPage() {
               </Surface>
             );
           })}
+        </div>
+        <Pagination
+          variant="standalone"
+          page={page}
+          pageSize={pageSize}
+          totalItems={total}
+          pageSizeOptions={[12, 24, 48, 96]}
+          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
         </div>
       )}
 

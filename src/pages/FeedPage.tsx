@@ -3,6 +3,7 @@ import {
   createColumnHelper,
   flexRender,
   getCoreRowModel,
+  getPaginationRowModel,
   getSortedRowModel,
   type SortingState,
   useReactTable,
@@ -27,6 +28,7 @@ import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceSto
 import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 import { resolveSyncedPostAccount, SyncedPostPreviewModal } from '@/src/components/SyncedPostPreviewModal';
 
 const col = createColumnHelper<SyncedExternalPost>();
@@ -112,7 +114,11 @@ export function FeedPage() {
     [filteredIdSet, selectedIds]
   );
   const selectedInViewSet = useMemo(() => new Set(selectedInView), [selectedInView]);
-  const allFilteredSelected = filtered.length > 0 && selectedInView.length === filtered.length;
+
+  const pagination = usePagination(filtered.length, {
+    defaultPageSize: 20,
+    resetKey: `${platformFilter}|${accountFilter}|${sourceFilter}|${timeframe}|${customRange.start}|${customRange.end}|${search}|${JSON.stringify(sorting)}`,
+  });
 
   const isFilteredNarrowed = filtered.length < data.syncedPosts.length;
   const clearCandidateIds = useMemo(() => {
@@ -134,21 +140,30 @@ export function FeedPage() {
     () => [
       col.display({
         id: 'select',
-        header: () => (
-          <input
-            type="checkbox"
-            aria-label={lang === 'zh' ? '全选当前列表' : 'Select all visible posts'}
-            checked={allFilteredSelected}
-            onChange={(e) => {
-              if (e.target.checked) {
-                setSelectedIds(new Set(filtered.map((p) => p.id)));
-              } else {
-                setSelectedIds(new Set());
-              }
-            }}
-            className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
-          />
-        ),
+        header: ({ table: tbl }) => {
+          const pageRows = tbl.getRowModel().rows;
+          const allPageSelected =
+            pageRows.length > 0 && pageRows.every((r) => selectedInViewSet.has(r.original.id));
+          return (
+            <input
+              type="checkbox"
+              aria-label={lang === 'zh' ? '全选当前页' : 'Select all on current page'}
+              checked={allPageSelected}
+              onChange={(e) => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (e.target.checked) {
+                    for (const r of pageRows) next.add(r.original.id);
+                  } else {
+                    for (const r of pageRows) next.delete(r.original.id);
+                  }
+                  return next;
+                });
+              }}
+              className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+            />
+          );
+        },
         cell: (info) => {
           const id = info.row.original.id;
           const checked = selectedInViewSet.has(id);
@@ -307,16 +322,24 @@ export function FeedPage() {
         ),
       }),
     ],
-    [allFilteredSelected, data.accounts, data.media, data.posts, deleteSyncedPost, filtered, lang, selectedInViewSet, t]
+    [data.accounts, data.media, data.posts, deleteSyncedPost, lang, selectedInViewSet, t]
   );
 
   const table = useReactTable({
     data: filtered,
     columns,
-    state: { sorting },
+    state: {
+      sorting,
+      pagination: {
+        pageIndex: pagination.page - 1,
+        pageSize: pagination.pageSize,
+      },
+    },
+    autoResetPageIndex: false,
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
   });
 
   const syncDestinations = useMemo(() => {
@@ -610,6 +633,14 @@ export function FeedPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          variant="embedded"
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          totalItems={filtered.length}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
       </Surface>
 
       <Modal

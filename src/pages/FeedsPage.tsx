@@ -30,6 +30,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const PROVIDERS: FeedProvider[] = ['wsj', 'bloomberg', 'hacker_news', 'google_news'];
 
@@ -139,6 +140,16 @@ export function FeedsPage() {
       return true;
     });
   }, [feedItems, providerFilter, savedMaterialByUrl, search, statusFilter]);
+
+  const pagination = usePagination(filteredItems.length, {
+    defaultPageSize: 20,
+    resetKey: `${providerFilter}|${statusFilter}|${search}`,
+  });
+
+  const pagedItems = useMemo(
+    () => filteredItems.slice(pagination.startIndex, pagination.endIndex),
+    [filteredItems, pagination.endIndex, pagination.startIndex]
+  );
 
   const countsByProvider = useMemo(() => {
     const counts: Record<'all' | FeedProvider, number> = {
@@ -482,8 +493,9 @@ export function FeedsPage() {
       ) : filteredItems.length === 0 ? (
         <EmptyState title={t.feeds.noMatchesTitle} description={t.feeds.noMatchesDesc} />
       ) : (
-        <Surface className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-          {filteredItems.map((item) => {
+        <Surface className="overflow-hidden">
+          <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+          {pagedItems.map((item) => {
             const href = safeExternalUrl(item.url);
             const discussionHref = safeExternalUrl(item.discussionUrl);
             const thumb = safeThumbnailUrl(item.thumbnailUrl);
@@ -676,6 +688,15 @@ export function FeedsPage() {
               </article>
             );
           })}
+          </div>
+          <Pagination
+            variant="embedded"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={filteredItems.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </Surface>
       )}
 

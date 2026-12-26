@@ -860,17 +860,11 @@ async function startServer(): Promise<void> {
       return;
     }
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
-    const rows = sqlite
-      .prepare(
-        `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
-                byte_size, width, height, duration_sec, sha256, external_provider, external_url,
-                deleted_at, storage_deleted_at, created_at
-         FROM media_assets
-         WHERE workspace_id = ? AND storage_deleted_at IS NULL
-         ORDER BY created_at DESC
-         LIMIT 200`
-      )
-      .all(wsId) as Array<{
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const hasPaginationParams =
+      rawStatus !== undefined || req.query.limit !== undefined || req.query.offset !== undefined;
+
+    type MediaDbRow = {
       id: string;
       storage_provider: string;
       object_key: string;
@@ -887,8 +881,82 @@ async function startServer(): Promise<void> {
       deleted_at: string | null;
       storage_deleted_at: string | null;
       created_at: string;
-    }>;
-    res.json({ assets: rows.map(mapMediaRow) });
+    };
+
+    if (!hasPaginationParams) {
+      const rows = sqlite
+        .prepare(
+          `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
+                  byte_size, width, height, duration_sec, sha256, external_provider, external_url,
+                  deleted_at, storage_deleted_at, created_at
+           FROM media_assets
+           WHERE workspace_id = ? AND storage_deleted_at IS NULL
+           ORDER BY created_at DESC
+           LIMIT 200`
+        )
+        .all(wsId) as MediaDbRow[];
+      res.json({ assets: rows.map(mapMediaRow) });
+      return;
+    }
+
+    const statusFilter = rawStatus === 'active' || rawStatus === 'trash' ? rawStatus : 'all';
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.trunc(rawLimit)), 100) : 24;
+    const rawOffset = Number(req.query.offset);
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
+
+    const summaryRow = sqlite
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS active_count,
+           COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS trash_count,
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN byte_size ELSE 0 END), 0) AS total_bytes,
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL AND external_url IS NOT NULL AND external_url != '' THEN 1 ELSE 0 END), 0) AS linked_video_count
+         FROM media_assets
+         WHERE workspace_id = ? AND storage_deleted_at IS NULL`
+      )
+      .get(wsId) as {
+      active_count: number;
+      trash_count: number;
+      total_bytes: number;
+      linked_video_count: number;
+    };
+
+    const statusClause =
+      statusFilter === 'active'
+        ? 'AND deleted_at IS NULL'
+        : statusFilter === 'trash'
+          ? 'AND deleted_at IS NOT NULL'
+          : '';
+    const total =
+      statusFilter === 'active'
+        ? summaryRow.active_count
+        : statusFilter === 'trash'
+          ? summaryRow.trash_count
+          : summaryRow.active_count + summaryRow.trash_count;
+
+    const rows = sqlite
+      .prepare(
+        `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
+                byte_size, width, height, duration_sec, sha256, external_provider, external_url,
+                deleted_at, storage_deleted_at, created_at
+         FROM media_assets
+         WHERE workspace_id = ? AND storage_deleted_at IS NULL ${statusClause}
+         ORDER BY created_at DESC
+         LIMIT ? OFFSET ?`
+      )
+      .all(wsId, limit, offset) as MediaDbRow[];
+
+    res.json({
+      assets: rows.map(mapMediaRow),
+      total,
+      summary: {
+        activeCount: summaryRow.active_count,
+        trashCount: summaryRow.trash_count,
+        totalBytes: summaryRow.total_bytes,
+        linkedVideoCount: summaryRow.linked_video_count,
+      },
+    });
   });
 
   // Register an external long-video link (YouTube or Bilibili)

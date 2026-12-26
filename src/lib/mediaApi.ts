@@ -93,6 +93,76 @@ export async function listMediaAssets(options?: { force?: boolean }): Promise<{
   return promise;
 }
 
+export interface MediaLibrarySummary {
+  activeCount: number;
+  trashCount: number;
+  totalBytes: number;
+  linkedVideoCount: number;
+}
+
+export async function listMediaAssetsPage(params: {
+  status: 'active' | 'trash';
+  limit: number;
+  offset: number;
+}): Promise<{
+  ok: boolean;
+  assets: ServerMediaAsset[];
+  total: number;
+  summary: MediaLibrarySummary;
+  error?: string;
+}> {
+  const emptySummary: MediaLibrarySummary = {
+    activeCount: 0,
+    trashCount: 0,
+    totalBytes: 0,
+    linkedVideoCount: 0,
+  };
+  try {
+    const qs = new URLSearchParams({
+      status: params.status,
+      limit: String(params.limit),
+      offset: String(params.offset),
+    });
+    const res = await fetch(`/api/media?${qs.toString()}`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildMediaHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      assets?: ServerMediaAsset[];
+      total?: number;
+      summary?: MediaLibrarySummary;
+      error?: string;
+    };
+    if (res.status === 401) {
+      invalidateMediaAssetsCache();
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        assets: [],
+        total: 0,
+        summary: emptySummary,
+        error: data.error || 'Failed to load media library.',
+      };
+    }
+    return {
+      ok: true,
+      assets: data.assets ?? [],
+      total: data.total ?? 0,
+      summary: data.summary ?? emptySummary,
+    };
+  } catch {
+    return {
+      ok: false,
+      assets: [],
+      total: 0,
+      summary: emptySummary,
+      error: 'Unable to reach media server.',
+    };
+  }
+}
+
 export async function uploadMediaFile(file: File): Promise<{
   ok: boolean;
   asset?: ServerMediaAsset;

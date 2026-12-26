@@ -4,6 +4,7 @@ import {
   createColumnHelper,
   flexRender,
   getCoreRowModel,
+  getPaginationRowModel,
   getSortedRowModel,
   type SortingState,
   useReactTable,
@@ -18,6 +19,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, exportRowsToCsv, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, PageHeader, Surface } from '@/src/components/ui';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const col = createColumnHelper<MasterPost>();
 
@@ -79,6 +81,11 @@ export function PostsListPage() {
       return true;
     });
   }, [aiOnly, archiveView, data.posts, regionFilter, search]);
+
+  const pagination = usePagination(filteredPosts.length, {
+    defaultPageSize: 20,
+    resetKey: `${archiveView}|${regionFilter}|${aiOnly}|${search}|${JSON.stringify(sorting)}`,
+  });
 
   const columns = useMemo(
     () => [
@@ -182,10 +189,18 @@ export function PostsListPage() {
   const table = useReactTable({
     data: filteredPosts,
     columns,
-    state: { sorting },
+    state: {
+      sorting,
+      pagination: {
+        pageIndex: pagination.page - 1,
+        pageSize: pagination.pageSize,
+      },
+    },
+    autoResetPageIndex: false,
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
   });
 
   const handleExportCsv = () => {
@@ -347,6 +362,14 @@ export function PostsListPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            variant="embedded"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={filteredPosts.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </Surface>
       )}
     </div>

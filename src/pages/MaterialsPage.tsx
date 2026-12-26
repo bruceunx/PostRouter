@@ -24,6 +24,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 import { FormattedMaterialContent, FormattedMaterialPreview } from '@/src/components/FormattedMaterialText';
 
 function safeExternalUrl(raw?: string | null): string | null {
@@ -462,6 +463,16 @@ export function MaterialsPage() {
     });
   }, [materials, search, sourceFilter]);
 
+  const pagination = usePagination(filteredMaterials.length, {
+    defaultPageSize: 12,
+    resetKey: `${sourceFilter}|${search}`,
+  });
+
+  const pagedMaterials = useMemo(
+    () => filteredMaterials.slice(pagination.startIndex, pagination.endIndex),
+    [filteredMaterials, pagination.endIndex, pagination.startIndex]
+  );
+
   const filteredIdSet = useMemo(() => new Set(filteredMaterials.map((m) => m.id)), [filteredMaterials]);
   const selectedInView = useMemo(
     () => Array.from(selectedIds).filter((id) => filteredIdSet.has(id)),
@@ -810,8 +821,9 @@ export function MaterialsPage() {
           />
         </Surface>
       ) : (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {filteredMaterials.map((item) => {
+          {pagedMaterials.map((item) => {
             const href = safeExternalUrl(item.sourceUrl);
             const previewText = item.excerpt || item.content;
             const images = getMaterialImages(item);
@@ -1030,6 +1042,16 @@ export function MaterialsPage() {
               </Surface>
             );
           })}
+        </div>
+        <Pagination
+          variant="standalone"
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          totalItems={filteredMaterials.length}
+          pageSizeOptions={[12, 24, 48, 96]}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+        />
         </div>
       )}
 

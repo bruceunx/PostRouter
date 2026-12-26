@@ -4,6 +4,7 @@ import {
   createColumnHelper,
   flexRender,
   getCoreRowModel,
+  getPaginationRowModel,
   getSortedRowModel,
   type SortingState,
   useReactTable,
@@ -36,6 +37,7 @@ import {
   type TimeframeValue,
 } from '@/src/lib/timeframe';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
 
 const col = createColumnHelper<WorkTask>();
@@ -293,6 +295,24 @@ export function TasksPage() {
 
   const filteredTasks = scope === 'open' ? openTasksInTimeframe : finishedTasksInTimeframe;
 
+  const boardTodoTasks = useMemo(
+    () => openTasksInTimeframe.filter((task) => task.status === 'todo'),
+    [openTasksInTimeframe]
+  );
+  const boardInProgressTasks = useMemo(
+    () => openTasksInTimeframe.filter((task) => task.status === 'in_progress'),
+    [openTasksInTimeframe]
+  );
+  const isBoardView = scope === 'open' && view === 'board';
+  const paginationTotal = isBoardView
+    ? Math.max(boardTodoTasks.length, boardInProgressTasks.length)
+    : filteredTasks.length;
+
+  const pagination = usePagination(paginationTotal, {
+    defaultPageSize: 20,
+    resetKey: `${scope}|${view}|${categoryFilter}|${timeframe}|${customRange.start}|${customRange.end}`,
+  });
+
   const timeframeOptions: { value: Exclude<TimeframeValue, 'custom'>; label: string }[] = [
     { value: 'all', label: t.overview.filterAll },
     { value: '7d', label: t.overview.filter7d },
@@ -467,10 +487,18 @@ export function TasksPage() {
   const table = useReactTable({
     data: filteredTasks,
     columns,
-    state: { sorting },
+    state: {
+      sorting,
+      pagination: {
+        pageIndex: pagination.page - 1,
+        pageSize: pagination.pageSize,
+      },
+    },
+    autoResetPageIndex: false,
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
   });
 
   return (
@@ -670,24 +698,34 @@ export function TasksPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            variant="embedded"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={filteredTasks.length}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
         </Surface>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {(['todo', 'in_progress'] as const).map((status) => {
-            const columnTasks = openTasksInTimeframe.filter((task) => task.status === status);
-            return (
-              <Surface key={status} className="flex flex-col p-4">
-                <div className="mb-3 flex items-center justify-between border-b border-[#E4E7EC] pb-2.5 dark:border-[#1E293B]">
-                  <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                    {t.taskStatus[status]}
-                  </h3>
-                  <span className="font-mono text-xs tabular-nums text-[#667085]">
-                    {columnTasks.length}
-                  </span>
-                </div>
-                <div className="space-y-3">
-                  {columnTasks.map((task) => {
-                    const repeatSummary = formatRepeatSummary(task.repeat, lang);
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {(['todo', 'in_progress'] as const).map((status) => {
+              const columnTasks = status === 'todo' ? boardTodoTasks : boardInProgressTasks;
+              const pagedColumnTasks = columnTasks.slice(pagination.startIndex, pagination.endIndex);
+              return (
+                <Surface key={status} className="flex flex-col p-4">
+                  <div className="mb-3 flex items-center justify-between border-b border-[#E4E7EC] pb-2.5 dark:border-[#1E293B]">
+                    <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                      {t.taskStatus[status]}
+                    </h3>
+                    <span className="font-mono text-xs tabular-nums text-[#667085]">
+                      {columnTasks.length}
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {pagedColumnTasks.map((task) => {
+                      const repeatSummary = formatRepeatSummary(task.repeat, lang);
                     return (
                       <div
                         key={task.id}
@@ -752,10 +790,31 @@ export function TasksPage() {
                       {t.tasks.emptyCol} {t.taskStatus[status]}
                     </div>
                   )}
+                  {columnTasks.length > 0 && pagedColumnTasks.length === 0 && (
+                    <div className="py-6 text-center text-xs text-[#667085] dark:text-[#64748B]">
+                      {lang === 'zh' ? '当前页此列无任务' : 'No tasks in this column on this page'}
+                    </div>
+                  )}
                 </div>
               </Surface>
             );
           })}
+          </div>
+          {openTasksInTimeframe.length > 0 && (
+            <Pagination
+              variant="standalone"
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              totalItems={paginationTotal}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              summaryOverride={
+                lang === 'zh'
+                  ? `第 ${pagination.page} / ${pagination.totalPages} 页 · 每列最多 ${pagination.pageSize} 条 · 共 ${openTasksInTimeframe.length} 条待办`
+                  : `Page ${pagination.page} of ${pagination.totalPages} · up to ${pagination.pageSize} per column · ${openTasksInTimeframe.length} open tasks`
+              }
+            />
+          )}
         </div>
       )}
 

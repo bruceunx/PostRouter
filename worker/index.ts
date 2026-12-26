@@ -1216,35 +1216,107 @@ export default {
         return jsonResponse({ error: 'Unauthorized' }, 401);
       }
       const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const rawStatus = url.searchParams.get('status') ?? undefined;
+      const hasPaginationParams =
+        rawStatus !== undefined || url.searchParams.has('limit') || url.searchParams.has('offset');
+
+      type MediaDbRow = {
+        id: string;
+        storage_provider: string;
+        object_key: string;
+        original_filename: string;
+        mime_type: string;
+        media_type: string;
+        byte_size: number;
+        width: number | null;
+        height: number | null;
+        duration_sec: number | null;
+        sha256: string | null;
+        external_provider: string | null;
+        external_url: string | null;
+        deleted_at: string | null;
+        storage_deleted_at: string | null;
+        created_at: string;
+      };
+
+      if (!hasPaginationParams) {
+        const rows = await env.DB.prepare(
+          `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
+                  byte_size, width, height, duration_sec, sha256, external_provider, external_url,
+                  deleted_at, storage_deleted_at, created_at
+           FROM media_assets
+           WHERE workspace_id = ?1 AND storage_deleted_at IS NULL
+           ORDER BY created_at DESC
+           LIMIT 200`
+        )
+          .bind(wsId)
+          .all<MediaDbRow>();
+        return jsonResponse({ assets: rows.results.map(mapMediaRow) });
+      }
+
+      const statusFilter = rawStatus === 'active' || rawStatus === 'trash' ? rawStatus : 'all';
+      const rawLimit = Number(url.searchParams.get('limit'));
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.trunc(rawLimit)), 100) : 24;
+      const rawOffset = Number(url.searchParams.get('offset'));
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
+
+      const summaryRow = await env.DB.prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS active_count,
+           COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS trash_count,
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN byte_size ELSE 0 END), 0) AS total_bytes,
+           COALESCE(SUM(CASE WHEN deleted_at IS NULL AND external_url IS NOT NULL AND external_url != '' THEN 1 ELSE 0 END), 0) AS linked_video_count
+         FROM media_assets
+         WHERE workspace_id = ?1 AND storage_deleted_at IS NULL`
+      )
+        .bind(wsId)
+        .first<{
+          active_count: number;
+          trash_count: number;
+          total_bytes: number;
+          linked_video_count: number;
+        }>();
+
+      const activeCount = summaryRow?.active_count ?? 0;
+      const trashCount = summaryRow?.trash_count ?? 0;
+      const totalBytes = summaryRow?.total_bytes ?? 0;
+      const linkedVideoCount = summaryRow?.linked_video_count ?? 0;
+
+      const statusClause =
+        statusFilter === 'active'
+          ? 'AND deleted_at IS NULL'
+          : statusFilter === 'trash'
+            ? 'AND deleted_at IS NOT NULL'
+            : '';
+      const total =
+        statusFilter === 'active'
+          ? activeCount
+          : statusFilter === 'trash'
+            ? trashCount
+            : activeCount + trashCount;
+
       const rows = await env.DB.prepare(
         `SELECT id, storage_provider, object_key, original_filename, mime_type, media_type,
                 byte_size, width, height, duration_sec, sha256, external_provider, external_url,
                 deleted_at, storage_deleted_at, created_at
          FROM media_assets
-         WHERE workspace_id = ?1 AND storage_deleted_at IS NULL
+         WHERE workspace_id = ?1 AND storage_deleted_at IS NULL ${statusClause}
          ORDER BY created_at DESC
-         LIMIT 200`
+         LIMIT ?2 OFFSET ?3`
       )
-        .bind(wsId)
-        .all<{
-          id: string;
-          storage_provider: string;
-          object_key: string;
-          original_filename: string;
-          mime_type: string;
-          media_type: string;
-          byte_size: number;
-          width: number | null;
-          height: number | null;
-          duration_sec: number | null;
-          sha256: string | null;
-          external_provider: string | null;
-          external_url: string | null;
-          deleted_at: string | null;
-          storage_deleted_at: string | null;
-          created_at: string;
-        }>();
-      return jsonResponse({ assets: rows.results.map(mapMediaRow) });
+        .bind(wsId, limit, offset)
+        .all<MediaDbRow>();
+
+      return jsonResponse({
+        assets: rows.results.map(mapMediaRow),
+        total,
+        summary: {
+          activeCount,
+          trashCount,
+          totalBytes,
+          linkedVideoCount,
+        },
+      });
     }
 
     // Register an external long-video link (YouTube or Bilibili) without uploading large video bytes to R2

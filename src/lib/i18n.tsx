@@ -88,6 +88,16 @@ const en = {
     editJson: 'Edit JSON',
     validateSave: 'Validate & Save',
   },
+  pagination: {
+    showing: 'Showing',
+    of: 'of',
+    items: 'items',
+    perPage: 'per page',
+    previous: 'Previous',
+    next: 'Next',
+    page: 'Page',
+    empty: '0 items',
+  },
   variantStatus: {
     draft: 'Draft',
     ready: 'Ready',
@@ -633,6 +643,16 @@ const zh: Dict = {
     dismiss: '关闭',
     editJson: '编辑 JSON',
     validateSave: '校验并保存',
+  },
+  pagination: {
+    showing: '显示',
+    of: '共',
+    items: '条',
+    perPage: '条/页',
+    previous: '上一页',
+    next: '下一页',
+    page: '页',
+    empty: '0 条',
   },
   variantStatus: {
     draft: '草稿',

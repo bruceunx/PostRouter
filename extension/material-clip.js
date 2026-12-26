@@ -818,13 +818,31 @@
     const host = window.location.hostname.toLowerCase();
     const platform = detectPlatform(host);
 
+    const currentUrl = resolveSafeUrl(window.location.href, false);
     const canonicalHref =
       document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '';
     const ogUrl = getMeta(['og:url']);
+    const matchesCurrentPath = (candUrl) => {
+      if (!candUrl || !currentUrl) return false;
+      try {
+        const a = new URL(candUrl);
+        const b = new URL(currentUrl);
+        return (
+          a.origin === b.origin &&
+          a.pathname.replace(/\/+$/, '') === b.pathname.replace(/\/+$/, '')
+        );
+      } catch {
+        return false;
+      }
+    };
+    const resolvedOg = resolveSafeUrl(ogUrl, false);
+    const resolvedCanonical = resolveSafeUrl(canonicalHref, false);
     const sourceUrl =
-      resolveSafeUrl(ogUrl, false) ||
-      resolveSafeUrl(canonicalHref, false) ||
-      resolveSafeUrl(window.location.href, false);
+      (matchesCurrentPath(resolvedCanonical) ? resolvedCanonical : '') ||
+      (matchesCurrentPath(resolvedOg) ? resolvedOg : '') ||
+      currentUrl ||
+      resolvedOg ||
+      resolvedCanonical;
 
     if (!sourceUrl) {
       return { ok: false, error: 'Page URL is not a valid HTTP or HTTPS address.' };
@@ -1234,19 +1252,81 @@
       extractedDate =
         parseDateIso(document.querySelector('[data-e2e="detail-video-publish-time"]')?.textContent) ||
         decodeTikTokStyleSnowflakeIso(vidMatch?.[1]);
+    } else if (host === 'dev.to' || host.endsWith('.dev.to')) {
+      extractedSite = 'DEV Community';
+      const articleRoot =
+        document.querySelector('article#article-show-container, article.crayons-article, main article') ||
+        document.querySelector('main');
+      if (articleRoot) {
+        mediaRoots.push(articleRoot);
+      }
+      const devTitleEl =
+        document.querySelector('#main-title h1') ||
+        document.querySelector('.crayons-article__header__meta h1') ||
+        document.querySelector('header.crayons-article__header h1') ||
+        document.querySelector('article.crayons-article h1, main article h1');
+      extractedTitle = cleanInlineText(devTitleEl?.innerText || devTitleEl?.textContent || '');
+      const devAuthorEl = document.querySelector(
+        '#main-title .crayons-article__subheader a.crayons-link.fw-bold, .crayons-article__header__meta a.crayons-link.fw-bold, .crayons-article__subheader a[href^="/"]'
+      );
+      extractedAuthor = cleanInlineText(devAuthorEl?.innerText || devAuthorEl?.textContent || '');
+      const devTimeEl = document.querySelector(
+        '#main-title time[datetime], .crayons-article__header__meta time[datetime], article.crayons-article time[datetime]'
+      );
+      extractedDate = parseDateIso(devTimeEl?.getAttribute('datetime') || devTimeEl?.textContent);
+      const devBodyEl = document.querySelector('#article-body, .crayons-article__body');
+      if (devBodyEl) {
+        const clone = devBodyEl.cloneNode(true);
+        for (const el of clone.querySelectorAll(NOISE_SELECTOR)) {
+          el.remove();
+        }
+        extractedBody = serializeRichContent(clone, {
+          preserveMarkdownLinks: true,
+          skipTitle: extractedTitle,
+        });
+      }
+      addMetric(
+        'likes',
+        parseCompactCount(
+          document.querySelector('#reaction_total_count, #reaction-butt-like .crayons-reaction__count, .multiple_reactions_count')?.textContent
+        )
+      );
+      addMetric(
+        'comments',
+        parseCompactCount(
+          document.querySelector('#reaction-butt-comment .crayons-reaction__count, a[href="#comments"] .crayons-reaction__count')?.textContent
+        )
+      );
+      addMetric(
+        'bookmarks',
+        parseCompactCount(
+          document.querySelector('#reaction-butt-readinglist .crayons-reaction__count')?.textContent
+        )
+      );
     }
 
-    // Generic Blog / Newsletter / Web Article extraction fallback (Substack, Medium, Ghost, Dev.to, GitHub, WordPress)
-    const h1TitleCandidate = cleanInlineText(
-      document.querySelector('h1.post-title, article h1, main h1, h1')?.innerText || ''
-    );
-    const provisionalTitle = extractedTitle || metaTitle || jsonLdTitle || h1TitleCandidate;
+    // Generic Blog / Newsletter / Web Article extraction fallback (Substack, Medium, Ghost, GitHub, WordPress)
+    const findArticleH1 = () => {
+      const h1Nodes = document.querySelectorAll(
+        '#main-title h1, h1.post-title, article header h1, article h1, main article h1, main h1, [role="main"] h1'
+      );
+      for (const h1 of h1Nodes) {
+        if (isHiddenElement(h1)) continue;
+        if (h1.closest('nav, [role="navigation"], aside, .sidebar, .topbar')) continue;
+        const txt = cleanInlineText(h1.innerText || h1.textContent || '');
+        if (txt && txt.length >= 3) return txt;
+      }
+      return '';
+    };
+    const h1TitleCandidate = platform ? '' : findArticleH1();
+    const provisionalTitle = extractedTitle || h1TitleCandidate || jsonLdTitle || metaTitle;
 
     if (!extractedBody || mediaRoots.length === 0) {
       const candidates = [
         '.available-content .body.markup', // Substack
         '.available-content',
         '.crayons-article__body', // Dev.to
+        '#article-body',
         '.gh-content', // Ghost
         '.notion-page-content', // Notion
         '.markdown-body', // GitHub / Docs
@@ -1358,9 +1438,26 @@
     // Prefer explicit user highlight when substantial
     const finalContent = (selectionText.length >= 20 ? selectionText : extractedBody || metaDesc).slice(0, 30000);
     const docTitle = cleanInlineText(document.title || '');
+    const stripSiteSuffix = (rawT) => {
+      if (!rawT) return '';
+      const siteCand = extractedSite || metaSite;
+      if (siteCand && rawT.toLowerCase() === siteCand.toLowerCase()) return '';
+      return rawT
+        .replace(/\s+(?:-|–|—|\|)\s+DEV Community\s*$/i, '')
+        .trim();
+    };
+    const cleanedMetaTitle = stripSiteSuffix(metaTitle);
+    const cleanedDocTitle = stripSiteSuffix(docTitle);
     const firstNonEmptyLine = (finalContent.split('\n').find((l) => l.trim()) || '').replace(/^[#>\-*`\s]+/, '');
     const fallbackSnippet = firstNonEmptyLine ? firstNonEmptyLine.slice(0, 90) : host;
-    const finalTitle = (extractedTitle || metaTitle || jsonLdTitle || h1TitleCandidate || docTitle || fallbackSnippet).slice(0, 200);
+    const finalTitle = (
+      extractedTitle ||
+      h1TitleCandidate ||
+      jsonLdTitle ||
+      cleanedMetaTitle ||
+      cleanedDocTitle ||
+      fallbackSnippet
+    ).slice(0, 200);
     const finalExcerpt = (finalContent || metaDesc || finalTitle).slice(0, 700);
     const finalAuthor = (
       extractedAuthor ||
@@ -1371,6 +1468,11 @@
     const finalSiteName = (extractedSite || host.replace(/^www\./, '')).slice(0, 120);
 
     const tagSet = new Set();
+    for (const tagEl of document.querySelectorAll('#main-title .crayons-tag, .crayons-article__header__meta .crayons-tag')) {
+      const clean = cleanInlineText(tagEl.textContent || '').replace(/^#/, '').slice(0, 40);
+      if (clean) tagSet.add(clean);
+      if (tagSet.size >= 8) break;
+    }
     if (metaKeywords) {
       for (const kw of metaKeywords.split(',')) {
         const clean = kw.trim().replace(/^#/, '').slice(0, 40);

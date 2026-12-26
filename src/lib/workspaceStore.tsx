@@ -1090,6 +1090,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 thumbnailUrl: cand.thumbnailUrl || existing.thumbnailUrl,
                 imageUrls: cand.imageUrls && cand.imageUrls.length > 0 ? cand.imageUrls : existing.imageUrls,
                 videoUrl: cand.videoUrl || existing.videoUrl,
+                embedUrl: cand.embedUrl || existing.embedUrl,
                 mediaType: cand.mediaType || existing.mediaType,
                 publishedAt: cand.publishedAt || existing.publishedAt,
                 metrics: cand.metrics
@@ -1388,6 +1389,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 .map((tag: string) => tag.trim().slice(0, 40))
                 .slice(0, 12)
             : [];
+          const sanitizeEmbedUrl = (u: unknown) => {
+            const safe = sanitizeUrl(u, true);
+            if (!safe) return undefined;
+            try {
+              const p = new URL(safe);
+              const h = p.hostname.toLowerCase();
+              const allowed =
+                ((h === 'www.youtube.com' || h === 'www.youtube-nocookie.com') && p.pathname.startsWith('/embed/')) ||
+                (h === 'player.vimeo.com' && p.pathname.startsWith('/video/')) ||
+                (h === 'player.bilibili.com' && p.pathname.startsWith('/player.html')) ||
+                (h === 'www.loom.com' && p.pathname.startsWith('/embed/')) ||
+                (h === 'www.tiktok.com' && p.pathname.startsWith('/embed/')) ||
+                (h === 'www.instagram.com' && /^\/(?:p|reel)\/[A-Za-z0-9_-]+\/embed\/?$/i.test(p.pathname)) ||
+                (h === 'platform.twitter.com' && p.pathname === '/embed/Tweet.html') ||
+                (h === 'fast.wistia.net' && p.pathname.startsWith('/embed/'));
+              return allowed ? p.toString().slice(0, 1000) : undefined;
+            } catch {
+              return undefined;
+            }
+          };
           const imageUrls = Array.isArray(raw.imageUrls)
             ? raw.imageUrls
                 .map((u: unknown) => sanitizeUrl(u, true))
@@ -1395,9 +1416,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 .slice(0, 9)
             : [];
           const videoUrl = sanitizeUrl(raw.videoUrl, true);
+          const embedUrl = sanitizeEmbedUrl(raw.embedUrl);
           const thumbnailUrl = sanitizeUrl(raw.thumbnailUrl, true) || imageUrls[0];
           const mediaType =
-            raw.mediaType === 'video' || videoUrl
+            raw.mediaType === 'video' || videoUrl || embedUrl
               ? 'video'
               : raw.mediaType === 'image' || imageUrls.length > 0 || thumbnailUrl
                 ? 'image'
@@ -1432,7 +1454,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
           validItems.push({
             title: rawTitle.slice(0, 200),
-            content: typeof raw.content === 'string' ? raw.content.trim().slice(0, 15000) : '',
+            content: typeof raw.content === 'string' ? raw.content.trim().slice(0, 30000) : '',
             excerpt: typeof raw.excerpt === 'string' ? raw.excerpt.trim().slice(0, 1000) : '',
             sourceUrl,
             sourceType,
@@ -1442,6 +1464,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             thumbnailUrl,
             imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
             videoUrl,
+            embedUrl,
             mediaType,
             publishedAt: parsedPublishedAt,
             metrics: hasMetrics ? cleanedMetrics : undefined,

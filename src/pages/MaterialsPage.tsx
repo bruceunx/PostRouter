@@ -14,12 +14,14 @@ import {
   Repeat2,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { PLATFORM_SPECS, type Platform, type SavedMaterial } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Surface, Textarea } from '@/src/components/ui';
+import { FormattedMaterialContent, FormattedMaterialPreview } from '@/src/components/FormattedMaterialText';
 
 function safeExternalUrl(raw?: string | null): string | null {
   if (!raw) return null;
@@ -84,65 +86,327 @@ function detectPlatformFromUrl(rawUrl: string): { platform?: Platform; siteName:
   }
 }
 
+function sanitizeAllowedEmbedUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname;
+
+    if (
+      (host === 'www.youtube-nocookie.com' ||
+        host === 'youtube-nocookie.com' ||
+        host === 'www.youtube.com' ||
+        host === 'youtube.com') &&
+      path.startsWith('/embed/')
+    ) {
+      return parsed.toString();
+    }
+    if (host === 'player.vimeo.com' && /^\/video\/\d+/.test(path)) {
+      return parsed.toString();
+    }
+    if (host === 'player.bilibili.com' && path === '/player.html' && (parsed.searchParams.has('bvid') || parsed.searchParams.has('aid'))) {
+      return parsed.toString();
+    }
+    if ((host === 'www.loom.com' || host === 'loom.com') && path.startsWith('/embed/')) {
+      return parsed.toString();
+    }
+    if ((host === 'www.tiktok.com' || host === 'tiktok.com') && path.startsWith('/embed/')) {
+      return parsed.toString();
+    }
+    if ((host === 'www.instagram.com' || host === 'instagram.com') && /^\/(p|reel|tv)\/[A-Za-z0-9_-]+\/embed\/?$/.test(path)) {
+      return parsed.toString();
+    }
+    if (host === 'platform.twitter.com' && path === '/embed/Tweet.html' && parsed.searchParams.has('id')) {
+      return parsed.toString();
+    }
+    if (host === 'fast.wistia.net' && path.startsWith('/embed/')) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function deriveEmbedFromSourceUrl(
+  rawUrl?: string | null,
+  allowSocialEmbed = false
+): { embedUrl: string | null; posterUrl?: string } {
+  if (!rawUrl) return { embedUrl: null };
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { embedUrl: null };
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+
+    if (host === 'youtu.be') {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) {
+        return {
+          embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0`,
+          posterUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        };
+      }
+    }
+
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      let id = u.searchParams.get('v') || '';
+      if (!id) {
+        const m = u.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{6,20})/);
+        if (m) id = m[1];
+      }
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) {
+        return {
+          embedUrl: `https://www.youtube-nocookie.com/embed/${id}?rel=0`,
+          posterUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        };
+      }
+    }
+
+    if (host === 'bilibili.com' || host === 'm.bilibili.com') {
+      const bvMatch = u.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/i);
+      if (bvMatch) {
+        return {
+          embedUrl: `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvMatch[1])}&autoplay=0`,
+        };
+      }
+    }
+
+    if (host === 'vimeo.com') {
+      const vimeoMatch = u.pathname.match(/^\/(\d+)/);
+      if (vimeoMatch) {
+        return { embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+      }
+    }
+
+    if (host === 'loom.com') {
+      const loomMatch = u.pathname.match(/^\/(?:share|embed)\/([A-Za-z0-9]+)/);
+      if (loomMatch) {
+        return { embedUrl: `https://www.loom.com/embed/${loomMatch[1]}` };
+      }
+    }
+
+    if (host === 'tiktok.com') {
+      const ttMatch = u.pathname.match(/\/video\/(\d+)/);
+      if (ttMatch) {
+        return { embedUrl: `https://www.tiktok.com/embed/v2/${ttMatch[1]}` };
+      }
+    }
+
+    if (allowSocialEmbed && (host === 'x.com' || host === 'twitter.com')) {
+      const tweetMatch = u.pathname.match(/\/status\/(\d+)/);
+      if (tweetMatch) {
+        return {
+          embedUrl: `https://platform.twitter.com/embed/Tweet.html?id=${tweetMatch[1]}&dnt=true`,
+        };
+      }
+    }
+
+    if (allowSocialEmbed && host === 'instagram.com') {
+      const igMatch = u.pathname.match(/^\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);
+      if (igMatch) {
+        return {
+          embedUrl: `https://www.instagram.com/${igMatch[1]}/${igMatch[2]}/embed/`,
+        };
+      }
+    }
+
+    return { embedUrl: null };
+  } catch {
+    return { embedUrl: null };
+  }
+}
+
+function resolveMaterialEmbedUrl(item: SavedMaterial, theme: 'light' | 'dark'): string | null {
+  const directEmbed = sanitizeAllowedEmbedUrl(item.embedUrl);
+  const derived = directEmbed
+    ? directEmbed
+    : deriveEmbedFromSourceUrl(item.sourceUrl, item.mediaType === 'video').embedUrl;
+  if (!derived) return null;
+
+  try {
+    const parsed = new URL(derived);
+    if (parsed.hostname.toLowerCase() === 'platform.twitter.com') {
+      parsed.searchParams.set('dnt', 'true');
+      parsed.searchParams.set('theme', theme === 'dark' ? 'dark' : 'light');
+      return parsed.toString();
+    }
+    return parsed.toString();
+  } catch {
+    return derived;
+  }
+}
+
+function isVerticalEmbedUrl(embedUrl: string): boolean {
+  try {
+    const host = new URL(embedUrl).hostname.toLowerCase();
+    return (
+      host === 'platform.twitter.com' ||
+      host.endsWith('tiktok.com') ||
+      host.endsWith('instagram.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function MaterialVideoPlayer({
   videoUrl,
+  embedUrl,
   posterUrl,
   title,
   sourceHref,
   videoNotice,
+  playVideoLabel,
+  closePlayerLabel,
+  openSourceLabel,
   compact,
+  autoEmbed,
 }: {
-  videoUrl: string;
+  videoUrl?: string | null;
+  embedUrl?: string | null;
   posterUrl?: string | null;
   title: string;
   sourceHref: string | null;
   videoNotice: string;
+  playVideoLabel: string;
+  closePlayerLabel: string;
+  openSourceLabel: string;
   compact?: boolean;
+  autoEmbed?: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [embedActive, setEmbedActive] = useState(Boolean(autoEmbed));
 
-  if (failed) {
+  const showDirectVideo = Boolean(videoUrl && !videoFailed);
+  if (showDirectVideo && videoUrl) {
     return (
-      <div className={cn('relative overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]', compact ? 'h-48' : 'h-64')}>
-        <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3 py-2.5 text-xs text-white">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <Play className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{videoNotice}</span>
-          </span>
+      <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-black dark:border-[#334155]">
+        <video
+          src={videoUrl}
+          poster={posterUrl || undefined}
+          controls
+          playsInline
+          preload="metadata"
+          onError={() => setVideoFailed(true)}
+          className={cn('w-full bg-black object-contain', compact ? 'max-h-56' : 'max-h-80')}
+        />
+      </div>
+    );
+  }
+
+  if (embedUrl) {
+    const vertical = isVerticalEmbedUrl(embedUrl);
+
+    if (compact && !embedActive) {
+      return (
+        <div
+          className={cn(
+            'group relative overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#0F172A] dark:border-[#334155]',
+            'h-48'
+          )}
+        >
+          {posterUrl ? (
+            <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A]" />
+          )}
+          <div className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+            <button
+              type="button"
+              onClick={() => setEmbedActive(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-black/80 px-4 py-2 text-xs font-semibold text-white shadow-sm backdrop-blur-xs transition hover:bg-black cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>{playVideoLabel}</span>
+            </button>
+          </div>
           {sourceHref && (
             <a
               href={sourceHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 font-medium underline underline-offset-2 hover:text-blue-200"
+              className="absolute bottom-2 right-2.5 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-white hover:bg-black"
             >
-              Open
+              {openSourceLabel}
             </a>
           )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#0F172A] dark:border-[#334155]">
+        {compact && (
+          <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] bg-[#0B0F17] px-3 py-1.5 text-xs text-[#CBD5E1]">
+            <button
+              type="button"
+              onClick={() => setEmbedActive(false)}
+              className="inline-flex items-center gap-1 font-medium text-white hover:text-[#60A5FA] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>{closePlayerLabel}</span>
+            </button>
+            {sourceHref && (
+              <a
+                href={sourceHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#94A3B8] hover:text-white"
+              >
+                {openSourceLabel}
+              </a>
+            )}
+          </div>
+        )}
+        <div
+          className={cn(
+            'w-full bg-black',
+            vertical ? (compact ? 'h-[320px]' : 'h-[400px]') : 'aspect-video'
+          )}
+        >
+          <iframe
+            src={embedUrl}
+            title={title}
+            className="h-full w-full border-0"
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-black dark:border-[#334155]">
-      <video
-        src={videoUrl}
-        poster={posterUrl || undefined}
-        controls
-        playsInline
-        preload="metadata"
-        onError={() => setFailed(true)}
-        className={cn('w-full bg-black object-contain', compact ? 'max-h-56' : 'max-h-80')}
-      />
+    <div className={cn('relative overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]', compact ? 'h-48' : 'h-64')}>
+      <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3 py-2.5 text-xs text-white">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <Play className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{videoNotice}</span>
+        </span>
+        {sourceHref && (
+          <a
+            href={sourceHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 font-medium underline underline-offset-2 hover:text-blue-200"
+          >
+            {openSourceLabel}
+          </a>
+        )}
+      </div>
     </div>
   );
 }
 
 export function MaterialsPage() {
   const navigate = useNavigate();
-  const { data, addMaterial, updateMaterial, deleteMaterial, notify } = useWorkspace();
+  const { data, theme, addMaterial, updateMaterial, deleteMaterial, notify } = useWorkspace();
   const { lang, t } = useI18n();
 
   const materials = data.materials ?? [];
@@ -231,8 +495,10 @@ export function MaterialsPage() {
     }
     const safeThumb = safeMediaUrl(newImageUrl);
     const safeVideo = safeMediaUrl(newVideoUrl);
+    const derivedEmbed = deriveEmbedFromSourceUrl(cleanUrl, Boolean(safeVideo));
+    const finalThumb = safeThumb ?? derivedEmbed.posterUrl ?? undefined;
     const detected = detectPlatformFromUrl(cleanUrl);
-    const cleanContent = newContent.trim().slice(0, 15000);
+    const cleanContent = newContent.trim().slice(0, 30000);
     const tags = newTagsText
       .split(',')
       .map((tag) => tag.trim().replace(/^#/, '').slice(0, 40))
@@ -242,16 +508,17 @@ export function MaterialsPage() {
     addMaterial({
       title: newTitle.trim().slice(0, 200),
       content: cleanContent,
-      excerpt: cleanContent.slice(0, 400),
+      excerpt: cleanContent.slice(0, 700),
       sourceUrl: cleanUrl.slice(0, 1000),
       sourceType: detected.platform ? 'platform' : 'blog',
       platform: detected.platform,
       siteName: (newSiteName.trim() || detected.siteName).slice(0, 120),
       author: newAuthor.trim().slice(0, 120),
-      thumbnailUrl: safeThumb ?? undefined,
-      imageUrls: safeThumb ? [safeThumb] : undefined,
+      thumbnailUrl: finalThumb,
+      imageUrls: finalThumb ? [finalThumb] : undefined,
       videoUrl: safeVideo ?? undefined,
-      mediaType: safeVideo ? 'video' : safeThumb ? 'image' : 'text',
+      embedUrl: derivedEmbed.embedUrl ?? undefined,
+      mediaType: safeVideo || derivedEmbed.embedUrl ? 'video' : finalThumb ? 'image' : 'text',
       tags,
       notes: newNotes.trim().slice(0, 2000),
     });
@@ -314,6 +581,7 @@ export function MaterialsPage() {
 
   const selectedImages = selectedMaterial ? getMaterialImages(selectedMaterial) : [];
   const selectedVideoUrl = selectedMaterial ? safeMediaUrl(selectedMaterial.videoUrl) : null;
+  const selectedEmbedUrl = selectedMaterial ? resolveMaterialEmbedUrl(selectedMaterial, theme) : null;
 
   return (
     <div className="space-y-6">
@@ -390,8 +658,9 @@ export function MaterialsPage() {
             const previewText = item.excerpt || item.content;
             const images = getMaterialImages(item);
             const videoUrl = safeMediaUrl(item.videoUrl);
+            const embedUrl = resolveMaterialEmbedUrl(item, theme);
             const posterUrl = images[0] || safeMediaUrl(item.thumbnailUrl);
-            const isVideoPost = Boolean(videoUrl || item.mediaType === 'video');
+            const isVideoPost = Boolean(videoUrl || embedUrl || item.mediaType === 'video');
 
             return (
               <Surface key={item.id} className="flex flex-col justify-between p-5">
@@ -435,21 +704,21 @@ export function MaterialsPage() {
                     >
                       {item.title}
                     </button>
-                    {previewText && (
-                      <p className="line-clamp-3 text-sm leading-relaxed text-[#475467] dark:text-[#CBD5E1]">
-                        {previewText}
-                      </p>
-                    )}
+                    {previewText && <FormattedMaterialPreview text={previewText} />}
                   </div>
 
-                  {/* Rendered Media (Video Player or Image Gallery) */}
-                  {videoUrl ? (
+                  {/* Rendered Media (Direct Video, Click-to-Play Embed, or Image Gallery) */}
+                  {videoUrl || embedUrl ? (
                     <MaterialVideoPlayer
                       videoUrl={videoUrl}
+                      embedUrl={embedUrl}
                       posterUrl={posterUrl}
                       title={item.title}
                       sourceHref={href}
                       videoNotice={t.materials.videoNotice}
+                      playVideoLabel={t.materials.playVideo}
+                      closePlayerLabel={t.materials.closePlayer}
+                      openSourceLabel={t.materials.openSource}
                       compact
                     />
                   ) : images.length === 1 ? (
@@ -609,13 +878,19 @@ export function MaterialsPage() {
           <div className="space-y-4">
             {renderMetricsRow(selectedMaterial, true)}
 
-            {selectedVideoUrl && (
+            {(selectedVideoUrl || selectedEmbedUrl) && (
               <MaterialVideoPlayer
+                key={selectedMaterial.id}
                 videoUrl={selectedVideoUrl}
+                embedUrl={selectedEmbedUrl}
                 posterUrl={selectedImages[0] || safeMediaUrl(selectedMaterial.thumbnailUrl)}
                 title={selectedMaterial.title}
                 sourceHref={safeExternalUrl(selectedMaterial.sourceUrl)}
                 videoNotice={t.materials.videoNotice}
+                playVideoLabel={t.materials.playVideo}
+                closePlayerLabel={t.materials.closePlayer}
+                openSourceLabel={t.materials.openSource}
+                autoEmbed
               />
             )}
 
@@ -648,8 +923,8 @@ export function MaterialsPage() {
             )}
 
             {selectedMaterial.content && (
-              <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3.5 text-sm leading-relaxed text-[#344054] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#E2E8F0]">
-                {selectedMaterial.content}
+              <div className="max-h-96 overflow-y-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-4 dark:border-[#334155] dark:bg-[#0B0F17]">
+                <FormattedMaterialContent content={selectedMaterial.content} />
               </div>
             )}
 

@@ -247,7 +247,7 @@ export type MaterialMetrics = z.infer<typeof MaterialMetricsSchema>;
 export const SavedMaterialSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(200),
-  content: z.string().max(15000).default(''),
+  content: z.string().max(30000).default(''),
   excerpt: z.string().max(1000).default(''),
   sourceUrl: z.string().max(1000),
   sourceType: z.enum(['platform', 'blog']).default('blog'),
@@ -257,6 +257,7 @@ export const SavedMaterialSchema = z.object({
   thumbnailUrl: z.string().max(1000).optional(),
   imageUrls: z.array(z.string().max(1000)).max(9).optional(),
   videoUrl: z.string().max(1000).optional(),
+  embedUrl: z.string().max(1000).optional(),
   mediaType: z.enum(['text', 'image', 'video']).optional(),
   publishedAt: z.string().max(64).optional(),
   metrics: MaterialMetricsSchema.optional(),

@@ -235,6 +235,24 @@ export interface SyncedExternalPost {
   syncedAt: string;
 }
 
+export const SavedMaterialSchema = z.object({
+  id: z.string(),
+  title: z.string().min(1).max(200),
+  content: z.string().max(15000).default(''),
+  excerpt: z.string().max(1000).default(''),
+  sourceUrl: z.string().max(1000),
+  sourceType: z.enum(['platform', 'blog']).default('blog'),
+  platform: PlatformSchema.optional(),
+  siteName: z.string().max(120).default(''),
+  author: z.string().max(120).default(''),
+  thumbnailUrl: z.string().max(1000).optional(),
+  tags: z.array(z.string().max(40)).max(12).default([]),
+  notes: z.string().max(2000).default(''),
+  savedAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SavedMaterial = z.infer<typeof SavedMaterialSchema>;
+
 export interface PublishEvent {
   id: string;
   variantId: string;
@@ -291,6 +309,7 @@ export interface WorkspaceState {
   media: MediaAsset[];
   posts: MasterPost[];
   syncedPosts: SyncedExternalPost[];
+  materials?: SavedMaterial[];
   tasks: WorkTask[];
   events: PublishEvent[];
   selectorConfigs: SelectorConfigRecord[];

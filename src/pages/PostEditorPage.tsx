@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useForm } from '@tanstack/react-form';
 import {
@@ -37,9 +37,11 @@ import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea 
 export function PostEditorPage({
   postId,
   initialPlatform,
+  initialMaterialId,
 }: {
   postId?: string;
   initialPlatform?: Platform;
+  initialMaterialId?: string;
 }) {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
@@ -60,6 +62,14 @@ export function PostEditorPage({
   } = useWorkspace();
 
   const existingPost = postId ? data.posts.find((p) => p.id === postId) : undefined;
+  const sourceMaterial = useMemo(
+    () =>
+      !postId && initialMaterialId
+        ? (data.materials ?? []).find((m) => m.id === initialMaterialId)
+        : undefined,
+    [data.materials, initialMaterialId, postId]
+  );
+  const appliedMaterialRef = useRef<string | null>(null);
   const [selectedPlatformsForNew, setSelectedPlatformsForNew] = useState<Platform[]>([
     'x',
     'linkedin',
@@ -104,6 +114,20 @@ export function PostEditorPage({
       navigate({ to: '/posts/$postId', params: { postId: created.id } });
     },
   });
+
+  useEffect(() => {
+    if (!sourceMaterial || appliedMaterialRef.current === sourceMaterial.id) return;
+    appliedMaterialRef.current = sourceMaterial.id;
+    const bodyText = sourceMaterial.notes?.trim()
+      ? `${sourceMaterial.notes.trim()}\n\n${sourceMaterial.content || sourceMaterial.excerpt}`.trim()
+      : (sourceMaterial.content || sourceMaterial.excerpt || '').trim();
+    newPostForm.setFieldValue('title', sourceMaterial.title.slice(0, 160));
+    newPostForm.setFieldValue('body', bodyText);
+    newPostForm.setFieldValue('primaryUrl', sourceMaterial.sourceUrl);
+    if (sourceMaterial.tags.length > 0) {
+      newPostForm.setFieldValue('tagsText', sourceMaterial.tags.join(', '));
+    }
+  }, [newPostForm, sourceMaterial]);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform && existingPost?.variants.some((v) => v.platform === initialPlatform)
@@ -329,6 +353,25 @@ export function PostEditorPage({
             {t.editor.newDesc}
           </p>
         </div>
+
+        {sourceMaterial && (
+          <Surface className="flex flex-wrap items-center justify-between gap-2 border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
+            <div className="min-w-0">
+              <span className="font-medium text-[#1D4ED8] dark:text-[#93C5FD]">
+                {lang === 'zh' ? '基于灵感素材创建：' : 'Drafting from Material: '}
+              </span>
+              <span className="font-medium text-[#101828] dark:text-[#F8FAFC]">
+                {sourceMaterial.title}
+              </span>
+            </div>
+            <Link
+              to="/materials"
+              className="shrink-0 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+            >
+              {t.materials.title}
+            </Link>
+          </Surface>
+        )}
 
         <Surface className="p-6">
           <form

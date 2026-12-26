@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
+  Bookmark,
   CalendarDays,
   CheckSquare,
   FileText,
@@ -28,7 +29,7 @@ import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
-  labelKey: 'overview' | 'posts' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
+  labelKey: 'overview' | 'posts' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
   group: 'workspace' | 'distribution' | 'system';
   adminOnly?: boolean;
@@ -37,6 +38,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', labelKey: 'overview', icon: LayoutDashboard, group: 'workspace' },
   { to: '/posts', labelKey: 'posts', icon: FileText, group: 'workspace' },
+  { to: '/materials', labelKey: 'materials', icon: Bookmark, group: 'workspace' },
   { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'workspace' },
   { to: '/tasks', labelKey: 'tasks', icon: CheckSquare, group: 'workspace' },
   { to: '/feed', labelKey: 'feed', icon: Rss, group: 'distribution' },
@@ -63,6 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeTitles: Record<string, string> = {
     '/dashboard': t.nav.overview,
     '/posts': t.nav.posts,
+    '/materials': t.nav.materials,
     '/posts/new': t.nav.newPost,
     '/calendar': t.nav.calendar,
     '/tasks': t.nav.tasks,

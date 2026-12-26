@@ -35,6 +35,15 @@
         window.location.origin
       );
     }
+    if (msg && msg.type === 'POSTROUTER_PUSH_MATERIAL_BATCH' && Array.isArray(msg.items)) {
+      window.postMessage(
+        {
+          type: 'POSTROUTER_MATERIAL_BATCH',
+          items: msg.items,
+        },
+        window.location.origin
+      );
+    }
   });
 
   window.addEventListener('message', (event) => {
@@ -91,6 +100,42 @@
       try {
         chrome.runtime.sendMessage(
           { type: 'POSTROUTER_ACK_SYNC', batchIds: safeIds },
+          () => {
+            void chrome.runtime.lastError;
+          }
+        );
+      } catch {
+        // extension context invalidated
+      }
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_PULL_MATERIALS') {
+      try {
+        chrome.runtime.sendMessage({ type: 'POSTROUTER_PULL_MATERIALS' }, (res) => {
+          if (chrome.runtime.lastError || !res?.ok) return;
+          window.postMessage(
+            {
+              type: 'POSTROUTER_MATERIAL_BATCH',
+              items: Array.isArray(res.items) ? res.items : [],
+            },
+            window.location.origin
+          );
+        });
+      } catch {
+        // extension context invalidated
+      }
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_ACK_MATERIALS' && Array.isArray(data.itemIds)) {
+      const safeIds = data.itemIds
+        .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)
+        .slice(0, 50);
+      if (safeIds.length === 0) return;
+      try {
+        chrome.runtime.sendMessage(
+          { type: 'POSTROUTER_ACK_MATERIALS', itemIds: safeIds },
           () => {
             void chrome.runtime.lastError;
           }

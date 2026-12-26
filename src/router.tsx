@@ -15,6 +15,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { TasksPage } from './pages/TasksPage';
 import { FeedPage } from './pages/FeedPage';
 import { MediaLibraryPage } from './pages/MediaLibraryPage';
+import { MaterialsPage } from './pages/MaterialsPage';
 import { PlatformsPage } from './pages/PlatformsPage';
 import { ExtensionPage } from './pages/ExtensionPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -85,7 +86,14 @@ const postsRoute = createRoute({
 const newPostRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/posts/new',
-  component: () => <PostEditorPage />,
+  validateSearch: (search: Record<string, unknown>): { materialId?: string } => {
+    const raw = typeof search.materialId === 'string' ? search.materialId.trim() : '';
+    return raw ? { materialId: raw } : {};
+  },
+  component: function NewPostRouteComponent() {
+    const { materialId } = newPostRoute.useSearch();
+    return <PostEditorPage initialMaterialId={materialId} />;
+  },
 });
 
 const postDetailRoute = createRoute({
@@ -120,6 +128,12 @@ const feedRoute = createRoute({
   component: FeedPage,
 });
 
+const materialsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/materials',
+  component: MaterialsPage,
+});
+
 const mediaRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/media',
@@ -150,6 +164,7 @@ const routeTree = rootRoute.addChildren([
   appLayoutRoute.addChildren([
     dashboardRoute,
     postsRoute,
+    materialsRoute,
     newPostRoute,
     postDetailRoute,
     calendarRoute,

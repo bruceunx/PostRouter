@@ -1290,6 +1290,11 @@ async function startServer(): Promise<void> {
       }
       sanitized[key] = input[key];
     }
+    if (input.materials !== undefined && !Array.isArray(input.materials)) {
+      res.status(400).json({ error: 'Field "materials" must be an array.' });
+      return;
+    }
+    sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
     const stateJson = JSON.stringify(sanitized);
     if (stateJson.length > MAX_WORKSPACE_BYTES) {
       res.status(413).json({ error: 'Workspace data exceeds the 2 MB limit.' });

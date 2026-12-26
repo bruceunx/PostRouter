@@ -9,6 +9,9 @@ const CAPTURE_STORAGE_KEY = 'postrouter_capture_jobs';
 const CAPTURE_TTL_MS = 30 * 60 * 1000;
 const SYNC_BATCHES_KEY = 'postrouter_pending_sync_batches';
 const SYNC_BATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MATERIAL_BATCHES_KEY = 'postrouter_pending_materials';
+const MATERIAL_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const MATERIAL_CONTEXT_MENU_ID = 'postrouter-save-material';
 const MAX_SINGLE_MEDIA_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_MEDIA_BYTES = 35 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20000;
@@ -912,9 +915,105 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'POSTROUTER_SAVE_ACTIVE_MATERIAL') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+      return false;
+    }
+    (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const result = await saveTabAsMaterial(tab);
+      sendResponse(result);
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_PULL_MATERIALS') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, items: [] });
+      return false;
+    }
+    (async () => {
+      try {
+        const items = await getValidQueuedMaterials();
+        sendResponse({ ok: true, items });
+      } catch {
+        sendResponse({ ok: false, items: [] });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_ACK_MATERIALS') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    (async () => {
+      try {
+        const rawIds = Array.isArray(message.itemIds) ? message.itemIds : [];
+        const ids = new Set(
+          rawIds.filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128).slice(0, 50)
+        );
+        if (ids.size > 0) {
+          const existing = await getValidQueuedMaterials();
+          const remaining = existing.filter((item) => item && !ids.has(item.id));
+          await chrome.storage.local.set({ [MATERIAL_BATCHES_KEY]: remaining });
+        }
+        sendResponse({ ok: true });
+      } catch {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_OPEN_MATERIALS') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    (async () => {
+      const origin = String(message.apiOrigin || 'https://postrouter.simplecoder.dev').trim().replace(/\/+$/, '');
+      const targetUrl = isAllowedOrigin(origin) ? `${origin}/materials` : 'https://postrouter.simplecoder.dev/materials';
+      try {
+        const pendingMaterials = await getValidQueuedMaterials();
+        const existingTabs = await chrome.tabs.query({ url: `${new URL(targetUrl).origin}/*` });
+        if (existingTabs.length > 0) {
+          const matTab =
+            existingTabs.find((t) => typeof t.url === 'string' && /\/materials(?:[/?#]|$)/i.test(t.url)) ||
+            existingTabs[0];
+          const alreadyOnMaterials =
+            typeof matTab.url === 'string' && /\/materials(?:[/?#]|$)/i.test(matTab.url);
+          if (matTab.id != null) {
+            await chrome.tabs.update(
+              matTab.id,
+              alreadyOnMaterials ? { active: true } : { active: true, url: targetUrl }
+            );
+            if (matTab.windowId != null) {
+              await chrome.windows.update(matTab.windowId, { focused: true });
+            }
+            if (pendingMaterials.length > 0 && alreadyOnMaterials) {
+              chrome.tabs.sendMessage(matTab.id, {
+                type: 'POSTROUTER_PUSH_MATERIAL_BATCH',
+                items: pendingMaterials,
+              }).catch(() => {});
+            }
+          }
+        } else {
+          await chrome.tabs.create({ url: targetUrl, active: true });
+        }
+        sendResponse({ ok: true });
+      } catch {
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === 'POSTROUTER_GET_STATUS') {
     if (!isTrustedControlSender(sender)) {
-      sendResponse({ ok: false, lastHandoff: null, queuedSyncCount: 0 });
+      sendResponse({ ok: false, lastHandoff: null, queuedSyncCount: 0, queuedMaterialCount: 0 });
       return false;
     }
     (async () => {
@@ -924,9 +1023,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const queuedSyncCount = Array.isArray(stored?.[SYNC_BATCHES_KEY])
           ? stored[SYNC_BATCHES_KEY].length
           : 0;
-        sendResponse({ ok: true, lastHandoff: data?.lastHandoff || null, queuedSyncCount });
+        const queuedMaterials = await getValidQueuedMaterials();
+        sendResponse({
+          ok: true,
+          lastHandoff: data?.lastHandoff || null,
+          queuedSyncCount,
+          queuedMaterialCount: queuedMaterials.length,
+        });
       } catch {
-        sendResponse({ ok: true, lastHandoff: null, queuedSyncCount: 0 });
+        sendResponse({ ok: true, lastHandoff: null, queuedSyncCount: 0, queuedMaterialCount: 0 });
       }
     })();
     return true;
@@ -959,3 +1064,135 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   pendingJobs.delete(tabId);
   void deleteCaptureJob(tabId);
 });
+
+async function getValidQueuedMaterials() {
+  try {
+    const stored = await chrome.storage.local.get([MATERIAL_BATCHES_KEY]);
+    const cutoff = Date.now() - MATERIAL_TTL_MS;
+    const raw = Array.isArray(stored?.[MATERIAL_BATCHES_KEY]) ? stored[MATERIAL_BATCHES_KEY] : [];
+    return raw.filter((item) => item && item.id && item.sourceUrl && Date.parse(item.clippedAt || '') > cutoff);
+  } catch {
+    return [];
+  }
+}
+
+function normalizeMaterialQueueUrl(raw) {
+  try {
+    const p = new URL(String(raw || '').trim());
+    p.hash = '';
+    return p.toString().replace(/\/+$/, '').toLowerCase();
+  } catch {
+    return String(raw || '').trim().toLowerCase();
+  }
+}
+
+async function saveTabAsMaterial(tab, selectionOverride) {
+  try {
+    if (
+      !tab ||
+      tab.id == null ||
+      !tab.url ||
+      (!tab.url.startsWith('https://') && !tab.url.startsWith('http://'))
+    ) {
+      return { ok: false, error: 'Open an HTTP or HTTPS post or blog page first.' };
+    }
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ['material-clip.js'],
+    });
+    const clipped = results?.[0]?.result;
+    if (!clipped || !clipped.ok || !clipped.item) {
+      return { ok: false, error: clipped?.error || 'Could not extract content from this page.' };
+    }
+
+    const item = { ...clipped.item };
+    const cleanOverride = typeof selectionOverride === 'string' ? selectionOverride.trim() : '';
+    if (cleanOverride.length >= 15 && (!item.content || cleanOverride.length > item.content.length * 0.25)) {
+      item.content = cleanOverride.slice(0, 15000);
+      item.excerpt = cleanOverride.slice(0, 400);
+    }
+
+    const queuedItem = {
+      id: `matq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      ...item,
+      clippedAt: new Date().toISOString(),
+    };
+
+    const existing = await getValidQueuedMaterials();
+    const normNew = normalizeMaterialQueueUrl(queuedItem.sourceUrl);
+    const deduped = existing.filter((m) => normalizeMaterialQueueUrl(m.sourceUrl) !== normNew);
+    const nextQueue = [queuedItem, ...deduped].slice(0, 30);
+    await chrome.storage.local.set({ [MATERIAL_BATCHES_KEY]: nextQueue });
+
+    let deliveredToTab = false;
+    try {
+      const prTabs = await chrome.tabs.query({ url: POSTROUTER_TAB_PATTERNS });
+      for (const prTab of prTabs) {
+        if (prTab.id == null) continue;
+        const isLoginTab = typeof prTab.url === 'string' && /\/login(?:[/?#]|$)/i.test(prTab.url);
+        if (isLoginTab) continue;
+        try {
+          await chrome.tabs.sendMessage(prTab.id, {
+            type: 'POSTROUTER_PUSH_MATERIAL_BATCH',
+            items: nextQueue,
+          });
+          deliveredToTab = true;
+        } catch {
+          // Tab may not have bridge injected yet
+        }
+      }
+    } catch {
+      // ignore query errors
+    }
+
+    return {
+      ok: true,
+      item: queuedItem,
+      deliveredToTab,
+      queuedTotal: nextQueue.length,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || 'Failed to clip this page.',
+    };
+  }
+}
+
+function registerMaterialContextMenu() {
+  if (!chrome.contextMenus) return;
+  try {
+    chrome.contextMenus.removeAll(() => {
+      void chrome.runtime.lastError;
+      chrome.contextMenus.create(
+        {
+          id: MATERIAL_CONTEXT_MENU_ID,
+          title: 'Save to PostRouter Materials',
+          contexts: ['page', 'selection'],
+          documentUrlPatterns: ['https://*/*', 'http://*/*'],
+        },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    });
+  } catch {
+    // ignore contextMenus setup errors
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  registerMaterialContextMenu();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  registerMaterialContextMenu();
+});
+
+if (chrome.contextMenus?.onClicked) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === MATERIAL_CONTEXT_MENU_ID && tab?.id != null) {
+      void saveTabAsMaterial(tab, info.selectionText);
+    }
+  });
+}

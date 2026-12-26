@@ -180,6 +180,17 @@
     <div class="server-box">
       <div class="server-row">
         <div class="server-meta">
+          <div class="server-label">Quick Save Material</div>
+          <div id="material-target" class="server-value">Checking active tab...</div>
+        </div>
+      </div>
+      <button id="save-material-btn" type="button" style="margin-top:8px;">Save Page as Material</button>
+      <button id="open-materials-btn" type="button" class="secondary" style="margin-top:6px;">Open Saved Materials</button>
+    </div>
+
+    <div class="server-box">
+      <div class="server-row">
+        <div class="server-meta">
           <div class="server-label">Account Sync (Read-Only)</div>
           <div id="sync-platform" class="server-value">Checking active tab...</div>
         </div>
@@ -193,7 +204,7 @@
       <input id="token" type="text" placeholder="pr_ho_..." autocomplete="off" required />
       <button id="submit-btn" type="submit" class="secondary">Open &amp; Fill Draft</button>
     </form>
-    <div id="status" class="status">Ready. Click Sync Current Page on any supported profile/creator page, or Open &amp; Fill inside PostRouter.</div>
+    <div id="status" class="status">Ready. Save any post or blog as Material, sync a creator page, or Open &amp; Fill inside PostRouter.</div>
     <script src="popup.js"></script>
   </body>
 </html>

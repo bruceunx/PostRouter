@@ -1691,6 +1691,10 @@ export default {
         }
         sanitized[key] = input[key];
       }
+      if (input.materials !== undefined && !Array.isArray(input.materials)) {
+        return jsonResponse({ error: 'Field "materials" must be an array.' }, 400);
+      }
+      sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
       const stateJson = JSON.stringify(sanitized);
       if (stateJson.length > MAX_WORKSPACE_BYTES) {
         return jsonResponse({ error: 'Workspace data exceeds the 2 MB limit.' }, 413);

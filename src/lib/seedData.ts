@@ -35,6 +35,7 @@ export function createEmptyWorkspace(user?: {
     media: [],
     posts: [],
     syncedPosts: [],
+    materials: [],
     tasks: [],
     events: [],
     handoffs: [],
@@ -682,6 +683,41 @@ export function createSeedWorkspace(): WorkspaceState {
         linkedPostId: null,
         createdAt: isoOffset(-4, 9, 0),
         updatedAt: isoOffset(-1, 17, 30),
+      },
+    ],
+    materials: [
+      {
+        id: 'mat_seed_blog',
+        title: 'Why Solo Creators Outpace Big Content Teams with Modular Distribution',
+        content:
+          'Write once in a structured source document, then adapt natively for each community instead of cross-posting identical links.\n\nKey takeaways:\n1. Lead with a concrete artifact or before/after example.\n2. Respect each platform format: concise hooks for X, visual carousel cards for Xiaohongshu, deeper storytelling for WeChat & LinkedIn.\n3. Keep a personal material bank of strong hooks, benchmarks, and case studies so you never start from a blank page.',
+        excerpt:
+          'Write once in a structured source document, then adapt natively for each community instead of cross-posting identical links.',
+        sourceUrl: 'https://notes.example.com/modular-creator-distribution',
+        sourceType: 'blog',
+        siteName: 'Creator Field Notes',
+        author: 'Maya Tan',
+        tags: ['distribution', 'workflow'],
+        notes: 'Good structure for January creator workflow breakdown.',
+        savedAt: isoOffset(-2, 16, 10),
+        updatedAt: isoOffset(-2, 16, 10),
+      },
+      {
+        id: 'mat_seed_x',
+        title: 'Short-form hook formula: Result first, setup second',
+        content:
+          'Stop opening technical threads with "Here is why..." — show the finished metric, screenshot, or mistake in line 1, then unpack the 3 steps underneath.',
+        excerpt:
+          'Stop opening technical threads with "Here is why..." — show the finished metric, screenshot, or mistake in line 1.',
+        sourceUrl: 'https://x.com/productbuilder/status/1870123456789',
+        sourceType: 'platform',
+        platform: 'x',
+        siteName: 'X (Twitter)',
+        author: '@productbuilder',
+        tags: ['copywriting', 'hooks'],
+        notes: '',
+        savedAt: isoOffset(-1, 11, 20),
+        updatedAt: isoOffset(-1, 11, 20),
       },
     ],
     events: [

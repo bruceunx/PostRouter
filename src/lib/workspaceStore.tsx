@@ -13,6 +13,7 @@ import {
   type Platform,
   type PostVariant,
   type PublishEvent,
+  type SavedMaterial,
   type SocialAccount,
   type SyncedExternalPost,
   type VariantStatus,
@@ -177,6 +178,10 @@ interface WorkspaceContextValue {
   updateSyncedPost: (syncedPostId: string, patch: Partial<SyncedExternalPost>) => void;
   deleteSyncedPost: (syncedPostId: string) => void;
   deleteSyncedPosts: (syncedPostIds: string[]) => number;
+  addMaterial: (material: Omit<SavedMaterial, 'id' | 'savedAt' | 'updatedAt'>) => SavedMaterial;
+  saveMaterials: (candidates: Omit<SavedMaterial, 'id' | 'savedAt' | 'updatedAt'>[]) => { inserted: number; updated: number };
+  updateMaterial: (materialId: string, patch: Partial<SavedMaterial>) => void;
+  deleteMaterial: (materialId: string) => void;
   resetWorkspace: () => void;
 }
 
@@ -294,7 +299,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         throw new Error(res.error || 'Failed to load workspace.');
       }
       if (res.state) {
-        return res.state;
+        return {
+          ...res.state,
+          materials: Array.isArray(res.state.materials) ? res.state.materials : [],
+        };
       }
       if (res.isDemo) {
         const seed = createSeedWorkspace();
@@ -1037,6 +1045,95 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return removed;
       },
+      addMaterial: (materialInput) => {
+        const now = new Date().toISOString();
+        const created: SavedMaterial = {
+          ...materialInput,
+          id: uid('mat'),
+          savedAt: now,
+          updatedAt: now,
+        };
+        commit((prev) => ({
+          ...prev,
+          materials: [created, ...(prev.materials ?? [])],
+        }));
+        notify(`Saved "${created.title.slice(0, 48)}" to Materials`, 'success');
+        return created;
+      },
+      saveMaterials: (candidates) => {
+        const now = new Date().toISOString();
+        let inserted = 0;
+        let updated = 0;
+        const normalizeMaterialUrl = (raw: string) => {
+          try {
+            const p = new URL(raw.trim());
+            p.hash = '';
+            return p.toString().replace(/\/+$/, '').toLowerCase();
+          } catch {
+            return raw.trim().toLowerCase();
+          }
+        };
+        commit((prev) => {
+          const nextList = [...(prev.materials ?? [])];
+          for (const cand of candidates) {
+            const normCand = normalizeMaterialUrl(cand.sourceUrl);
+            const idx = nextList.findIndex((m) => normalizeMaterialUrl(m.sourceUrl) === normCand);
+            if (idx >= 0) {
+              const existing = nextList[idx];
+              nextList[idx] = {
+                ...existing,
+                title: cand.title || existing.title,
+                content: cand.content || existing.content,
+                excerpt: cand.excerpt || existing.excerpt,
+                siteName: cand.siteName || existing.siteName,
+                author: cand.author || existing.author,
+                thumbnailUrl: cand.thumbnailUrl || existing.thumbnailUrl,
+                platform: cand.platform || existing.platform,
+                sourceType: cand.sourceType,
+                updatedAt: now,
+              };
+              updated++;
+            } else {
+              nextList.unshift({
+                ...cand,
+                id: uid('mat'),
+                savedAt: now,
+                updatedAt: now,
+              });
+              inserted++;
+            }
+          }
+          return { ...prev, materials: nextList.slice(0, 200) };
+        });
+        const total = inserted + updated;
+        if (total === 1 && candidates[0]) {
+          notify(
+            updated > 0
+              ? `Updated "${candidates[0].title.slice(0, 44)}" in Materials`
+              : `Saved "${candidates[0].title.slice(0, 44)}" to Materials`,
+            'success'
+          );
+        } else if (total > 1) {
+          notify(`Saved ${inserted} new, updated ${updated} materials`, 'success');
+        }
+        return { inserted, updated };
+      },
+      updateMaterial: (materialId, patch) => {
+        const now = new Date().toISOString();
+        commit((prev) => ({
+          ...prev,
+          materials: (prev.materials ?? []).map((m) =>
+            m.id === materialId ? { ...m, ...patch, updatedAt: now } : m
+          ),
+        }));
+      },
+      deleteMaterial: (materialId) => {
+        commit((prev) => ({
+          ...prev,
+          materials: (prev.materials ?? []).filter((m) => m.id !== materialId),
+        }));
+        notify('Material deleted');
+      },
       addPendingCapture,
       removePendingCapture,
       extVersion,
@@ -1074,11 +1171,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   recordPublishEventRef.current = value.recordPublishEvent;
   const importSyncedPostsRef = useRef(value.importSyncedPosts);
   importSyncedPostsRef.current = value.importSyncedPosts;
+  const saveMaterialsRef = useRef(value.saveMaterials);
+  saveMaterialsRef.current = value.saveMaterials;
   const accountsRef = useRef(value.data.accounts);
   accountsRef.current = value.data.accounts;
   const hasWorkspaceData = Boolean(query.data);
 
-  // Global listener for extension readiness and read-only single-page sync batches
+  // Global listener for extension readiness and read-only single-page sync batches + saved materials
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const validPlatforms = new Set<string>(PLATFORM_VALUES);
@@ -1092,6 +1191,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
         if (userId && hasWorkspaceData) {
           window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+          window.postMessage({ type: 'POSTROUTER_PULL_MATERIALS' }, window.location.origin);
         }
         return;
       }
@@ -1238,17 +1338,78 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           window.postMessage({ type: 'POSTROUTER_ACK_SYNC', batchIds }, window.location.origin);
         }
       }
+
+      if (msg.type === 'POSTROUTER_MATERIAL_BATCH') {
+        if (!userId || !hasWorkspaceData) return;
+        const items = Array.isArray(msg.items) ? msg.items : [];
+        if (items.length === 0) return;
+
+        const ackIds: string[] = [];
+        const validItems: Omit<SavedMaterial, 'id' | 'savedAt' | 'updatedAt'>[] = [];
+        const sanitizeUrl = (u: unknown, httpsOnly = false) => {
+          if (typeof u !== 'string' || !u.trim()) return undefined;
+          try {
+            const parsed = new URL(u.trim());
+            if (httpsOnly ? parsed.protocol !== 'https:' : parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+              return undefined;
+            }
+            return parsed.toString().slice(0, 1000);
+          } catch {
+            return undefined;
+          }
+        };
+
+        for (const raw of items) {
+          if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') continue;
+          ackIds.push(raw.id);
+          const sourceUrl = sanitizeUrl(raw.sourceUrl, false);
+          if (!sourceUrl) continue;
+          const rawTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
+          if (!rawTitle) continue;
+          const platformStr = typeof raw.platform === 'string' ? raw.platform : '';
+          const platform = validPlatforms.has(platformStr) ? (platformStr as Platform) : undefined;
+          const sourceType = raw.sourceType === 'platform' || platform ? 'platform' : 'blog';
+          const tags = Array.isArray(raw.tags)
+            ? raw.tags
+                .filter((tag: unknown): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+                .map((tag: string) => tag.trim().slice(0, 40))
+                .slice(0, 12)
+            : [];
+          validItems.push({
+            title: rawTitle.slice(0, 200),
+            content: typeof raw.content === 'string' ? raw.content.trim().slice(0, 15000) : '',
+            excerpt: typeof raw.excerpt === 'string' ? raw.excerpt.trim().slice(0, 1000) : '',
+            sourceUrl,
+            sourceType,
+            platform,
+            siteName: typeof raw.siteName === 'string' ? raw.siteName.trim().slice(0, 120) : '',
+            author: typeof raw.author === 'string' ? raw.author.trim().slice(0, 120) : '',
+            thumbnailUrl: sanitizeUrl(raw.thumbnailUrl, true),
+            tags,
+            notes: typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 2000) : '',
+          });
+        }
+
+        if (validItems.length > 0) {
+          saveMaterialsRef.current(validItems);
+        }
+        if (ackIds.length > 0) {
+          window.postMessage({ type: 'POSTROUTER_ACK_MATERIALS', itemIds: ackIds }, window.location.origin);
+        }
+      }
     };
 
     window.addEventListener('message', onMessage);
     window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
     if (userId && hasWorkspaceData) {
       window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+      window.postMessage({ type: 'POSTROUTER_PULL_MATERIALS' }, window.location.origin);
     }
 
     const pullIfReady = () => {
       if (userId && hasWorkspaceData) {
         window.postMessage({ type: 'POSTROUTER_PULL_SYNC' }, window.location.origin);
+        window.postMessage({ type: 'POSTROUTER_PULL_MATERIALS' }, window.location.origin);
       }
     };
     window.addEventListener('focus', pullIfReady);

@@ -79,6 +79,9 @@ saveOriginBtn.addEventListener('click', async () => {
   setStatus(`Saved server URL: ${normalized}`);
 });
 
+const materialTargetEl = document.getElementById('material-target');
+const saveMaterialBtn = document.getElementById('save-material-btn');
+const openMaterialsBtn = document.getElementById('open-materials-btn');
 const syncPlatformEl = document.getElementById('sync-platform');
 const syncPageBtn = document.getElementById('sync-page-btn');
 const openFeedBtn = document.getElementById('open-feed-btn');
@@ -119,7 +122,25 @@ chrome.tabs.query({ active: true, currentWindow: true })
   .then((tabs) => {
     const activeUrl = tabs?.[0]?.url || '';
     const isHttps = activeUrl.startsWith('https://');
+    const isWebPage = isHttps || activeUrl.startsWith('http://');
     const detected = isHttps ? detectPlatformFromUrl(activeUrl) : null;
+
+    if (isWebPage) {
+      let hostLabel = 'Web Page';
+      try {
+        hostLabel = new URL(activeUrl).hostname.replace(/^www\./, '');
+      } catch {
+        // ignore
+      }
+      materialTargetEl.textContent = detected
+        ? `${PLATFORM_NAMES[detected]} · Ready to save`
+        : `${hostLabel} · Blog / Web`;
+      saveMaterialBtn.disabled = false;
+    } else {
+      materialTargetEl.textContent = 'Open an HTTP/HTTPS post or blog';
+      saveMaterialBtn.disabled = true;
+    }
+
     if (detected) {
       syncPlatformEl.textContent = `Detected: ${PLATFORM_NAMES[detected]}`;
       syncPageBtn.disabled = false;
@@ -131,12 +152,18 @@ chrome.tabs.query({ active: true, currentWindow: true })
     }
   })
   .catch(() => {
+    materialTargetEl.textContent = 'Open an HTTP/HTTPS post or blog';
+    saveMaterialBtn.disabled = true;
     syncPlatformEl.textContent = 'Open a supported platform page';
     syncPageBtn.disabled = true;
   });
 
 chrome.runtime.sendMessage({ type: 'POSTROUTER_GET_STATUS' }, (res) => {
   if (chrome.runtime.lastError || !res) return;
+  if (res.queuedMaterialCount > 0) {
+    setStatus(`${res.queuedMaterialCount} material(s) queued — click Open Saved Materials to import.`);
+    return;
+  }
   if (res.queuedSyncCount > 0) {
     setStatus(`${res.queuedSyncCount} sync batch(es) queued — click Open PostRouter Feed to import.`);
     return;
@@ -144,6 +171,36 @@ chrome.runtime.sendMessage({ type: 'POSTROUTER_GET_STATUS' }, (res) => {
   if (!res.lastHandoff) return;
   const h = res.lastHandoff;
   setStatus(`Last handoff: ${h.platform} · ${h.status} (${h.mediaCount || 0} media)`);
+});
+
+saveMaterialBtn.addEventListener('click', () => {
+  saveMaterialBtn.disabled = true;
+  setStatus('Clipping post or article content...');
+  chrome.runtime.sendMessage({ type: 'POSTROUTER_SAVE_ACTIVE_MATERIAL' }, (res) => {
+    saveMaterialBtn.disabled = false;
+    if (chrome.runtime.lastError) {
+      setStatus(`Save error: ${chrome.runtime.lastError.message}`);
+      return;
+    }
+    if (!res?.ok) {
+      setStatus(res?.error || 'Could not save this page as Material.');
+      return;
+    }
+    const titlePreview = (res.item?.title || 'Page').slice(0, 48);
+    if (res.deliveredToTab) {
+      setStatus(`Saved "${titlePreview}" directly to PostRouter Materials.`);
+    } else {
+      setStatus(`Queued "${titlePreview}". Click Open Saved Materials to view.`);
+    }
+  });
+});
+
+openMaterialsBtn.addEventListener('click', () => {
+  chrome.runtime.sendMessage({ type: 'POSTROUTER_OPEN_MATERIALS', apiOrigin: savedOrigin }, (res) => {
+    if (chrome.runtime.lastError || !res?.ok) {
+      setStatus(chrome.runtime.lastError?.message || 'Could not open PostRouter Materials.');
+    }
+  });
 });
 
 syncPageBtn.addEventListener('click', () => {

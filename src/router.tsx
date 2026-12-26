@@ -14,6 +14,7 @@ import { PostEditorPage } from './pages/PostEditorPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { TasksPage } from './pages/TasksPage';
 import { FeedPage } from './pages/FeedPage';
+import { FeedsPage } from './pages/FeedsPage';
 import { MediaLibraryPage } from './pages/MediaLibraryPage';
 import { MaterialsPage } from './pages/MaterialsPage';
 import { PlatformsPage } from './pages/PlatformsPage';
@@ -128,6 +129,12 @@ const feedRoute = createRoute({
   component: FeedPage,
 });
 
+const feedsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/feeds',
+  component: FeedsPage,
+});
+
 const materialsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/materials',
@@ -164,6 +171,7 @@ const routeTree = rootRoute.addChildren([
   appLayoutRoute.addChildren([
     dashboardRoute,
     postsRoute,
+    feedsRoute,
     materialsRoute,
     newPostRoute,
     postDetailRoute,

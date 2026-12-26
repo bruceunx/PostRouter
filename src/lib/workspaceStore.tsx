@@ -7,6 +7,8 @@ import {
   PLATFORM_SPECS,
   PLATFORM_VALUES,
   type DeclarativeSelectorConfig,
+  type FeedArticleItem,
+  type FeedSubscriptionConfig,
   type HandoffTokenRecord,
   type MasterPost,
   type MediaAsset,
@@ -21,6 +23,7 @@ import {
   type WorkspaceState,
   type WorkTask,
 } from './schemas';
+import { DEFAULT_FEED_SUBSCRIPTIONS, type SingleFeedFetchResult } from '../../shared/newsFeeds';
 import { createEmptyWorkspace, createSeedWorkspace } from './seedData';
 import {
   fetchWorkspaceSnapshot,
@@ -183,6 +186,12 @@ interface WorkspaceContextValue {
   updateMaterial: (materialId: string, patch: Partial<SavedMaterial>) => void;
   deleteMaterial: (materialId: string) => void;
   deleteMaterials: (materialIds: string[]) => number;
+  addFeedSubscription: (sub: Omit<FeedSubscriptionConfig, 'id' | 'lastFetchedAt' | 'lastError'>) => FeedSubscriptionConfig;
+  updateFeedSubscription: (subId: string, patch: Partial<FeedSubscriptionConfig>) => void;
+  deleteFeedSubscription: (subId: string) => void;
+  applyFeedFetchResults: (results: SingleFeedFetchResult[]) => { added: number; updated: number; failed: number };
+  dismissFeedItem: (itemId: string) => void;
+  clearFeedItems: (subscriptionId?: string) => void;
   resetWorkspace: () => void;
 }
 
@@ -1163,6 +1172,115 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           notify(`Deleted ${removed} material${removed === 1 ? '' : 's'}`);
         }
         return removed;
+      },
+      addFeedSubscription: (subInput) => {
+        const created: FeedSubscriptionConfig = {
+          ...subInput,
+          id: uid('fsub'),
+          lastFetchedAt: null,
+          lastError: null,
+        };
+        commit((prev) => {
+          const base = prev.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
+          return {
+            ...prev,
+            feedSubscriptions: [created, ...base],
+          };
+        });
+        notify(`Subscribed to ${created.label}`, 'success');
+        return created;
+      },
+      updateFeedSubscription: (subId, patch) => {
+        commit((prev) => {
+          const base = prev.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
+          return {
+            ...prev,
+            feedSubscriptions: base.map((s) => (s.id === subId ? { ...s, ...patch } : s)),
+          };
+        });
+      },
+      deleteFeedSubscription: (subId) => {
+        commit((prev) => {
+          const base = prev.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
+          return {
+            ...prev,
+            feedSubscriptions: base.filter((s) => s.id !== subId),
+            feedItems: (prev.feedItems ?? []).filter((item) => item.subscriptionId !== subId),
+          };
+        });
+        notify('Feed subscription removed');
+      },
+      applyFeedFetchResults: (results) => {
+        let added = 0;
+        let updated = 0;
+        let failed = 0;
+        commit((prev) => {
+          const baseSubs = prev.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
+          const resultMap = new Map(results.map((r) => [r.subscriptionId, r]));
+          const nextSubs = baseSubs.map((sub) => {
+            const res = resultMap.get(sub.id);
+            if (!res) return sub;
+            return {
+              ...sub,
+              lastFetchedAt: res.fetchedAt,
+              lastError: res.ok ? null : res.error || 'Sync failed',
+            };
+          });
+
+          const byKey = new Map<string, FeedArticleItem>();
+          for (const existing of prev.feedItems ?? []) {
+            byKey.set(existing.externalKey, existing);
+          }
+
+          for (const res of results) {
+            if (!res.ok) {
+              failed++;
+              continue;
+            }
+            for (const item of res.items) {
+              if (byKey.has(item.externalKey)) {
+                const old = byKey.get(item.externalKey)!;
+                byKey.set(item.externalKey, {
+                  ...old,
+                  ...item,
+                  id: old.id,
+                  summary: item.summary || old.summary,
+                  thumbnailUrl: item.thumbnailUrl || old.thumbnailUrl,
+                });
+                updated++;
+              } else {
+                byKey.set(item.externalKey, item);
+                added++;
+              }
+            }
+          }
+
+          const merged = Array.from(byKey.values())
+            .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+            .slice(0, 220);
+
+          return {
+            ...prev,
+            feedSubscriptions: nextSubs,
+            feedItems: merged,
+          };
+        });
+        return { added, updated, failed };
+      },
+      dismissFeedItem: (itemId) => {
+        commit((prev) => ({
+          ...prev,
+          feedItems: (prev.feedItems ?? []).filter((item) => item.id !== itemId),
+        }));
+      },
+      clearFeedItems: (subscriptionId) => {
+        commit((prev) => ({
+          ...prev,
+          feedItems: subscriptionId
+            ? (prev.feedItems ?? []).filter((item) => item.subscriptionId !== subscriptionId)
+            : [],
+        }));
+        notify(subscriptionId ? 'Cleared items for this feed' : 'Cleared feed inbox');
       },
       addPendingCapture,
       removePendingCapture,

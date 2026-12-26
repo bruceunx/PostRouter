@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Newspaper,
   Plus,
   Puzzle,
   Rss,
@@ -29,7 +30,7 @@ import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
-  labelKey: 'overview' | 'posts' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
+  labelKey: 'overview' | 'posts' | 'feeds' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
   group: 'workspace' | 'distribution' | 'system';
   adminOnly?: boolean;
@@ -38,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', labelKey: 'overview', icon: LayoutDashboard, group: 'workspace' },
   { to: '/posts', labelKey: 'posts', icon: FileText, group: 'workspace' },
+  { to: '/feeds', labelKey: 'feeds', icon: Newspaper, group: 'workspace' },
   { to: '/materials', labelKey: 'materials', icon: Bookmark, group: 'workspace' },
   { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'workspace' },
   { to: '/tasks', labelKey: 'tasks', icon: CheckSquare, group: 'workspace' },
@@ -65,6 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeTitles: Record<string, string> = {
     '/dashboard': t.nav.overview,
     '/posts': t.nav.posts,
+    '/feeds': t.nav.feeds,
     '/materials': t.nav.materials,
     '/posts/new': t.nav.newPost,
     '/calendar': t.nav.calendar,

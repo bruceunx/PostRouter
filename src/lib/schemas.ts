@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { FeedArticleItem, FeedProvider, FeedSubscriptionConfig } from '../../shared/newsFeeds';
+export type { FeedArticleItem, FeedProvider, FeedSubscriptionConfig };
 
 // Enums mirroring SPEC.md PostgreSQL schema
 export const PLATFORM_VALUES = [
@@ -325,6 +327,8 @@ export interface WorkspaceState {
   posts: MasterPost[];
   syncedPosts: SyncedExternalPost[];
   materials?: SavedMaterial[];
+  feedSubscriptions?: FeedSubscriptionConfig[];
+  feedItems?: FeedArticleItem[];
   tasks: WorkTask[];
   events: PublishEvent[];
   selectorConfigs: SelectorConfigRecord[];

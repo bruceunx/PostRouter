@@ -9,6 +9,7 @@ import {
   PLATFORM_COMPOSER_URLS,
 } from '../shared/defaultSelectors';
 import { runGroqAiAssist, validateAiAssistRequest } from '../shared/groqAssist';
+import { fetchNewsFeed, validateFeedFetchRequest } from '../shared/newsFeeds';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -1698,6 +1699,18 @@ export default {
         return jsonResponse({ error: 'Field "materials" must be an array.' }, 400);
       }
       sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
+      if (input.feedSubscriptions !== undefined && !Array.isArray(input.feedSubscriptions)) {
+        return jsonResponse({ error: 'Field "feedSubscriptions" must be an array.' }, 400);
+      }
+      if (Array.isArray(input.feedSubscriptions)) {
+        sanitized.feedSubscriptions = input.feedSubscriptions.slice(0, 50);
+      }
+      if (input.feedItems !== undefined && !Array.isArray(input.feedItems)) {
+        return jsonResponse({ error: 'Field "feedItems" must be an array.' }, 400);
+      }
+      if (Array.isArray(input.feedItems)) {
+        sanitized.feedItems = input.feedItems.slice(0, 250);
+      }
       const stateJson = JSON.stringify(sanitized);
       if (stateJson.length > MAX_WORKSPACE_BYTES) {
         return jsonResponse({ error: 'Workspace data exceeds the 2 MB limit.' }, 413);
@@ -2405,6 +2418,32 @@ export default {
         return jsonResponse({ error: out.error }, out.status, { 'cache-control': 'no-store' });
       }
       return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
+    }
+
+    // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google News)
+    if (url.pathname === '/api/feeds/fetch' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const parsed = validateFeedFetchRequest(rawBody);
+      if (!parsed.ok) {
+        return jsonResponse({ error: parsed.error }, 400);
+      }
+      const results = await Promise.all(parsed.subscriptions.map((sub) => fetchNewsFeed(sub)));
+      return jsonResponse({ ok: true, results }, 200, { 'cache-control': 'no-store' });
     }
 
     // Delegate all non-API routes to Workers Static Assets (SPA fallback handled by wrangler.jsonc)

@@ -15,6 +15,7 @@ import {
   PLATFORM_COMPOSER_URLS,
 } from './shared/defaultSelectors';
 import { runGroqAiAssist, validateAiAssistRequest } from './shared/groqAssist';
+import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -1296,6 +1297,20 @@ async function startServer(): Promise<void> {
       return;
     }
     sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
+    if (input.feedSubscriptions !== undefined && !Array.isArray(input.feedSubscriptions)) {
+      res.status(400).json({ error: 'Field "feedSubscriptions" must be an array.' });
+      return;
+    }
+    if (Array.isArray(input.feedSubscriptions)) {
+      sanitized.feedSubscriptions = input.feedSubscriptions.slice(0, 50);
+    }
+    if (input.feedItems !== undefined && !Array.isArray(input.feedItems)) {
+      res.status(400).json({ error: 'Field "feedItems" must be an array.' });
+      return;
+    }
+    if (Array.isArray(input.feedItems)) {
+      sanitized.feedItems = input.feedItems.slice(0, 250);
+    }
     const stateJson = JSON.stringify(sanitized);
     if (stateJson.length > MAX_WORKSPACE_BYTES) {
       res.status(413).json({ error: 'Workspace data exceeds the 2 MB limit.' });
@@ -1879,6 +1894,27 @@ async function startServer(): Promise<void> {
       return;
     }
     res.json({ ok: true, ...out.result });
+  });
+
+  // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google News)
+  app.post('/api/feeds/fetch', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const parsed = validateFeedFetchRequest(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const results = await Promise.all(parsed.subscriptions.map((sub) => fetchNewsFeed(sub)));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, results });
   });
 
   // API 404 fallback

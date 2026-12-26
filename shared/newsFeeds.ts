@@ -130,42 +130,42 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     section: 'markets',
     labelEn: 'Markets',
     labelZh: '市场',
-    url: 'https://feeds.bloomberg.com/markets/news.rss',
+    url: 'https://www.bloomberg.com/feeds/markets/news.rss',
   },
   {
     provider: 'bloomberg',
     section: 'technology',
     labelEn: 'Technology',
     labelZh: '科技',
-    url: 'https://feeds.bloomberg.com/technology/news.rss',
+    url: 'https://www.bloomberg.com/feeds/technology/news.rss',
   },
   {
     provider: 'bloomberg',
     section: 'economics',
     labelEn: 'Economics',
     labelZh: '宏观经济',
-    url: 'https://feeds.bloomberg.com/economics/news.rss',
+    url: 'https://www.bloomberg.com/feeds/economics/news.rss',
   },
   {
     provider: 'bloomberg',
     section: 'politics',
     labelEn: 'Politics',
     labelZh: '政治',
-    url: 'https://feeds.bloomberg.com/politics/news.rss',
+    url: 'https://www.bloomberg.com/feeds/politics/news.rss',
   },
   {
     provider: 'bloomberg',
     section: 'industries',
     labelEn: 'Industries',
     labelZh: '行业',
-    url: 'https://feeds.bloomberg.com/industries/news.rss',
+    url: 'https://www.bloomberg.com/feeds/industries/news.rss',
   },
   {
     provider: 'bloomberg',
     section: 'crypto',
     labelEn: 'Crypto',
     labelZh: '加密货币',
-    url: 'https://feeds.bloomberg.com/crypto/news.rss',
+    url: 'https://www.bloomberg.com/feeds/crypto/news.rss',
   },
 
   // Hacker News (Algolia API)
@@ -274,6 +274,7 @@ const VALID_PROVIDERS = new Set<FeedProvider>(['wsj', 'bloomberg', 'hacker_news'
 const ALLOWED_FEED_HOSTS = new Set<string>([
   'feeds.content.dowjones.io',
   'feeds.bloomberg.com',
+  'www.bloomberg.com',
   'hn.algolia.com',
   'news.google.com',
 ]);
@@ -491,7 +492,13 @@ async function fetchAllowlistedFeedBody(initialUrl: string): Promise<{ ok: true;
   let currentUrl = initialUrl;
   for (let hop = 0; hop < 4; hop++) {
     if (!isAllowedFeedFetchUrl(currentUrl)) {
-      return { ok: false, error: 'Blocked redirect outside allowed news hosts.' };
+      let blockedHost = 'unknown';
+      try {
+        blockedHost = new URL(currentUrl).hostname;
+      } catch {
+        // ignore invalid URL
+      }
+      return { ok: false, error: `Blocked redirect outside allowed news hosts (${blockedHost}).` };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);

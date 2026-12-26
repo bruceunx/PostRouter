@@ -2492,7 +2492,7 @@ export default {
       return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
     }
 
-    // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google News)
+    // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News)
     if (url.pathname === '/api/feeds/fetch' && request.method === 'POST') {
       if (!isSameHostOrigin(request, url)) {
         return jsonResponse({ error: 'Invalid request origin.' }, 403);

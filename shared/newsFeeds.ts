@@ -1,6 +1,4 @@
-export type FeedProvider = 'wsj' | 'bloomberg' | 'hacker_news' | 'google_news';
-
-export type GoogleNewsEdition = 'en-US' | 'zh-CN';
+export type FeedProvider = 'wsj' | 'bloomberg' | 'hacker_news';
 
 export interface FeedSubscriptionConfig {
   id: string;
@@ -8,7 +6,6 @@ export interface FeedSubscriptionConfig {
   section: string;
   label: string;
   query?: string;
-  edition?: GoogleNewsEdition;
   minPoints?: number;
   enabled: boolean;
   lastFetchedAt?: string | null;
@@ -73,11 +70,6 @@ export const FEED_PROVIDER_META: Record<
     nameEn: 'Hacker News',
     nameZh: 'Hacker News',
     shortName: 'HN',
-  },
-  google_news: {
-    nameEn: 'Google News',
-    nameZh: 'Google 新闻',
-    shortName: 'Google News',
   },
 };
 
@@ -214,33 +206,6 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     labelZh: '关键词订阅',
     supportsQuery: true,
   },
-
-  // Google News (RSS)
-  {
-    provider: 'google_news',
-    section: 'top',
-    labelEn: 'Top Stories',
-    labelZh: '头条新闻',
-  },
-  {
-    provider: 'google_news',
-    section: 'technology',
-    labelEn: 'Technology',
-    labelZh: '科技',
-  },
-  {
-    provider: 'google_news',
-    section: 'business',
-    labelEn: 'Business & Finance',
-    labelZh: '商业与财经',
-  },
-  {
-    provider: 'google_news',
-    section: 'search',
-    labelEn: 'Topic / Keyword Search',
-    labelZh: '主题 / 关键词订阅',
-    supportsQuery: true,
-  },
 ];
 
 export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
@@ -307,26 +272,15 @@ export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
     lastFetchedAt: null,
     lastError: null,
   },
-  {
-    id: 'sub_gnews_top',
-    provider: 'google_news',
-    section: 'top',
-    label: 'Google News · Top Stories',
-    edition: 'en-US',
-    enabled: true,
-    lastFetchedAt: null,
-    lastError: null,
-  },
 ];
 
-const VALID_PROVIDERS = new Set<FeedProvider>(['wsj', 'bloomberg', 'hacker_news', 'google_news']);
+const VALID_PROVIDERS = new Set<FeedProvider>(['wsj', 'bloomberg', 'hacker_news']);
 
 const ALLOWED_FEED_HOSTS = new Set<string>([
   'feeds.content.dowjones.io',
   'feeds.bloomberg.com',
   'www.bloomberg.com',
   'hn.algolia.com',
-  'news.google.com',
 ]);
 
 const MAX_FEED_BYTES = 1_500_000;
@@ -417,7 +371,6 @@ export function validateFeedFetchRequest(raw: unknown):
     if (section === 'search' && !query) {
       return { ok: false, error: `Search keyword is required for "${label}".` };
     }
-    const edition: GoogleNewsEdition = obj.edition === 'zh-CN' ? 'zh-CN' : 'en-US';
     const rawMinPoints = typeof obj.minPoints === 'number' && Number.isFinite(obj.minPoints)
       ? Math.max(0, Math.min(5000, Math.round(obj.minPoints)))
       : undefined;
@@ -428,7 +381,6 @@ export function validateFeedFetchRequest(raw: unknown):
       section,
       label,
       query,
-      edition,
       minPoints: rawMinPoints,
       enabled: true,
     });
@@ -446,25 +398,6 @@ export function buildFeedRequestUrl(sub: FeedSubscriptionConfig): string | null 
       (p) => p.provider === sub.provider && p.section === sub.section
     );
     return preset?.url && isAllowedFeedFetchUrl(preset.url) ? preset.url : null;
-  }
-
-  if (sub.provider === 'google_news') {
-    const isZh = sub.edition === 'zh-CN';
-    const hl = isZh ? 'zh-CN' : 'en-US';
-    const gl = isZh ? 'CN' : 'US';
-    const ceid = isZh ? 'CN:zh-Hans' : 'US:en';
-    if (sub.section === 'technology') {
-      return `https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=${hl}&gl=${gl}&ceid=${ceid}`;
-    }
-    if (sub.section === 'business') {
-      return `https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=${hl}&gl=${gl}&ceid=${ceid}`;
-    }
-    if (sub.section === 'search') {
-      const q = (sub.query || '').trim();
-      if (!q) return null;
-      return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
-    }
-    return `https://news.google.com/rss?hl=${hl}&gl=${gl}&ceid=${ceid}`;
   }
 
   if (sub.provider === 'hacker_news') {
@@ -550,18 +483,6 @@ const FEED_USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 ];
 
-function formatFeedHttpError(url: string, status: number): string {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === 'news.google.com' && (status === 503 || status === 429)) {
-      return `Google News returned HTTP ${status} (rate-limited or blocked from this server's cloud IP). Try again later.`;
-    }
-  } catch {
-    // ignore
-  }
-  return `Feed responded with HTTP ${status}.`;
-}
-
 function delayMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -624,7 +545,7 @@ async function fetchAllowlistedFeedBody(
       }
 
       if (!res.ok) {
-        lastError = formatFeedHttpError(currentUrl, res.status);
+        lastError = `Feed responded with HTTP ${res.status}.`;
         shouldRetry = RETRYABLE_FEED_STATUSES.has(res.status) && attempt === 0;
         break;
       }
@@ -780,17 +701,7 @@ function parseRssOrAtomItems(
     let summary = htmlToPlainText(rawDesc);
 
     const rawSource = htmlToPlainText(extractTagContent(block, 'source'));
-    let sourceName = rawSource || defaultSource;
-    if (sub.provider === 'google_news' && rawSource) {
-      const suffix = ` - ${rawSource}`;
-      if (rawTitle.endsWith(suffix)) {
-        rawTitle = rawTitle.slice(0, -suffix.length).trim();
-      }
-      // Google News descriptions often just repeat the title + source name
-      if (summary && (summary === rawTitle || summary.startsWith(rawTitle))) {
-        summary = '';
-      }
-    }
+    const sourceName = rawSource || defaultSource;
 
     const author = htmlToPlainText(
       extractTagContent(block, 'dc:creator') ||

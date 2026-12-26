@@ -1964,7 +1964,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, ...out.result });
   });
 
-  // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News, Google News)
+  // Allowlisted server-side news feed fetcher (WSJ, Bloomberg, Hacker News)
   app.post('/api/feeds/fetch', async (req, res) => {
     if (!verifyMutationOrigin(req)) {
       res.status(403).json({ error: 'Invalid request origin.' });

@@ -22,7 +22,6 @@ import {
   type FeedArticleItem,
   type FeedProvider,
   type FeedSubscriptionConfig,
-  type GoogleNewsEdition,
 } from '../../shared/newsFeeds';
 import { requestAiAssist, TARGET_LANGUAGES } from '@/src/lib/aiApi';
 import { fetchFeedsFromServer } from '@/src/lib/feedsApi';
@@ -32,7 +31,7 @@ import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
-const PROVIDERS: FeedProvider[] = ['wsj', 'bloomberg', 'hacker_news', 'google_news'];
+const PROVIDERS: FeedProvider[] = ['wsj', 'bloomberg', 'hacker_news'];
 
 function normalizeUrlKey(raw: string): string {
   try {
@@ -82,8 +81,17 @@ export function FeedsPage() {
     notify,
   } = useWorkspace();
 
-  const subscriptions = data.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
-  const feedItems = data.feedItems ?? [];
+  const subscriptions = useMemo(
+    () =>
+      (data.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS).filter(
+        (s) => (s.provider as string) !== 'google_news'
+      ),
+    [data.feedSubscriptions]
+  );
+  const feedItems = useMemo(
+    () => (data.feedItems ?? []).filter((item) => (item.provider as string) !== 'google_news'),
+    [data.feedItems]
+  );
   const materials = data.materials ?? [];
 
   const [providerFilter, setProviderFilter] = useState<'all' | FeedProvider>('all');
@@ -102,10 +110,9 @@ export function FeedsPage() {
   >({});
 
   // Add subscription form state
-  const [newProvider, setNewProvider] = useState<FeedProvider>('google_news');
+  const [newProvider, setNewProvider] = useState<FeedProvider>('hacker_news');
   const [newSection, setNewSection] = useState('search');
   const [newQuery, setNewQuery] = useState('');
-  const [newEdition, setNewEdition] = useState<GoogleNewsEdition>(lang === 'zh' ? 'zh-CN' : 'en-US');
   const [newMinPoints, setNewMinPoints] = useState('');
   const [newLabel, setNewLabel] = useState('');
 
@@ -158,7 +165,6 @@ export function FeedsPage() {
       wsj: 0,
       bloomberg: 0,
       hacker_news: 0,
-      google_news: 0,
     };
     for (const item of feedItems) {
       counts[item.provider]++;
@@ -320,7 +326,6 @@ export function FeedsPage() {
       section: selectedPreset.section,
       label: (newLabel.trim() || autoLabel).slice(0, 120),
       query: selectedPreset.supportsQuery ? query.slice(0, 120) : undefined,
-      edition: newProvider === 'google_news' ? newEdition : undefined,
       minPoints:
         newProvider === 'hacker_news' && Number.isFinite(minPtsNum) && (minPtsNum ?? 0) > 0
           ? Math.round(minPtsNum!)
@@ -770,21 +775,6 @@ export function FeedsPage() {
                     placeholder={t.feeds.queryPlaceholder}
                     required
                   />
-                </div>
-              )}
-              {newProvider === 'google_news' && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    {t.feeds.editionLabel}
-                  </label>
-                  <Select
-                    value={newEdition}
-                    onChange={(e) => setNewEdition(e.target.value as GoogleNewsEdition)}
-                    className="w-full"
-                  >
-                    <option value="en-US">{t.feeds.editionEn}</option>
-                    <option value="zh-CN">{t.feeds.editionZh}</option>
-                  </Select>
                 </div>
               )}
               {newProvider === 'hacker_news' && (

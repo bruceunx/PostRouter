@@ -36,7 +36,6 @@ export async function fetchFeedsFromServer(
           section: s.section,
           label: s.label,
           query: s.query,
-          edition: s.edition,
           minPoints: s.minPoints,
           enabled: s.enabled,
         })),

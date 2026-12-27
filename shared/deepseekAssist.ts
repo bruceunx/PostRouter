@@ -1,9 +1,9 @@
 import { isSupportedPlatform, type SupportedPlatform } from './defaultSelectors';
 
 export type AiAssistAction = 'generate' | 'rewrite' | 'shorten' | 'adapt' | 'translate';
-export type AiProviderId = 'deepseek' | 'openai' | 'gemini' | 'custom';
+export type AiProviderId = 'deepseek' | 'openai' | 'claude' | 'gemini' | 'custom';
 
-export const AI_PROVIDER_IDS: AiProviderId[] = ['deepseek', 'openai', 'gemini', 'custom'];
+export const AI_PROVIDER_IDS: AiProviderId[] = ['deepseek', 'openai', 'claude', 'gemini', 'custom'];
 
 export const AI_PROVIDER_PRESETS: Record<
   AiProviderId,
@@ -25,6 +25,17 @@ export const AI_PROVIDER_PRESETS: Record<
     defaultModel: 'gpt-4o-mini',
     endpointUrl: 'https://api.openai.com/v1/chat/completions',
     suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+  },
+  claude: {
+    label: 'Anthropic Claude',
+    defaultModel: 'claude-sonnet-4-5',
+    endpointUrl: 'https://api.anthropic.com/v1/messages',
+    suggestedModels: [
+      'claude-sonnet-4-5',
+      'claude-haiku-4-5',
+      'claude-opus-4-5',
+      'claude-3-7-sonnet-latest',
+    ],
   },
   gemini: {
     label: 'Google Gemini',
@@ -455,6 +466,24 @@ export async function runDeepSeekAiAssist(params: {
   const timeoutId = setTimeout(() => controller.abort(), 25_000);
 
   const invokeCompletion = async (includeResponseFormat: boolean) => {
+    if (provider === 'claude') {
+      return fetch(endpointUrl, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          temperature: params.input.action === 'translate' ? 0.2 : 0.6,
+          system,
+          messages: [{ role: 'user', content: user }],
+        }),
+      });
+    }
     const bodyPayload: Record<string, unknown> = {
       model,
       temperature: params.input.action === 'translate' ? 0.2 : 0.6,
@@ -481,7 +510,7 @@ export async function runDeepSeekAiAssist(params: {
   try {
     let response = await invokeCompletion(true);
 
-    if (response.status === 400) {
+    if (provider !== 'claude' && response.status === 400) {
       const errPreview = (await response.clone().text().catch(() => '')).toLowerCase();
       if (errPreview.includes('response_format') || errPreview.includes('json_object')) {
         response = await invokeCompletion(false);
@@ -506,6 +535,7 @@ export async function runDeepSeekAiAssist(params: {
 
     const payload = (await response.json().catch(() => ({}))) as {
       choices?: Array<{ message?: { content?: string } }>;
+      content?: Array<{ type?: string; text?: string }>;
       error?: { message?: string };
       model?: string;
     };
@@ -518,7 +548,16 @@ export async function runDeepSeekAiAssist(params: {
       };
     }
 
-    const rawText = payload?.choices?.[0]?.message?.content;
+    const rawText =
+      provider === 'claude'
+        ? Array.isArray(payload?.content)
+          ? payload.content
+              .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+              .map((block) => block.text)
+              .join('')
+          : ''
+        : payload?.choices?.[0]?.message?.content;
+
     if (typeof rawText !== 'string' || !rawText.trim()) {
       return {
         ok: false,
@@ -582,19 +621,35 @@ export async function testAiModelConnection(params: {
   const timeoutId = setTimeout(() => controller.abort(), 15_000);
 
   try {
-    const response = await fetch(endpointUrl, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: 'Reply with OK.' }],
-      }),
-    });
+    const response =
+      provider === 'claude'
+        ? await fetch(endpointUrl, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': apiKey,
+              'anthropic-version': '2023-06-01',
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 16,
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+            }),
+          })
+        : await fetch(endpointUrl, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 16,
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+            }),
+          });
 
     if (response.status === 401 || response.status === 403) {
       return {
@@ -606,6 +661,7 @@ export async function testAiModelConnection(params: {
 
     const payload = (await response.json().catch(() => ({}))) as {
       choices?: Array<{ message?: { content?: string } }>;
+      content?: Array<{ type?: string; text?: string }>;
       error?: { message?: string };
       model?: string;
     };
@@ -618,8 +674,12 @@ export async function testAiModelConnection(params: {
       };
     }
 
-    const content = payload?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') {
+    const hasValidContent =
+      provider === 'claude'
+        ? Array.isArray(payload?.content)
+        : typeof payload?.choices?.[0]?.message?.content === 'string';
+
+    if (!hasValidContent) {
       return {
         ok: false,
         status: 502,

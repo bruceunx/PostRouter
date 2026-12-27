@@ -330,7 +330,7 @@ CREATE TABLE IF NOT EXISTS workspace_snapshots (
 -- Per-workspace AI model configuration (API keys stored AES-GCM encrypted, never returned in plaintext)
 CREATE TABLE IF NOT EXISTS workspace_ai_settings (
   workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'gemini', 'custom')),
+  provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'claude', 'gemini', 'custom')),
   base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
   model TEXT NOT NULL DEFAULT 'deepseek-flash',
   api_key_encrypted TEXT,

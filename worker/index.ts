@@ -379,7 +379,7 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     await db.prepare(
       `CREATE TABLE IF NOT EXISTS workspace_ai_settings (
         workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'gemini', 'custom')),
+        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'claude', 'gemini', 'custom')),
         base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
         model TEXT NOT NULL DEFAULT 'deepseek-flash',
         api_key_encrypted TEXT,
@@ -388,6 +388,31 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )`
     ).run();
+    const aiTableRow = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
+      .first<{ sql: string | null }>();
+    if (aiTableRow?.sql && !aiTableRow.sql.includes("'claude'")) {
+      await db.prepare(
+        `CREATE TABLE IF NOT EXISTS workspace_ai_settings_v2 (
+          workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+          provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'claude', 'gemini', 'custom')),
+          base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
+          model TEXT NOT NULL DEFAULT 'deepseek-flash',
+          api_key_encrypted TEXT,
+          api_key_hint TEXT,
+          updated_by TEXT,
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        )`
+      ).run();
+      await db.prepare(
+        `INSERT OR IGNORE INTO workspace_ai_settings_v2
+          (workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at)
+         SELECT workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at
+         FROM workspace_ai_settings`
+      ).run();
+      await db.prepare('DROP TABLE workspace_ai_settings').run();
+      await db.prepare('ALTER TABLE workspace_ai_settings_v2 RENAME TO workspace_ai_settings').run();
+    }
     await db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
        ON handoff_events(handoff_id)`

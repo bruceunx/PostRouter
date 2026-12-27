@@ -390,7 +390,7 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       );
       CREATE TABLE IF NOT EXISTS workspace_ai_settings (
         workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'gemini', 'custom')),
+        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'claude', 'gemini', 'custom')),
         base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
         model TEXT NOT NULL DEFAULT 'deepseek-flash',
         api_key_encrypted TEXT,
@@ -405,6 +405,29 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
         ON handoff_events(handoff_id);
     `);
+    const aiTableRow = sqlite
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
+      .get() as { sql?: string | null } | undefined;
+    if (aiTableRow?.sql && !aiTableRow.sql.includes("'claude'")) {
+      sqlite.exec(`
+        CREATE TABLE IF NOT EXISTS workspace_ai_settings_v2 (
+          workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+          provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'claude', 'gemini', 'custom')),
+          base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
+          model TEXT NOT NULL DEFAULT 'deepseek-flash',
+          api_key_encrypted TEXT,
+          api_key_hint TEXT,
+          updated_by TEXT,
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+        INSERT OR IGNORE INTO workspace_ai_settings_v2
+          (workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at)
+        SELECT workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at
+        FROM workspace_ai_settings;
+        DROP TABLE workspace_ai_settings;
+        ALTER TABLE workspace_ai_settings_v2 RENAME TO workspace_ai_settings;
+      `);
+    }
     localMediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);

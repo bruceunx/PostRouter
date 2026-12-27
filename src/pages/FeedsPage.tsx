@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   BookmarkCheck,
   BookmarkPlus,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   FilePlus2,
   Languages,
@@ -11,7 +13,9 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,12 +23,19 @@ import {
   DEFAULT_FEED_SUBSCRIPTIONS,
   FEED_PROVIDER_META,
   FEED_SECTION_PRESETS,
+  validatePublicFeedUrl,
   type FeedArticleItem,
+  type FeedCurationProfileId,
   type FeedProvider,
   type FeedSubscriptionConfig,
 } from '../../shared/newsFeeds';
-import { requestAiAssist, TARGET_LANGUAGES } from '@/src/lib/aiApi';
-import { fetchFeedsFromServer } from '@/src/lib/feedsApi';
+import {
+  DEFAULT_FEED_CURATION_CONFIG,
+  FEED_CURATION_PROFILES,
+  type FeedBriefingLanguage,
+} from '../../shared/feedCuration';
+import { requestAiAssist, TARGET_LANGUAGES, useAiSettings } from '@/src/lib/aiApi';
+import { curateFeedsOnServer, fetchFeedsFromServer } from '@/src/lib/feedsApi';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
@@ -37,7 +48,11 @@ const PROVIDERS: FeedProvider[] = [
   'hacker_news',
   'google_trends',
   'github_trending',
+  'custom_rss',
 ];
+
+const PROFILE_IDS: FeedCurationProfileId[] = ['ai_creator', 'tech_news', 'finance_news'];
+const MIN_SCORE_OPTIONS = [5, 6, 7, 8, 9] as const;
 
 function normalizeUrlKey(raw: string): string {
   try {
@@ -166,6 +181,7 @@ function FeedArticleThumbnail({
 export function FeedsPage() {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
+  const { settings: aiSettings, isLoading: aiSettingsLoading } = useAiSettings();
   const {
     data,
     addMaterial,
@@ -173,6 +189,8 @@ export function FeedsPage() {
     updateFeedSubscription,
     deleteFeedSubscription,
     applyFeedFetchResults,
+    setFeedCurationConfig,
+    applyFeedCurationResults,
     dismissFeedItem,
     resetFeedSubscriptions,
     clearFeedItems,
@@ -192,11 +210,38 @@ export function FeedsPage() {
   );
   const materials = data.materials ?? [];
 
+  const curationConfig = useMemo(
+    () => ({
+      ...DEFAULT_FEED_CURATION_CONFIG,
+      language: (lang === 'zh' ? 'zh' : 'en') as FeedBriefingLanguage,
+      ...(data.feedCurationConfig ?? {}),
+    }),
+    [data.feedCurationConfig, lang]
+  );
+  const briefing = data.feedBriefing ?? null;
+  const hasAnyScoredItems = useMemo(
+    () => feedItems.some((item) => typeof item.score === 'number'),
+    [feedItems]
+  );
+
+  const userToggledViewRef = useRef(false);
+  const [viewMode, setViewMode] = useState<'ranked' | 'chronological'>(() =>
+    hasAnyScoredItems ? 'ranked' : 'chronological'
+  );
+  useEffect(() => {
+    if (!userToggledViewRef.current && hasAnyScoredItems) {
+      setViewMode('ranked');
+    }
+  }, [hasAnyScoredItems]);
   const [providerFilter, setProviderFilter] = useState<'all' | FeedProvider>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unsaved' | 'saved'>('all');
   const [search, setSearch] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncingSubId, setSyncingSubId] = useState<string | null>(null);
+  const [curating, setCurating] = useState(false);
+  const [curationStage, setCurationStage] = useState<'score' | 'brief'>('score');
+  const [curationError, setCurationError] = useState<string | null>(null);
+  const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
 
   const [translateLang, setTranslateLang] = useState(() =>
@@ -210,9 +255,21 @@ export function FeedsPage() {
   // Add subscription form state
   const [newProvider, setNewProvider] = useState<FeedProvider>('hacker_news');
   const [newSection, setNewSection] = useState('search');
+  const [newFeedUrl, setNewFeedUrl] = useState('');
   const [newQuery, setNewQuery] = useState('');
   const [newMinPoints, setNewMinPoints] = useState('');
   const [newLabel, setNewLabel] = useState('');
+
+  useEffect(() => {
+    if (!curating) {
+      setCurationStage('score');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCurationStage('brief');
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [curating]);
 
   const availableSections = useMemo(
     () => FEED_SECTION_PRESETS.filter((p) => p.provider === newProvider && !p.legacy),
@@ -232,7 +289,7 @@ export function FeedsPage() {
     return map;
   }, [materials]);
 
-  const filteredItems = useMemo(() => {
+  const baseFilteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return feedItems.filter((item) => {
       if (providerFilter !== 'all' && item.provider !== providerFilter) return false;
@@ -240,16 +297,44 @@ export function FeedsPage() {
       if (statusFilter === 'unsaved' && isSaved) return false;
       if (statusFilter === 'saved' && !isSaved) return false;
       if (q) {
-        const hay = `${item.title} ${item.summary} ${item.sourceName} ${item.subscriptionLabel} ${item.author}`.toLowerCase();
+        const hay = [
+          item.title,
+          item.summary,
+          item.aiSummary,
+          item.whyNow,
+          item.contentAngle,
+          item.sourceName,
+          item.subscriptionLabel,
+          item.author,
+          ...(item.tags ?? []),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [feedItems, providerFilter, savedMaterialByUrl, search, statusFilter]);
 
+  const filteredItems = useMemo(() => {
+    if (viewMode === 'ranked') {
+      return [...baseFilteredItems]
+        .filter((item) => typeof item.score === 'number' && item.score >= curationConfig.minScore)
+        .sort((a, b) => {
+          const scoreDiff = (b.score ?? -1) - (a.score ?? -1);
+          if (scoreDiff !== 0) return scoreDiff;
+          return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+        });
+    }
+    return [...baseFilteredItems].sort(
+      (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+    );
+  }, [baseFilteredItems, curationConfig.minScore, viewMode]);
+
   const pagination = usePagination(filteredItems.length, {
     defaultPageSize: 20,
-    resetKey: `${providerFilter}|${statusFilter}|${search}`,
+    resetKey: `${viewMode}|${curationConfig.minScore}|${providerFilter}|${statusFilter}|${search}`,
   });
 
   const pagedItems = useMemo(
@@ -265,9 +350,10 @@ export function FeedsPage() {
       hacker_news: 0,
       google_trends: 0,
       github_trending: 0,
+      custom_rss: 0,
     };
     for (const item of feedItems) {
-      counts[item.provider]++;
+      counts[item.provider] = (counts[item.provider] ?? 0) + 1;
     }
     return counts;
   }, [feedItems]);
@@ -304,21 +390,96 @@ export function FeedsPage() {
       );
       return;
     }
+    const mergedSuffix =
+      stats.urlMerged > 0
+        ? lang === 'zh'
+          ? `，合并 ${stats.urlMerged} 条同链接重复`
+          : `, ${stats.urlMerged} cross-source dupes merged`
+        : '';
     if (stats.failed > 0) {
       notify(
         lang === 'zh'
-          ? `新增 ${stats.added} 条，更新 ${stats.updated} 条（${stats.failed} 个失败）`
-          : `Added ${stats.added} new, updated ${stats.updated} (${stats.failed} failed)`,
+          ? `新增 ${stats.added} 条，更新 ${stats.updated} 条${mergedSuffix}（${stats.failed} 个失败）`
+          : `Added ${stats.added} new, updated ${stats.updated}${mergedSuffix} (${stats.failed} failed)`,
         'warning'
       );
     } else {
       notify(
         lang === 'zh'
-          ? `已同步：新增 ${stats.added} 条，更新 ${stats.updated} 条`
-          : `Synced: ${stats.added} new, ${stats.updated} updated`,
+          ? `已同步：新增 ${stats.added} 条，更新 ${stats.updated} 条${mergedSuffix}`
+          : `Synced: ${stats.added} new, ${stats.updated} updated${mergedSuffix}`,
         'success'
       );
     }
+  };
+
+  const handleRunCuration = async () => {
+    if (curating) return;
+    if (feedItems.length === 0) {
+      notify(
+        lang === 'zh' ? '请先同步订阅源获取文章。' : 'Sync your feeds first before running AI curation.',
+        'warning'
+      );
+      return;
+    }
+    if (!aiSettingsLoading && !aiSettings.hasApiKey) {
+      notify(t.feeds.noAiKeyHint, 'warning');
+      navigate({ to: '/settings' });
+      return;
+    }
+
+    setCurationError(null);
+    setCurating(true);
+    setCurationStage('score');
+
+    const candidates = [...feedItems]
+      .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+      .slice(0, 40)
+      .map((item) => ({
+        id: item.id,
+        provider: item.provider,
+        subscriptionId: item.subscriptionId,
+        subscriptionLabel: item.subscriptionLabel,
+        title: item.title,
+        summary: item.summary,
+        url: item.url,
+        discussionUrl: item.discussionUrl,
+        sourceName: item.sourceName,
+        author: item.author,
+        publishedAt: item.publishedAt,
+        points: item.points,
+        commentsCount: item.commentsCount,
+        mergedSources: item.mergedSources,
+        relatedUrls: item.relatedUrls,
+      }));
+
+    const res = await curateFeedsOnServer({
+      items: candidates,
+      profileId: curationConfig.profileId,
+      minScore: curationConfig.minScore,
+      language: curationConfig.language,
+      focusKeywords: curationConfig.focusKeywords,
+    });
+
+    setCurating(false);
+
+    if (!res.ok) {
+      setCurationError(res.error);
+      notify(res.error, 'error');
+      return;
+    }
+
+    applyFeedCurationResults(res.result);
+    setBriefingCollapsed(false);
+    setViewMode('ranked');
+
+    const b = res.result.briefing;
+    notify(
+      lang === 'zh'
+        ? `已完成筛选：${b.scoredCount} 条评分，${b.selectedCount} 条入选，合并 ${b.mergedDuplicates} 条同事件重复`
+        : `Curated ${b.scoredCount} items: ${b.selectedCount} selected, ${b.mergedDuplicates} duplicate events merged`,
+      'success'
+    );
   };
 
   const handleSaveToMaterials = (item: FeedArticleItem): string => {
@@ -329,14 +490,41 @@ export function FeedsPage() {
     const tr = translations[item.id];
     const hasTranslation = Boolean(tr && tr.showTranslated);
     const title = hasTranslation && tr?.title ? tr.title : item.title;
-    const summaryText = hasTranslation && tr?.summary ? tr.summary : item.summary;
+    const summaryText =
+      hasTranslation && tr?.summary
+        ? tr.summary
+        : item.aiSummary || item.summary;
+
+    const noteParts: string[] = [];
+    if (typeof item.score === 'number') {
+      noteParts.push(`Score: ${item.score}/10${item.scoreReason ? ` — ${item.scoreReason}` : ''}`);
+    }
+    if (item.whyNow) {
+      noteParts.push(`Why now: ${item.whyNow}`);
+    }
+    if (item.contentAngle) {
+      noteParts.push(`Content angle: ${item.contentAngle}`);
+    }
+
     const extraParts: string[] = [];
     if (item.discussionUrl) {
       extraParts.push(`Discussion: ${item.discussionUrl}`);
     }
+    if (item.relatedUrls && item.relatedUrls.length > 0) {
+      extraParts.push(
+        `Related coverage:\n${item.relatedUrls.map((r) => `- ${r.source}: ${r.url}`).join('\n')}`
+      );
+    }
+
     const content = [summaryText, ...extraParts].filter(Boolean).join('\n\n').slice(0, 30000);
     const thumb = safeThumbnailUrl(item.thumbnailUrl) ?? undefined;
-    const tagSeed = [FEED_PROVIDER_META[item.provider].shortName.toLowerCase().replace(/\s+/g, '-')];
+    const baseTag = FEED_PROVIDER_META[item.provider].shortName.toLowerCase().replace(/\s+/g, '-');
+    const tagSeed = Array.from(
+      new Set([baseTag, ...(item.tags ?? []).map((tg) => tg.toLowerCase().replace(/\s+/g, '-'))])
+    )
+      .filter(Boolean)
+      .slice(0, 8);
+
     const created = addMaterial({
       title: title.slice(0, 200),
       content,
@@ -357,7 +545,7 @@ export function FeedsPage() {
             }
           : undefined,
       tags: tagSeed,
-      notes: '',
+      notes: noteParts.join('\n').slice(0, 2000),
     });
     return created.id;
   };
@@ -365,6 +553,45 @@ export function FeedsPage() {
   const handleCreatePost = (item: FeedArticleItem) => {
     const matId = handleSaveToMaterials(item);
     navigate({ to: '/posts/new', search: { materialId: matId } });
+  };
+
+  const handleDraftRoundupFromBriefing = () => {
+    if (!briefing || briefing.highlights.length === 0) return;
+    const profileMeta = FEED_CURATION_PROFILES[briefing.profileId];
+    const profileTitle = briefing.language === 'zh' ? profileMeta.nameZh : profileMeta.nameEn;
+    const dateLabel = briefing.generatedAt.slice(0, 10);
+    const title =
+      briefing.language === 'zh'
+        ? `${dateLabel} ${profileTitle}要点速递`
+        : `${dateLabel} ${profileTitle} Briefing`;
+
+    const lines: string[] = [briefing.overview, ''];
+    briefing.highlights.forEach((h, idx) => {
+      lines.push(`${idx + 1}. ${h.headline} (${h.score}/10 · ${h.sourceName})`);
+      if (h.takeaway) lines.push(`   ${h.takeaway}`);
+      if (h.contentAngle) lines.push(`   Angle: ${h.contentAngle}`);
+      lines.push(`   ${h.url}`);
+      lines.push('');
+    });
+
+    const primaryUrl = briefing.highlights[0]?.url || 'https://news.ycombinator.com';
+    const created = addMaterial({
+      title: title.slice(0, 200),
+      content: lines.join('\n').trim().slice(0, 30000),
+      excerpt: briefing.overview.slice(0, 700),
+      sourceUrl: primaryUrl.slice(0, 1000),
+      sourceType: 'blog',
+      siteName: 'Feeds Briefing',
+      author: '',
+      mediaType: 'text',
+      publishedAt: briefing.generatedAt,
+      tags: ['briefing', briefing.profileId.replace('_', '-')],
+      notes:
+        briefing.language === 'zh'
+          ? '由 Feeds 每日简报生成，可直接改编为合集帖或串联长文。'
+          : 'Generated from Daily Editorial Briefing. Ready to shape into a roundup post or thread.',
+    });
+    navigate({ to: '/posts/new', search: { materialId: created.id } });
   };
 
   const handleTranslateItem = async (item: FeedArticleItem) => {
@@ -379,10 +606,11 @@ export function FeedsPage() {
     }
 
     setTranslatingId(item.id);
+    const bodySource = item.aiSummary || item.summary || item.title;
     const res = await requestAiAssist({
       action: 'translate',
       title: item.title,
-      body: item.summary || item.title,
+      body: bodySource,
       targetLanguage: translateLang,
       platform: 'general',
     });
@@ -398,7 +626,7 @@ export function FeedsPage() {
       [item.id]: {
         lang: translateLang,
         title: res.title || item.title,
-        summary: item.summary ? res.body || item.summary : '',
+        summary: bodySource ? res.body || bodySource : '',
         showTranslated: true,
       },
     }));
@@ -407,6 +635,32 @@ export function FeedsPage() {
   const handleAddSubscription = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPreset) return;
+
+    if (newProvider === 'custom_rss') {
+      const checked = validatePublicFeedUrl(newFeedUrl);
+      if (!checked.ok) {
+        notify(checked.error, 'warning');
+        return;
+      }
+      let hostLabel = 'Custom RSS';
+      try {
+        hostLabel = new URL(checked.url).hostname.replace(/^www\./, '');
+      } catch {
+        // ignore
+      }
+      const created = addFeedSubscription({
+        provider: 'custom_rss',
+        section: 'custom',
+        label: (newLabel.trim() || `RSS · ${hostLabel}`).slice(0, 120),
+        feedUrl: checked.url,
+        enabled: true,
+      });
+      setNewFeedUrl('');
+      setNewLabel('');
+      void handleSyncSubscriptions([created], created.id);
+      return;
+    }
+
     const query = newQuery.trim();
     if (selectedPreset.supportsQuery && !query) {
       notify(
@@ -441,6 +695,11 @@ export function FeedsPage() {
   const showPaywallNote =
     providerFilter === 'all' || providerFilter === 'wsj' || providerFilter === 'bloomberg';
 
+  const itemById = useMemo(
+    () => new Map(feedItems.map((item) => [item.id, item])),
+    [feedItems]
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -456,7 +715,7 @@ export function FeedsPage() {
               </span>
             </Button>
             <Button
-              variant="primary"
+              variant={feedItems.length === 0 ? 'primary' : 'secondary'}
               disabled={syncing}
               onClick={() => void handleSyncSubscriptions(subscriptions)}
             >
@@ -467,47 +726,359 @@ export function FeedsPage() {
               )}
               {syncing ? t.feeds.refreshing : t.feeds.refreshAll}
             </Button>
+            {feedItems.length > 0 && (
+              <Button
+                variant="primary"
+                disabled={curating}
+                onClick={() => void handleRunCuration()}
+              >
+                {curating ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                {curating ? t.feeds.curating : t.feeds.curateBtn}
+              </Button>
+            )}
           </>
         }
       />
 
+      {/* Horizon Curation Controls Bar */}
+      {feedItems.length > 0 && (
+        <Surface className="p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.feeds.profileLabel}
+                </label>
+                <Select
+                  value={curationConfig.profileId}
+                  onChange={(e) =>
+                    setFeedCurationConfig({ profileId: e.target.value as FeedCurationProfileId })
+                  }
+                  className="h-9 w-full py-1 text-xs sm:w-44"
+                >
+                  {PROFILE_IDS.map((pid) => (
+                    <option key={pid} value={pid}>
+                      {lang === 'zh'
+                        ? FEED_CURATION_PROFILES[pid].nameZh
+                        : FEED_CURATION_PROFILES[pid].nameEn}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.feeds.minScoreLabel}
+                </label>
+                <Select
+                  value={String(curationConfig.minScore)}
+                  onChange={(e) =>
+                    setFeedCurationConfig({ minScore: Number(e.target.value) })
+                  }
+                  className="h-9 w-full py-1 text-xs font-mono tabular-nums sm:w-28"
+                >
+                  {MIN_SCORE_OPTIONS.map((val) => (
+                    <option key={val} value={val}>
+                      {val}.0+ / 10
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.feeds.briefingLangLabel}
+                </label>
+                <Select
+                  value={curationConfig.language}
+                  onChange={(e) =>
+                    setFeedCurationConfig({
+                      language: e.target.value === 'zh' ? 'zh' : 'en',
+                    })
+                  }
+                  className="h-9 w-full py-1 text-xs sm:w-32"
+                >
+                  <option value="en">English</option>
+                  <option value="zh">简体中文</option>
+                </Select>
+              </div>
+
+              <div className="sm:col-span-2 lg:w-64">
+                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.feeds.focusLabel}
+                </label>
+                <Input
+                  value={curationConfig.focusKeywords}
+                  onChange={(e) => setFeedCurationConfig({ focusKeywords: e.target.value })}
+                  placeholder={t.feeds.focusPlaceholder}
+                  className="h-9 py-1 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {!aiSettingsLoading && !aiSettings.hasApiKey ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>{t.feeds.noAiKeyHint}</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate({ to: '/settings' })}
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    {t.feeds.openAiSettings}
+                  </Button>
+                </div>
+              ) : (
+                <span>
+                  {lang === 'zh'
+                    ? FEED_CURATION_PROFILES[curationConfig.profileId].descZh
+                    : FEED_CURATION_PROFILES[curationConfig.profileId].descEn}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {curating && (
+            <div className="mt-3 flex items-center gap-2 border-t border-[#E4E7EC] pt-3 text-xs text-[#1D4ED8] dark:border-[#1E293B] dark:text-[#60A5FA]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <span>
+                {curationStage === 'score'
+                  ? t.feeds.curatingStepScore
+                  : t.feeds.curatingStepBrief}
+              </span>
+            </div>
+          )}
+
+          {curationError && !curating && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#FECACA] pt-3 text-xs text-[#B91C1C] dark:border-[#7F1D1D] dark:text-[#F87171]">
+              <span>{curationError}</span>
+              <Button variant="secondary" size="sm" onClick={() => void handleRunCuration()}>
+                <RefreshCw className="h-3 w-3" />
+                {t.feeds.curateBtn}
+              </Button>
+            </div>
+          )}
+        </Surface>
+      )}
+
+      {/* Daily Editorial Briefing Panel */}
+      {briefing && (
+        <Surface className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+                <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  {lang === 'zh'
+                    ? FEED_CURATION_PROFILES[briefing.profileId].nameZh
+                    : FEED_CURATION_PROFILES[briefing.profileId].nameEn}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {formatDateTimeInTz(briefing.generatedAt, data.timezone)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {briefing.totalScanned} {t.feeds.scannedLabel}
+                </span>
+                {briefing.mergedDuplicates > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-[11px] tabular-nums">
+                      {briefing.mergedDuplicates} {t.feeds.mergedDupLabel}
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {briefing.highlights.length} {t.feeds.selectedPicksLabel}
+                </span>
+              </div>
+              <h2 className="font-display text-lg font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                {t.feeds.briefingTitle}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {briefing.highlights.length > 0 && (
+                <Button variant="secondary" size="sm" onClick={handleDraftRoundupFromBriefing}>
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  {t.feeds.draftBriefingPost}
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setBriefingCollapsed((v) => !v)}
+              >
+                {briefingCollapsed ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                )}
+                {briefingCollapsed ? t.feeds.briefingExpand : t.feeds.briefingCollapse}
+              </Button>
+            </div>
+          </div>
+
+          {!briefingCollapsed && (
+            <div className="mt-3 space-y-4">
+              <p className="text-sm leading-relaxed text-[#344054] dark:text-[#CBD5E1]">
+                {briefing.overview}
+              </p>
+
+              {briefing.highlights.length > 0 && (
+                <div className="divide-y divide-[#E4E7EC] border-t border-[#E4E7EC] dark:divide-[#1E293B] dark:border-[#1E293B]">
+                  {briefing.highlights.map((h, idx) => {
+                    const matchedItem = itemById.get(h.itemId);
+                    const href = safeExternalUrl(h.url);
+                    return (
+                      <div
+                        key={h.itemId}
+                        className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="font-mono text-xs font-semibold text-[#1D4ED8] tabular-nums dark:text-[#60A5FA]">
+                              {String(idx + 1).padStart(2, '0')}.
+                            </span>
+                            {href ? (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-sm font-semibold text-[#101828] hover:text-[#1D4ED8] dark:text-[#F8FAFC] dark:hover:text-[#60A5FA]"
+                              >
+                                {h.headline}
+                              </a>
+                            ) : (
+                              <span className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                                {h.headline}
+                              </span>
+                            )}
+                            <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                              {h.sourceName}
+                            </span>
+                            <span aria-hidden="true" className="text-xs text-[#98A2B3]">
+                              ·
+                            </span>
+                            <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-[#4ADE80]">
+                              {h.score.toFixed(1)}/10
+                            </span>
+                          </div>
+                          {h.takeaway && (
+                            <p className="text-xs leading-relaxed text-[#475467] dark:text-[#94A3B8]">
+                              {h.takeaway}
+                            </p>
+                          )}
+                          {h.contentAngle && (
+                            <p className="text-xs text-[#344054] dark:text-[#CBD5E1]">
+                              <span className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                                {t.feeds.contentAngleLabel}:{' '}
+                              </span>
+                              {h.contentAngle}
+                            </p>
+                          )}
+                        </div>
+
+                        {matchedItem && (
+                          <div className="shrink-0">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleCreatePost(matchedItem)}
+                            >
+                              <FilePlus2 className="h-3.5 w-3.5" />
+                              {t.feeds.createPost}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </Surface>
+      )}
+
       {/* Filter & Search Toolbar */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
-            <button
-              type="button"
-              onClick={() => setProviderFilter('all')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                providerFilter === 'all'
-                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
-              )}
-            >
-              {t.feeds.allSources}
-              <span className="font-mono text-[11px] opacity-65 tabular-nums">
-                {countsByProvider.all}
-              </span>
-            </button>
-            {PROVIDERS.map((p) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
               <button
-                key={p}
                 type="button"
-                onClick={() => setProviderFilter(p)}
+                onClick={() => {
+                  userToggledViewRef.current = true;
+                  setViewMode('ranked');
+                }}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                  providerFilter === p
+                  'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                  viewMode === 'ranked'
                     ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
                     : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
                 )}
               >
-                {FEED_PROVIDER_META[p].shortName}
+                {t.feeds.viewRanked}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  userToggledViewRef.current = true;
+                  setViewMode('chronological');
+                }}
+                className={cn(
+                  'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                  viewMode === 'chronological'
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                )}
+              >
+                {t.feeds.viewChronological}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
+              <button
+                type="button"
+                onClick={() => setProviderFilter('all')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                  providerFilter === 'all'
+                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                )}
+              >
+                {t.feeds.allSources}
                 <span className="font-mono text-[11px] opacity-65 tabular-nums">
-                  {countsByProvider[p]}
+                  {countsByProvider.all}
                 </span>
               </button>
-            ))}
+              {PROVIDERS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setProviderFilter(p)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                    providerFilter === p
+                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                  )}
+                >
+                  {FEED_PROVIDER_META[p].shortName}
+                  <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                    {countsByProvider[p]}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -597,7 +1168,35 @@ export function FeedsPage() {
           }
         />
       ) : filteredItems.length === 0 ? (
-        <EmptyState title={t.feeds.noMatchesTitle} description={t.feeds.noMatchesDesc} />
+        viewMode === 'ranked' ? (
+          <EmptyState
+            title={t.feeds.rankedEmptyTitle}
+            description={t.feeds.rankedEmptyDesc}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    userToggledViewRef.current = true;
+                    setViewMode('chronological');
+                  }}
+                >
+                  {t.feeds.viewChronological}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={curating}
+                  onClick={() => void handleRunCuration()}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {t.feeds.curateBtn}
+                </Button>
+              </div>
+            }
+          />
+        ) : (
+          <EmptyState title={t.feeds.noMatchesTitle} description={t.feeds.noMatchesDesc} />
+        )
       ) : (
         <Surface className="overflow-hidden">
           <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
@@ -609,8 +1208,14 @@ export function FeedsPage() {
             const tr = translations[item.id];
             const showingTranslated = Boolean(tr && tr.showTranslated);
             const displayTitle = showingTranslated && tr?.title ? tr.title : item.title;
-            const displaySummary = showingTranslated && tr ? tr.summary : item.summary;
+            const preferredSummary = item.aiSummary || item.summary;
+            const displaySummary = showingTranslated && tr ? tr.summary : preferredSummary;
             const isTranslating = translatingId === item.id;
+
+            const currentShort = FEED_PROVIDER_META[item.provider].shortName;
+            const otherMerged = (item.mergedSources ?? []).filter(
+              (s) => s !== currentShort && s !== item.sourceName
+            );
 
             return (
               <article
@@ -622,15 +1227,22 @@ export function FeedsPage() {
                     {/* Quiet inline metadata kicker */}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
                       <span className="font-semibold text-[#101828] dark:text-[#E2E8F0]">
-                        {FEED_PROVIDER_META[item.provider].shortName}
+                        {currentShort}
                       </span>
-                      {item.sourceName &&
-                        item.sourceName !== FEED_PROVIDER_META[item.provider].shortName && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate max-w-[180px]">{item.sourceName}</span>
-                          </>
-                        )}
+                      {item.sourceName && item.sourceName !== currentShort && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate max-w-[180px]">{item.sourceName}</span>
+                        </>
+                      )}
+                      {otherMerged.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#475467] dark:text-[#CBD5E1]">
+                            {t.feeds.mergedSourcesPrefix} {otherMerged.join(', ')}
+                          </span>
+                        </>
+                      )}
                       {item.author && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -660,6 +1272,23 @@ export function FeedsPage() {
                           </span>
                         </>
                       )}
+                      {typeof item.score === 'number' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={cn(
+                              'font-mono text-[11px] font-semibold tabular-nums',
+                              item.score >= 8
+                                ? 'text-[#15803D] dark:text-[#4ADE80]'
+                                : item.score >= 6.5
+                                  ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                                  : 'text-[#667085] dark:text-[#94A3B8]'
+                            )}
+                          >
+                            {t.feeds.scoreLabel} {item.score.toFixed(1)}/10
+                          </span>
+                        </>
+                      )}
                       {showingTranslated && tr && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -686,12 +1315,72 @@ export function FeedsPage() {
                       )}
                     </h2>
 
-                    {/* Plain-text summary */}
+                    {/* Plain-text or curated summary */}
                     {displaySummary && (
                       <p className="line-clamp-3 text-sm leading-relaxed text-[#475467] dark:text-[#94A3B8]">
                         {displaySummary}
                       </p>
                     )}
+
+                    {/* Curated Why Now / Content Angle / Rubric Rationale */}
+                    {(item.whyNow || item.contentAngle || item.scoreReason) && (
+                      <div className="mt-2 space-y-1 rounded-lg bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#344054] dark:bg-[#0F172A]/70 dark:text-[#CBD5E1]">
+                        {item.scoreReason && !item.whyNow && (
+                          <p className="text-[#475467] dark:text-[#94A3B8]">{item.scoreReason}</p>
+                        )}
+                        {item.whyNow && (
+                          <p>
+                            <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                              {t.feeds.whyNowLabel}:{' '}
+                            </span>
+                            {item.whyNow}
+                          </p>
+                        )}
+                        {item.contentAngle && (
+                          <p>
+                            <span className="font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                              {t.feeds.contentAngleLabel}:{' '}
+                            </span>
+                            {item.contentAngle}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Quiet inline tags & related duplicate coverage links */}
+                    {(item.tags?.length || item.relatedUrls?.length) ? (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+                        {item.tags && item.tags.length > 0 && (
+                          <span>
+                            {item.tags.map((tag, idx) => (
+                              <span key={tag}>
+                                {idx > 0 && <span className="mx-1.5 text-[#CBD5E1] dark:text-[#475569]">·</span>}
+                                #{tag}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                        {item.relatedUrls && item.relatedUrls.length > 0 && (
+                          <span className="flex flex-wrap items-center gap-x-2">
+                            {item.relatedUrls.map((rel) => {
+                              const safeRel = safeExternalUrl(rel.url);
+                              if (!safeRel) return null;
+                              return (
+                                <a
+                                  key={rel.url}
+                                  href={safeRel}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline decoration-[#D0D5DD] underline-offset-2 hover:text-[#1D4ED8] dark:decoration-[#334155] dark:hover:text-[#60A5FA]"
+                                >
+                                  {rel.source}
+                                </a>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
 
                   <FeedArticleThumbnail
@@ -842,22 +1531,37 @@ export function FeedsPage() {
                   ))}
                 </Select>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                  {t.feeds.sectionLabel}
-                </label>
-                <Select
-                  value={selectedPreset?.section ?? ''}
-                  onChange={(e) => setNewSection(e.target.value)}
-                  className="w-full"
-                >
-                  {availableSections.map((sec) => (
-                    <option key={sec.section} value={sec.section}>
-                      {lang === 'zh' ? sec.labelZh : sec.labelEn}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              {newProvider === 'custom_rss' ? (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                    {t.feeds.customUrlLabel}
+                  </label>
+                  <Input
+                    type="url"
+                    value={newFeedUrl}
+                    onChange={(e) => setNewFeedUrl(e.target.value)}
+                    placeholder={t.feeds.customUrlPlaceholder}
+                    required
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                    {t.feeds.sectionLabel}
+                  </label>
+                  <Select
+                    value={selectedPreset?.section ?? ''}
+                    onChange={(e) => setNewSection(e.target.value)}
+                    className="w-full"
+                  >
+                    {availableSections.map((sec) => (
+                      <option key={sec.section} value={sec.section}>
+                        {lang === 'zh' ? sec.labelZh : sec.labelEn}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -967,6 +1671,12 @@ export function FeedsPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#667085] dark:text-[#94A3B8]">
                             <span>{FEED_PROVIDER_META[sub.provider].shortName}</span>
+                            {sub.feedUrl && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate max-w-[240px]">{sub.feedUrl}</span>
+                              </>
+                            )}
                             {sub.query && (
                               <>
                                 <span aria-hidden="true">·</span>

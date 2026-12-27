@@ -438,14 +438,19 @@ function resolveEndpointUrl(provider?: AiProviderId, baseUrl?: string): string {
   return DEFAULT_AI_ENDPOINT_URL;
 }
 
-export async function runDeepSeekAiAssist(params: {
+export async function completeWithConfiguredAi(params: {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
   provider?: AiProviderId;
-  input: AiAssistInput;
+  system: string;
+  user: string;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  jsonMode?: boolean;
 }): Promise<
-  | { ok: true; result: AiAssistOutput }
+  | { ok: true; text: string; model: string }
   | { ok: false; status: number; error: string }
 > {
   const apiKey = params.apiKey?.trim();
@@ -460,10 +465,13 @@ export async function runDeepSeekAiAssist(params: {
   const provider = params.provider ?? DEFAULT_AI_PROVIDER;
   const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
   const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
-  const { system, user } = buildPrompts(params.input);
+  const temperature = params.temperature ?? 0.3;
+  const maxTokens = params.maxTokens ?? 2048;
+  const timeoutMs = params.timeoutMs ?? 25_000;
+  const wantJson = params.jsonMode !== false;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25_000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   const invokeCompletion = async (includeResponseFormat: boolean) => {
     if (provider === 'claude') {
@@ -477,20 +485,20 @@ export async function runDeepSeekAiAssist(params: {
         },
         body: JSON.stringify({
           model,
-          max_tokens: 2048,
-          temperature: params.input.action === 'translate' ? 0.2 : 0.6,
-          system,
-          messages: [{ role: 'user', content: user }],
+          max_tokens: maxTokens,
+          temperature,
+          system: params.system,
+          messages: [{ role: 'user', content: params.user }],
         }),
       });
     }
     const bodyPayload: Record<string, unknown> = {
       model,
-      temperature: params.input.action === 'translate' ? 0.2 : 0.6,
-      max_tokens: 2048,
+      temperature,
+      max_tokens: maxTokens,
       messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
+        { role: 'system', content: params.system },
+        { role: 'user', content: params.user },
       ],
     };
     if (includeResponseFormat) {
@@ -508,9 +516,9 @@ export async function runDeepSeekAiAssist(params: {
   };
 
   try {
-    let response = await invokeCompletion(true);
+    let response = await invokeCompletion(wantJson);
 
-    if (provider !== 'claude' && response.status === 400) {
+    if (wantJson && provider !== 'claude' && response.status === 400) {
       const errPreview = (await response.clone().text().catch(() => '')).toLowerCase();
       if (errPreview.includes('response_format') || errPreview.includes('json_object')) {
         response = await invokeCompletion(false);
@@ -566,24 +574,10 @@ export async function runDeepSeekAiAssist(params: {
       };
     }
 
-    const parsed = parseJsonResponse(rawText, params.input);
-    const boundedTitle =
-      params.input.titleLimit !== null
-        ? parsed.title.slice(0, params.input.titleLimit)
-        : parsed.title.slice(0, 300);
-    const boundedBody =
-      params.input.bodyLimit !== null && params.input.action === 'shorten'
-        ? parsed.body.slice(0, params.input.bodyLimit)
-        : parsed.body.slice(0, 25000);
-
     return {
       ok: true,
-      result: {
-        title: boundedTitle,
-        body: boundedBody,
-        hashtags: parsed.hashtags,
-        model: payload.model || model,
-      },
+      text: rawText,
+      model: payload.model || model,
     };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -597,6 +591,55 @@ export async function runDeepSeekAiAssist(params: {
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+export async function runDeepSeekAiAssist(params: {
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+  provider?: AiProviderId;
+  input: AiAssistInput;
+}): Promise<
+  | { ok: true; result: AiAssistOutput }
+  | { ok: false; status: number; error: string }
+> {
+  const { system, user } = buildPrompts(params.input);
+  const completed = await completeWithConfiguredAi({
+    apiKey: params.apiKey,
+    model: params.model,
+    baseUrl: params.baseUrl,
+    provider: params.provider,
+    system,
+    user,
+    temperature: params.input.action === 'translate' ? 0.2 : 0.6,
+    maxTokens: 2048,
+    timeoutMs: 25_000,
+    jsonMode: true,
+  });
+
+  if (!completed.ok) {
+    return completed;
+  }
+
+  const parsed = parseJsonResponse(completed.text, params.input);
+  const boundedTitle =
+    params.input.titleLimit !== null
+      ? parsed.title.slice(0, params.input.titleLimit)
+      : parsed.title.slice(0, 300);
+  const boundedBody =
+    params.input.bodyLimit !== null && params.input.action === 'shorten'
+      ? parsed.body.slice(0, params.input.bodyLimit)
+      : parsed.body.slice(0, 25000);
+
+  return {
+    ok: true,
+    result: {
+      title: boundedTitle,
+      body: boundedBody,
+      hashtags: parsed.hashtags,
+      model: completed.model,
+    },
+  };
 }
 
 export async function testAiModelConnection(params: {

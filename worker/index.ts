@@ -21,6 +21,7 @@ import {
 } from '../shared/deepseekAssist';
 import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from '../shared/aiCrypto';
 import { fetchNewsFeed, validateFeedFetchRequest } from '../shared/newsFeeds';
+import { runFeedCurationPipeline, validateFeedCurateRequest } from '../shared/feedCuration';
 
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -1829,6 +1830,21 @@ export default {
       if (Array.isArray(input.feedItems)) {
         sanitized.feedItems = input.feedItems.slice(0, 250);
       }
+      if (input.feedCurationConfig !== undefined && input.feedCurationConfig !== null) {
+        if (typeof input.feedCurationConfig !== 'object' || Array.isArray(input.feedCurationConfig)) {
+          return jsonResponse({ error: 'Field "feedCurationConfig" must be an object.' }, 400);
+        }
+        sanitized.feedCurationConfig = input.feedCurationConfig;
+      }
+      if (input.feedBriefing !== undefined) {
+        if (
+          input.feedBriefing !== null &&
+          (typeof input.feedBriefing !== 'object' || Array.isArray(input.feedBriefing))
+        ) {
+          return jsonResponse({ error: 'Field "feedBriefing" must be an object or null.' }, 400);
+        }
+        sanitized.feedBriefing = input.feedBriefing;
+      }
       const stateJson = JSON.stringify(sanitized);
       if (stateJson.length > MAX_WORKSPACE_BYTES) {
         return jsonResponse({ error: 'Workspace data exceeds the 2 MB limit.' }, 413);
@@ -2763,6 +2779,57 @@ export default {
       }
       const results = await Promise.all(parsed.subscriptions.map((sub) => fetchNewsFeed(sub)));
       return jsonResponse({ ok: true, results }, 200, { 'cache-control': 'no-store' });
+    }
+
+    // Horizon-inspired slim 2-pass feed curation (scoring, event deduplication, creator angles & daily briefing)
+    if (url.pathname === '/api/feeds/curate' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const parsed = validateFeedCurateRequest(rawBody);
+      if (!parsed.ok) {
+        return jsonResponse({ error: parsed.error }, 400);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const settingsRow = await env.DB.prepare(
+        'SELECT provider, base_url, model, api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+        }>();
+      const provider: AiProviderId =
+        settingsRow && isAiProviderId(settingsRow.provider) ? settingsRow.provider : 'deepseek';
+      const decryptedKey = settingsRow?.api_key_encrypted
+        ? await decryptAiSecret(settingsRow.api_key_encrypted, env.BETTER_AUTH_SECRET)
+        : null;
+      const out = await runFeedCurationPipeline({
+        apiKey: decryptedKey ?? undefined,
+        provider,
+        baseUrl: settingsRow?.base_url,
+        model: settingsRow?.model,
+        input: parsed.data,
+      });
+      if (!out.ok) {
+        return jsonResponse({ error: out.error }, out.status, { 'cache-control': 'no-store' });
+      }
+      return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
     }
 
     // Delegate all non-API routes to Workers Static Assets (SPA fallback handled by wrangler.jsonc)

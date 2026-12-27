@@ -27,6 +27,7 @@ import {
 } from './shared/deepseekAssist';
 import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from './shared/aiCrypto';
 import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
+import { runFeedCurationPipeline, validateFeedCurateRequest } from './shared/feedCuration';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -1423,6 +1424,23 @@ async function startServer(): Promise<void> {
     if (Array.isArray(input.feedItems)) {
       sanitized.feedItems = input.feedItems.slice(0, 250);
     }
+    if (input.feedCurationConfig !== undefined && input.feedCurationConfig !== null) {
+      if (typeof input.feedCurationConfig !== 'object' || Array.isArray(input.feedCurationConfig)) {
+        res.status(400).json({ error: 'Field "feedCurationConfig" must be an object.' });
+        return;
+      }
+      sanitized.feedCurationConfig = input.feedCurationConfig;
+    }
+    if (input.feedBriefing !== undefined) {
+      if (
+        input.feedBriefing !== null &&
+        (typeof input.feedBriefing !== 'object' || Array.isArray(input.feedBriefing))
+      ) {
+        res.status(400).json({ error: 'Field "feedBriefing" must be an object or null.' });
+        return;
+      }
+      sanitized.feedBriefing = input.feedBriefing;
+    }
     const stateJson = JSON.stringify(sanitized);
     if (stateJson.length > MAX_WORKSPACE_BYTES) {
       res.status(413).json({ error: 'Workspace data exceeds the 2 MB limit.' });
@@ -2217,6 +2235,55 @@ async function startServer(): Promise<void> {
     const results = await Promise.all(parsed.subscriptions.map((sub) => fetchNewsFeed(sub)));
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, results });
+  });
+
+  // Horizon-inspired slim 2-pass feed curation (scoring, event deduplication, creator angles & daily briefing)
+  app.post('/api/feeds/curate', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const parsed = validateFeedCurateRequest(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const settingsRow = sqlite
+      .prepare(
+        'SELECT provider, base_url, model, api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?'
+      )
+      .get(wsId) as
+      | {
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+        }
+      | undefined;
+    const provider: AiProviderId =
+      settingsRow && isAiProviderId(settingsRow.provider) ? settingsRow.provider : 'deepseek';
+    const decryptedKey = settingsRow?.api_key_encrypted
+      ? await decryptAiSecret(settingsRow.api_key_encrypted, authSecret)
+      : null;
+    const out = await runFeedCurationPipeline({
+      apiKey: decryptedKey ?? undefined,
+      provider,
+      baseUrl: settingsRow?.base_url,
+      model: settingsRow?.model,
+      input: parsed.data,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    if (!out.ok) {
+      res.status(out.status).json({ error: out.error });
+      return;
+    }
+    res.json({ ok: true, ...out.result });
   });
 
   // API 404 fallback

@@ -8,6 +8,8 @@ import {
   PLATFORM_VALUES,
   type DeclarativeSelectorConfig,
   type FeedArticleItem,
+  type FeedBriefingDigest,
+  type FeedCurationConfig,
   type FeedSubscriptionConfig,
   type HandoffTokenRecord,
   type MasterPost,
@@ -23,7 +25,15 @@ import {
   type WorkspaceState,
   type WorkTask,
 } from './schemas';
-import { DEFAULT_FEED_SUBSCRIPTIONS, type SingleFeedFetchResult } from '../../shared/newsFeeds';
+import {
+  DEFAULT_FEED_SUBSCRIPTIONS,
+  mergeCrossSourceFeedItems,
+  type SingleFeedFetchResult,
+} from '../../shared/newsFeeds';
+import {
+  DEFAULT_FEED_CURATION_CONFIG,
+  type FeedCurateResult,
+} from '../../shared/feedCuration';
 import { createEmptyWorkspace, createSeedWorkspace } from './seedData';
 import {
   fetchWorkspaceSnapshot,
@@ -190,7 +200,15 @@ interface WorkspaceContextValue {
   updateFeedSubscription: (subId: string, patch: Partial<FeedSubscriptionConfig>) => void;
   deleteFeedSubscription: (subId: string) => void;
   resetFeedSubscriptions: () => void;
-  applyFeedFetchResults: (results: SingleFeedFetchResult[]) => { added: number; updated: number; failed: number };
+  applyFeedFetchResults: (results: SingleFeedFetchResult[]) => {
+    added: number;
+    updated: number;
+    failed: number;
+    urlMerged: number;
+  };
+  setFeedCurationConfig: (patch: Partial<FeedCurationConfig>) => void;
+  applyFeedCurationResults: (result: FeedCurateResult) => void;
+  clearFeedBriefing: () => void;
   dismissFeedItem: (itemId: string) => void;
   clearFeedItems: (subscriptionId?: string) => void;
   resetWorkspace: () => void;
@@ -1251,6 +1269,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         let added = 0;
         let updated = 0;
         let failed = 0;
+        let urlMerged = 0;
         commit((prev) => {
           const baseSubs = prev.feedSubscriptions ?? DEFAULT_FEED_SUBSCRIPTIONS;
           const resultMap = new Map(results.map((r) => [r.subscriptionId, r]));
@@ -1283,6 +1302,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   id: old.id,
                   summary: item.summary || old.summary,
                   thumbnailUrl: item.thumbnailUrl || old.thumbnailUrl,
+                  mergedSources: old.mergedSources,
+                  relatedUrls: old.relatedUrls,
+                  score: old.score,
+                  scoreReason: old.scoreReason,
+                  aiSummary: old.aiSummary,
+                  tags: old.tags,
+                  profileId: old.profileId,
+                  whyNow: old.whyNow,
+                  contentAngle: old.contentAngle,
+                  clusterDuplicateCount: old.clusterDuplicateCount,
+                  curatedAt: old.curatedAt,
                 });
                 updated++;
               } else {
@@ -1292,7 +1322,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
           }
 
-          const merged = Array.from(byKey.values())
+          const deduped = mergeCrossSourceFeedItems(Array.from(byKey.values()));
+          urlMerged = deduped.mergedCount;
+          const merged = deduped.items
             .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
             .slice(0, 220);
 
@@ -1302,12 +1334,68 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             feedItems: merged,
           };
         });
-        return { added, updated, failed };
+        return { added, updated, failed, urlMerged };
+      },
+      setFeedCurationConfig: (patch) => {
+        commit((prev) => ({
+          ...prev,
+          feedCurationConfig: {
+            ...(prev.feedCurationConfig ?? DEFAULT_FEED_CURATION_CONFIG),
+            ...patch,
+          },
+        }));
+      },
+      applyFeedCurationResults: (result) => {
+        commit((prev) => {
+          const updatesById = new Map(result.curatedItems.map((u) => [u.id, u]));
+          const droppedIds = new Set(Object.keys(result.droppedDuplicateMap));
+          const nextItems: FeedArticleItem[] = [];
+          for (const item of prev.feedItems ?? []) {
+            if (droppedIds.has(item.id)) continue;
+            const upd = updatesById.get(item.id);
+            if (!upd) {
+              nextItems.push(item);
+              continue;
+            }
+            nextItems.push({
+              ...item,
+              score: upd.score,
+              scoreReason: upd.scoreReason,
+              aiSummary: upd.aiSummary,
+              tags: upd.tags,
+              profileId: upd.profileId,
+              whyNow: upd.whyNow ?? item.whyNow,
+              contentAngle: upd.contentAngle ?? item.contentAngle,
+              mergedSources: upd.mergedSources ?? item.mergedSources,
+              relatedUrls: upd.relatedUrls ?? item.relatedUrls,
+              clusterDuplicateCount: upd.clusterDuplicateCount ?? item.clusterDuplicateCount,
+              curatedAt: upd.curatedAt,
+            });
+          }
+          const nextBriefing: FeedBriefingDigest = result.briefing;
+          return {
+            ...prev,
+            feedItems: nextItems,
+            feedBriefing: nextBriefing,
+          };
+        });
+      },
+      clearFeedBriefing: () => {
+        commit((prev) => ({
+          ...prev,
+          feedBriefing: null,
+        }));
       },
       dismissFeedItem: (itemId) => {
         commit((prev) => ({
           ...prev,
           feedItems: (prev.feedItems ?? []).filter((item) => item.id !== itemId),
+          feedBriefing: prev.feedBriefing
+            ? {
+                ...prev.feedBriefing,
+                highlights: prev.feedBriefing.highlights.filter((h) => h.itemId !== itemId),
+              }
+            : null,
         }));
       },
       clearFeedItems: (subscriptionId) => {
@@ -1316,6 +1404,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           feedItems: subscriptionId
             ? (prev.feedItems ?? []).filter((item) => item.subscriptionId !== subscriptionId)
             : [],
+          feedBriefing: subscriptionId ? prev.feedBriefing : null,
         }));
         notify(subscriptionId ? 'Cleared items for this feed' : 'Cleared feed inbox');
       },

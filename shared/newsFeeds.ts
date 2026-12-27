@@ -1,10 +1,24 @@
-export type FeedProvider = 'wsj' | 'bloomberg' | 'hacker_news' | 'google_trends' | 'github_trending';
+export type FeedProvider =
+  | 'wsj'
+  | 'bloomberg'
+  | 'hacker_news'
+  | 'google_trends'
+  | 'github_trending'
+  | 'custom_rss';
+
+export type FeedCurationProfileId = 'ai_creator' | 'tech_news' | 'finance_news';
+
+export interface FeedRelatedLink {
+  source: string;
+  url: string;
+}
 
 export interface FeedSubscriptionConfig {
   id: string;
   provider: FeedProvider;
   section: string;
   label: string;
+  feedUrl?: string;
   query?: string;
   minPoints?: number;
   enabled: boolean;
@@ -29,6 +43,18 @@ export interface FeedArticleItem {
   fetchedAt: string;
   points?: number;
   commentsCount?: number;
+  // Horizon-style cross-source & AI curation fields
+  mergedSources?: string[];
+  relatedUrls?: FeedRelatedLink[];
+  score?: number;
+  scoreReason?: string;
+  aiSummary?: string;
+  tags?: string[];
+  profileId?: FeedCurationProfileId;
+  whyNow?: string;
+  contentAngle?: string;
+  clusterDuplicateCount?: number;
+  curatedAt?: string;
 }
 
 export interface FeedSectionPreset {
@@ -80,6 +106,11 @@ export const FEED_PROVIDER_META: Record<
     nameEn: 'GitHub Trending',
     nameZh: 'GitHub 热门仓库',
     shortName: 'GitHub',
+  },
+  custom_rss: {
+    nameEn: 'Custom RSS / Atom',
+    nameZh: '自定义 RSS / Atom',
+    shortName: 'RSS',
   },
 };
 
@@ -346,6 +377,14 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     labelZh: 'JavaScript · 今日',
     url: 'https://github.com/trending/javascript?since=daily',
   },
+
+  // Custom RSS / Atom
+  {
+    provider: 'custom_rss',
+    section: 'custom',
+    labelEn: 'RSS / Atom Feed URL',
+    labelZh: 'RSS / Atom 订阅链接',
+  },
 ];
 
 export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
@@ -438,6 +477,7 @@ const VALID_PROVIDERS = new Set<FeedProvider>([
   'hacker_news',
   'google_trends',
   'github_trending',
+  'custom_rss',
 ]);
 
 const ALLOWED_FEED_HOSTS = new Set<string>([
@@ -450,6 +490,7 @@ const ALLOWED_FEED_HOSTS = new Set<string>([
 ]);
 
 const MAX_FEED_BYTES = 1_500_000;
+const MAX_CUSTOM_FEED_BYTES = 2_000_000;
 const MAX_ITEMS_PER_FEED = 20;
 const MAX_SUBSCRIPTIONS_PER_FETCH = 12;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -460,6 +501,22 @@ const BLOOMBERG_THUMB_CACHE_MAX = 200;
 const BLOOMBERG_THUMB_HIT_TTL_MS = 24 * 60 * 60 * 1000;
 const BLOOMBERG_THUMB_MISS_TTL_MS = 15 * 60 * 1000;
 const MICROLINK_COOLDOWN_MS = 30 * 60 * 1000;
+
+const TRACKING_QUERY_PARAMS = new Set<string>([
+  '_ga',
+  'dclid',
+  'fbclid',
+  'gclid',
+  'igshid',
+  'li_fat_id',
+  'mc_cid',
+  'mc_eid',
+  'msclkid',
+  'ref',
+  'ttclid',
+  'twclid',
+  'vero_id',
+]);
 
 const ALLOWED_BLOOMBERG_IMAGE_HOSTS = new Set<string>([
   'assets.bwbx.io',
@@ -474,6 +531,86 @@ export function isValidFeedProvider(val: unknown): val is FeedProvider {
   return typeof val === 'string' && VALID_PROVIDERS.has(val as FeedProvider);
 }
 
+function isDisallowedFeedIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const octets = m.slice(1).map((part) => Number(part));
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 192 && b === 0) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isDisallowedPublicFeedHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa') ||
+    host.endsWith('.arpa') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    return true;
+  }
+  if (isDisallowedFeedIpv4(host)) {
+    return true;
+  }
+  if (host.includes(':')) {
+    // Reject literal IPv6 endpoints (loopback ::1, ULA fc00::/7, link-local fe80::/10, IPv4-mapped)
+    return true;
+  }
+  if (!host.includes('.')) {
+    return true;
+  }
+  return false;
+}
+
+export function validatePublicFeedUrl(
+  raw: unknown
+): { ok: true; url: string } | { ok: false; error: string } {
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Custom RSS feed URL is required.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 800) {
+    return { ok: false, error: 'Custom RSS feed URL must be between 1 and 800 characters.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Enter a valid http:// or https:// RSS feed URL.' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Feed URL must use http:// or https://.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Feed URL must not contain embedded credentials.' };
+  }
+  if (parsed.port) {
+    const portNum = Number(parsed.port);
+    if (!Number.isInteger(portNum) || (portNum !== 80 && portNum !== 443)) {
+      return { ok: false, error: 'Custom feed URL must use standard port 80 or 443.' };
+    }
+  }
+  if (isDisallowedPublicFeedHostname(parsed.hostname)) {
+    return { ok: false, error: 'Custom feed host must be a public domain name.' };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
 export function isAllowedFeedFetchUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -484,6 +621,158 @@ export function isAllowedFeedFetchUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function canonicalizeFeedUrlKey(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const scheme = parsed.protocol.toLowerCase();
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const port =
+      (scheme === 'http:' && parsed.port === '80') ||
+      (scheme === 'https:' && parsed.port === '443')
+        ? ''
+        : parsed.port;
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    const keptParams: Array<[string, string]> = [];
+    for (const [key, val] of parsed.searchParams.entries()) {
+      const lowerKey = key.toLowerCase();
+      if (lowerKey.startsWith('utm_') || TRACKING_QUERY_PARAMS.has(lowerKey)) {
+        continue;
+      }
+      keptParams.push([key, val]);
+    }
+    keptParams.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+    const queryStr = keptParams.length > 0
+      ? `?${keptParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`
+      : '';
+    const portPart = port ? `:${port}` : '';
+    return `${scheme}//${host}${portPart}${pathname}${queryStr}`;
+  } catch {
+    return trimmed.toLowerCase().replace(/#.*$/, '').replace(/\/+$/, '');
+  }
+}
+
+function getSourceDisplayTag(item: FeedArticleItem): string {
+  const short = FEED_PROVIDER_META[item.provider].shortName;
+  if (item.provider === 'custom_rss') {
+    return (item.sourceName || item.subscriptionLabel || short).slice(0, 60);
+  }
+  return short;
+}
+
+export function mergeCrossSourceFeedItems(items: FeedArticleItem[]): {
+  items: FeedArticleItem[];
+  mergedCount: number;
+} {
+  const byCanonicalUrl = new Map<string, FeedArticleItem[]>();
+  const passthrough: FeedArticleItem[] = [];
+
+  for (const item of items) {
+    const key = canonicalizeFeedUrlKey(item.url);
+    if (!key) {
+      passthrough.push(item);
+      continue;
+    }
+    const existingGroup = byCanonicalUrl.get(key);
+    if (existingGroup) {
+      existingGroup.push(item);
+    } else {
+      byCanonicalUrl.set(key, [item]);
+    }
+  }
+
+  let mergedCount = 0;
+  const mergedItems: FeedArticleItem[] = [...passthrough];
+
+  for (const group of byCanonicalUrl.values()) {
+    if (group.length === 1) {
+      mergedItems.push(group[0]);
+      continue;
+    }
+    mergedCount += group.length - 1;
+    // Choose primary: scored item first, then richer summary + discussion + engagement, then recency
+    const sorted = [...group].sort((a, b) => {
+      const aScore = typeof a.score === 'number' ? a.score : -1;
+      const bScore = typeof b.score === 'number' ? b.score : -1;
+      if (aScore !== bScore) return bScore - aScore;
+      const aRichness =
+        (a.summary?.length || 0) +
+        (a.discussionUrl ? 220 : 0) +
+        (typeof a.points === 'number' ? 120 : 0) +
+        (a.thumbnailUrl ? 60 : 0);
+      const bRichness =
+        (b.summary?.length || 0) +
+        (b.discussionUrl ? 220 : 0) +
+        (typeof b.points === 'number' ? 120 : 0) +
+        (b.thumbnailUrl ? 60 : 0);
+      if (aRichness !== bRichness) return bRichness - aRichness;
+      return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+    });
+
+    const primary: FeedArticleItem = { ...sorted[0] };
+    const sourceSet = new Set<string>([
+      getSourceDisplayTag(primary),
+      ...(primary.mergedSources ?? []),
+    ]);
+    const relatedMap = new Map<string, FeedRelatedLink>();
+    for (const rel of primary.relatedUrls ?? []) {
+      const k = canonicalizeFeedUrlKey(rel.url);
+      if (k) relatedMap.set(k, rel);
+    }
+
+    for (const dup of sorted.slice(1)) {
+      sourceSet.add(getSourceDisplayTag(dup));
+      for (const s of dup.mergedSources ?? []) {
+        sourceSet.add(s);
+      }
+      if (!primary.summary && dup.summary) primary.summary = dup.summary;
+      else if (dup.summary && dup.summary.length > primary.summary.length + 40) {
+        primary.summary = dup.summary;
+      }
+      if (!primary.thumbnailUrl && dup.thumbnailUrl) primary.thumbnailUrl = dup.thumbnailUrl;
+      if (!primary.discussionUrl && dup.discussionUrl) primary.discussionUrl = dup.discussionUrl;
+      if (primary.points === undefined && dup.points !== undefined) primary.points = dup.points;
+      if (primary.commentsCount === undefined && dup.commentsCount !== undefined) {
+        primary.commentsCount = dup.commentsCount;
+      }
+      if (!primary.author && dup.author) primary.author = dup.author;
+      if (typeof primary.score !== 'number' && typeof dup.score === 'number') {
+        primary.score = dup.score;
+        primary.scoreReason = dup.scoreReason;
+        primary.aiSummary = dup.aiSummary;
+        primary.tags = dup.tags;
+        primary.profileId = dup.profileId;
+        primary.whyNow = dup.whyNow;
+        primary.contentAngle = dup.contentAngle;
+        primary.curatedAt = dup.curatedAt;
+      }
+      const dupLink = dup.discussionUrl || dup.url;
+      const dupKey = canonicalizeFeedUrlKey(dupLink);
+      if (dupKey && dupKey !== canonicalizeFeedUrlKey(primary.url) && !relatedMap.has(dupKey)) {
+        relatedMap.set(dupKey, {
+          source: getSourceDisplayTag(dup),
+          url: dupLink,
+        });
+      }
+      for (const rel of dup.relatedUrls ?? []) {
+        const rk = canonicalizeFeedUrlKey(rel.url);
+        if (rk && rk !== canonicalizeFeedUrlKey(primary.url) && !relatedMap.has(rk)) {
+          relatedMap.set(rk, rel);
+        }
+      }
+    }
+
+    primary.mergedSources = Array.from(sourceSet).slice(0, 6);
+    if (relatedMap.size > 0) {
+      primary.relatedUrls = Array.from(relatedMap.values()).slice(0, 4);
+    }
+    mergedItems.push(primary);
+  }
+
+  return { items: mergedItems, mergedCount };
 }
 
 function sanitizeArticleUrl(raw: unknown): string | null {
@@ -536,6 +825,37 @@ export function validateFeedFetchRequest(raw: unknown):
       return { ok: false, error: 'Unsupported feed provider.' };
     }
     const provider = obj.provider;
+
+    if (provider === 'custom_rss') {
+      const checkedUrl = validatePublicFeedUrl(obj.feedUrl);
+      if (!checkedUrl.ok) {
+        return { ok: false, error: checkedUrl.error };
+      }
+      let hostLabel = 'Custom RSS';
+      try {
+        hostLabel = new URL(checkedUrl.url).hostname.replace(/^www\./, '');
+      } catch {
+        // ignore
+      }
+      const id =
+        typeof obj.id === 'string' && obj.id.trim()
+          ? obj.id.trim().slice(0, 80)
+          : makeFeedItemId(`custom_rss:${checkedUrl.url}`);
+      const label =
+        typeof obj.label === 'string' && obj.label.trim()
+          ? obj.label.trim().slice(0, 120)
+          : `RSS · ${hostLabel}`.slice(0, 120);
+      out.push({
+        id,
+        provider: 'custom_rss',
+        section: 'custom',
+        label,
+        feedUrl: checkedUrl.url,
+        enabled: true,
+      });
+      continue;
+    }
+
     const section = typeof obj.section === 'string' ? obj.section.trim() : '';
     const preset = FEED_SECTION_PRESETS.find((p) => p.provider === provider && p.section === section);
     if (!preset) {
@@ -575,6 +895,11 @@ export function validateFeedFetchRequest(raw: unknown):
 }
 
 export function buildFeedRequestUrl(sub: FeedSubscriptionConfig): string | null {
+  if (sub.provider === 'custom_rss') {
+    const checked = validatePublicFeedUrl(sub.feedUrl);
+    return checked.ok ? checked.url : null;
+  }
+
   if (
     sub.provider === 'wsj' ||
     sub.provider === 'bloomberg' ||
@@ -674,11 +999,14 @@ function delayMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAllowlistedFeedBody(
+async function fetchFeedBody(
   initialUrl: string,
-  expectXml: boolean
+  expectXml: boolean,
+  isCustomPublicFeed: boolean
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   let lastError = 'Unable to reach news feed.';
+  const maxHops = isCustomPublicFeed ? 5 : 4;
+  const maxBytes = isCustomPublicFeed ? MAX_CUSTOM_FEED_BYTES : MAX_FEED_BYTES;
 
   for (let attempt = 0; attempt < FEED_USER_AGENTS.length; attempt++) {
     if (attempt > 0) {
@@ -687,8 +1015,13 @@ async function fetchAllowlistedFeedBody(
     let currentUrl = initialUrl;
     let shouldRetry = false;
 
-    for (let hop = 0; hop < 4; hop++) {
-      if (!isAllowedFeedFetchUrl(currentUrl)) {
+    for (let hop = 0; hop <= maxHops; hop++) {
+      if (isCustomPublicFeed) {
+        const publicCheck = validatePublicFeedUrl(currentUrl);
+        if (!publicCheck.ok) {
+          return { ok: false, error: `Blocked custom RSS destination: ${publicCheck.error}` };
+        }
+      } else if (!isAllowedFeedFetchUrl(currentUrl)) {
         let blockedHost = 'unknown';
         try {
           blockedHost = new URL(currentUrl).hostname;
@@ -697,6 +1030,7 @@ async function fetchAllowlistedFeedBody(
         }
         return { ok: false, error: `Blocked redirect outside allowed news hosts (${blockedHost}).` };
       }
+
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
       let res: Response;
@@ -721,6 +1055,9 @@ async function fetchAllowlistedFeedBody(
       clearTimeout(timer);
 
       if (res.status >= 300 && res.status < 400) {
+        if (hop === maxHops) {
+          return { ok: false, error: 'Feed exceeded maximum redirect hops.' };
+        }
         const loc = res.headers.get('location');
         if (!loc) return { ok: false, error: `Feed returned redirect (${res.status}) without location.` };
         try {
@@ -738,9 +1075,9 @@ async function fetchAllowlistedFeedBody(
       }
 
       try {
-        const text = await readResponseWithLimit(res, MAX_FEED_BYTES);
-        if (expectXml && !/<(?:rss|feed|channel)\b/i.test(text)) {
-          lastError = 'Feed returned an unexpected HTML page instead of RSS XML.';
+        const text = await readResponseWithLimit(res, maxBytes);
+        if (expectXml && !/<(?:rss|feed|channel|rdf:RDF)\b/i.test(text)) {
+          lastError = 'Feed returned an unexpected HTML page instead of RSS/Atom XML.';
           shouldRetry = attempt === 0;
           break;
         }
@@ -1101,6 +1438,24 @@ async function enrichBloombergThumbnails(items: FeedArticleItem[]): Promise<void
   }
 }
 
+function extractAtomArticleLink(block: string): string {
+  const linkTags = block.match(/<link\b[^>]*>/gi) ?? [];
+  let fallbackHref = '';
+  for (const tag of linkTags) {
+    const hrefMatch = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (!hrefMatch) continue;
+    const href = decodeXmlEntities(hrefMatch[1]).trim();
+    if (!href) continue;
+    const relMatch = /\brel\s*=\s*["']([^"']+)["']/i.exec(tag);
+    const rel = relMatch ? relMatch[1].trim().toLowerCase() : 'alternate';
+    if (rel === 'alternate') return href;
+    if (!fallbackHref && rel !== 'self' && rel !== 'enclosure' && rel !== 'replies') {
+      fallbackHref = href;
+    }
+  }
+  return fallbackHref || extractTagAttr(block, 'link', 'href') || extractTagContent(block, 'link');
+}
+
 function parseRssOrAtomItems(
   xmlRaw: string,
   sub: FeedSubscriptionConfig,
@@ -1111,13 +1466,22 @@ function parseRssOrAtomItems(
   const itemBlocks = extractAllTagBlocks(xml, 'item');
   const isAtom = itemBlocks.length === 0;
   const blocks = isAtom ? extractAllTagBlocks(xml, 'entry') : itemBlocks;
-  const defaultSource = FEED_PROVIDER_META[sub.provider].shortName;
+  let feedLevelTitle = '';
+  if (sub.provider === 'custom_rss') {
+    const firstItemMarker = xml.toLowerCase().indexOf(isAtom ? '<entry' : '<item');
+    const headerSlice = firstItemMarker > 0 ? xml.slice(0, firstItemMarker) : xml.slice(0, 2000);
+    feedLevelTitle = htmlToPlainText(extractTagContent(headerSlice, 'title')).slice(0, 80);
+  }
+  const defaultSource =
+    sub.provider === 'custom_rss'
+      ? feedLevelTitle || sub.label || FEED_PROVIDER_META[sub.provider].shortName
+      : FEED_PROVIDER_META[sub.provider].shortName;
 
   const items: FeedArticleItem[] = [];
   for (const block of blocks) {
     let rawTitle = htmlToPlainText(extractTagContent(block, 'title'));
     let link = isAtom
-      ? extractTagAttr(block, 'link', 'href') || extractTagContent(block, 'link')
+      ? extractAtomArticleLink(block)
       : extractTagContent(block, 'link') || extractTagContent(block, 'guid');
     link = decodeXmlEntities(link).trim();
     const safeUrl = sanitizeArticleUrl(link);
@@ -1160,7 +1524,8 @@ function parseRssOrAtomItems(
         : sanitizeImageUrl(mediaThumb);
 
     const guid = htmlToPlainText(extractTagContent(block, isAtom ? 'id' : 'guid'));
-    const externalKey = `${sub.provider}:${(guid || safeUrl).slice(0, 500)}`;
+    const customScope = sub.provider === 'custom_rss' ? `${sub.id}:` : '';
+    const externalKey = `${sub.provider}:${customScope}${(guid || safeUrl).slice(0, 500)}`;
 
     items.push({
       id: makeFeedItemId(externalKey),
@@ -1427,7 +1792,7 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
   }
 
   const expectXml = sub.provider !== 'hacker_news' && sub.provider !== 'github_trending';
-  const res = await fetchAllowlistedFeedBody(targetUrl, expectXml);
+  const res = await fetchFeedBody(targetUrl, expectXml, sub.provider === 'custom_rss');
   if (!res.ok) {
     return {
       subscriptionId: sub.id,

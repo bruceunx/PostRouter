@@ -1,6 +1,28 @@
 import { z } from 'zod';
-import type { FeedArticleItem, FeedProvider, FeedSubscriptionConfig } from '../../shared/newsFeeds';
-export type { FeedArticleItem, FeedProvider, FeedSubscriptionConfig };
+import type {
+  FeedArticleItem,
+  FeedCurationProfileId,
+  FeedProvider,
+  FeedRelatedLink,
+  FeedSubscriptionConfig,
+} from '../../shared/newsFeeds';
+import type {
+  FeedBriefingDigest,
+  FeedBriefingHighlight,
+  FeedBriefingLanguage,
+  FeedCurationConfig,
+} from '../../shared/feedCuration';
+export type {
+  FeedArticleItem,
+  FeedBriefingDigest,
+  FeedBriefingHighlight,
+  FeedBriefingLanguage,
+  FeedCurationConfig,
+  FeedCurationProfileId,
+  FeedProvider,
+  FeedRelatedLink,
+  FeedSubscriptionConfig,
+};
 
 // Enums mirroring SPEC.md PostgreSQL schema
 export const PLATFORM_VALUES = [
@@ -330,6 +352,8 @@ export interface WorkspaceState {
   materials?: SavedMaterial[];
   feedSubscriptions?: FeedSubscriptionConfig[];
   feedItems?: FeedArticleItem[];
+  feedCurationConfig?: FeedCurationConfig;
+  feedBriefing?: FeedBriefingDigest | null;
   tasks: WorkTask[];
   events: PublishEvent[];
   selectorConfigs: SelectorConfigRecord[];

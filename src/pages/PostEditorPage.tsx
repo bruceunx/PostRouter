@@ -11,16 +11,20 @@ import {
   ClipboardCopy,
   Code2,
   Download,
+  ImagePlus,
   Languages,
   Link2,
   Loader2,
   Plus,
   RotateCcw,
   Scissors,
+  Search,
   Send,
   Trash2,
+  Upload,
   Video,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   CHINA_PLATFORMS,
@@ -34,11 +38,12 @@ import {
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { requestAiAssist, TARGET_LANGUAGES, type AiAssistAction } from '@/src/lib/aiApi';
-import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
+import { listMediaAssets, uploadMediaFile, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { Pagination, usePagination } from '@/src/components/Pagination';
 
 function isoToLocalInput(iso?: string | null): string {
   if (!iso) return '';
@@ -158,6 +163,11 @@ export function PostEditorPage({
   const [autoCloseSec, setAutoCloseSec] = useState<number | null>(null);
   const [publishUrlInput, setPublishUrlInput] = useState('');
   const [addVariantOpen, setAddVariantOpen] = useState(false);
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const [mediaPickerSearch, setMediaPickerSearch] = useState('');
+  const [mediaPickerType, setMediaPickerType] = useState<'all' | 'image' | 'video'>('all');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const mediaUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
   const [aiInstruction, setAiInstruction] = useState('');
@@ -358,6 +368,55 @@ export function PostEditorPage({
         ? data.events.filter((e) => e.variantId === activeVariant.id).slice(0, 8)
         : [],
     [activeVariant, data.events, existingPost]
+  );
+
+  const activeMediaLibrary = useMemo(() => {
+    const serverActive = serverMedia
+      .filter((m) => !m.deletedAt && !m.storageDeletedAt)
+      .map((m) => ({
+        id: m.id,
+        originalFilename: m.originalFilename,
+        mediaType: m.mediaType,
+        previewUrl: m.previewUrl,
+        externalProvider: m.externalProvider,
+        externalUrl: m.externalUrl,
+      }));
+    const seen = new Set(serverActive.map((m) => m.id));
+    const localActive = data.media
+      .filter((m) => !m.deletedAt && !seen.has(m.id))
+      .map((m) => ({
+        id: m.id,
+        originalFilename: m.originalFilename,
+        mediaType: m.mediaType,
+        previewUrl: m.previewUrl,
+        externalProvider: null as 'youtube' | 'bilibili' | null,
+        externalUrl: null as string | null,
+      }));
+    return [...serverActive, ...localActive];
+  }, [data.media, serverMedia]);
+
+  const filteredPickerMedia = useMemo(() => {
+    const q = mediaPickerSearch.trim().toLowerCase();
+    return activeMediaLibrary.filter((asset) => {
+      if (mediaPickerType === 'image' && asset.mediaType !== 'image') return false;
+      if (mediaPickerType === 'video' && asset.mediaType !== 'video') return false;
+      if (q && !asset.originalFilename.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [activeMediaLibrary, mediaPickerSearch, mediaPickerType]);
+
+  const mediaPickerPagination = usePagination(filteredPickerMedia.length, {
+    defaultPageSize: 12,
+    resetKey: `${mediaPickerType}|${mediaPickerSearch}|${mediaPickerOpen}`,
+  });
+
+  const pagedPickerMedia = useMemo(
+    () =>
+      filteredPickerMedia.slice(
+        mediaPickerPagination.startIndex,
+        mediaPickerPagination.endIndex
+      ),
+    [filteredPickerMedia, mediaPickerPagination.endIndex, mediaPickerPagination.startIndex]
   );
 
   const handleNewFormAiAssist = async (action: 'generate' | 'rewrite' | 'translate') => {
@@ -751,36 +810,48 @@ export function PostEditorPage({
   const titleLen = activeVariant ? countChars(activeVariant.title) : 0;
   const titleOver = Boolean(spec?.titleLimit && titleLen > spec.titleLimit);
   const bodyOver = Boolean(spec && bodyLen > spec.bodyLimit);
-  const activeMediaLibrary = (() => {
-    const serverActive = serverMedia
-      .filter((m) => !m.deletedAt && !m.storageDeletedAt)
-      .map((m) => ({
-        id: m.id,
-        originalFilename: m.originalFilename,
-        mediaType: m.mediaType,
-        previewUrl: m.previewUrl,
-        externalProvider: m.externalProvider,
-        externalUrl: m.externalUrl,
-      }));
-    const seen = new Set(serverActive.map((m) => m.id));
-    const localActive = data.media
-      .filter((m) => !m.deletedAt && !seen.has(m.id))
-      .map((m) => ({
-        id: m.id,
-        originalFilename: m.originalFilename,
-        mediaType: m.mediaType,
-        previewUrl: m.previewUrl,
-        externalProvider: null as 'youtube' | 'bilibili' | null,
-        externalUrl: null as string | null,
-      }));
-    return [...serverActive, ...localActive];
-  })();
+  const mediaById = new Map(activeMediaLibrary.map((m) => [m.id, m]));
+  const attachedMediaAssets = activeVariant
+    ? activeVariant.mediaAssetIds
+        .map((id) => mediaById.get(id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    : [];
   const externalVideoAssets = activeMediaLibrary.filter(
     (m) => Boolean(m.externalUrl && m.externalProvider)
   );
   const unusedPlatforms = [...GLOBAL_PLATFORMS, ...CHINA_PLATFORMS].filter(
     (p) => !existingPost.variants.some((v) => v.platform === p)
   );
+
+  const handleUploadAndAttach = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !activeVariant) return;
+    setUploadingMedia(true);
+    const addedIds: string[] = [];
+    for (const file of Array.from(files)) {
+      const res = await uploadMediaFile(file);
+      if (res.ok && res.asset) {
+        const uploaded = res.asset;
+        setServerMedia((prev) => [uploaded, ...prev.filter((item) => item.id !== uploaded.id)]);
+        addedIds.push(uploaded.id);
+      } else {
+        notify(res.error || 'Upload failed', 'error');
+      }
+    }
+    setUploadingMedia(false);
+    if (addedIds.length > 0) {
+      const nextIds = [...activeVariant.mediaAssetIds];
+      for (const id of addedIds) {
+        if (!nextIds.includes(id)) nextIds.push(id);
+      }
+      updateVariant(existingPost.id, activeVariant.id, { mediaAssetIds: nextIds });
+      notify(
+        lang === 'zh'
+          ? `已上传并关联 ${addedIds.length} 个文件`
+          : `Uploaded and attached ${addedIds.length} file${addedIds.length === 1 ? '' : 's'}`,
+        'success'
+      );
+    }
+  };
 
   const dispatchToExtension = (rawToken: string) => {
     setFillStep('sending');
@@ -1629,192 +1700,223 @@ export function PostEditorPage({
                   )}
                 </div>
 
-                {/* Long Video Links (YouTube / Bilibili) Quick Insert */}
-                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#344054] dark:text-[#E2E8F0]">
-                      <Video className="h-3.5 w-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                      {t.editor.longVideosTitle}
-                    </div>
-                    <Link
-                      to="/media"
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
-                    >
-                      <Link2 className="h-3 w-3" />
-                      {t.editor.addLongVideo}
-                    </Link>
-                  </div>
-                  {externalVideoAssets.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {externalVideoAssets.map((video) => {
-                        const alreadyInBody = Boolean(
-                          video.externalUrl && activeVariant.body.includes(video.externalUrl)
-                        );
-                        return (
-                          <button
-                            key={video.id}
-                            type="button"
-                            onClick={() => {
-                              if (!video.externalUrl) return;
-                              const label =
-                                video.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili';
-                              const line =
-                                lang === 'zh'
-                                  ? `完整视频（${label}）：${video.externalUrl}`
-                                  : `Watch full video (${label}): ${video.externalUrl}`;
-                              const nextBody = alreadyInBody
-                                ? activeVariant.body
-                                : activeVariant.body.trim()
-                                  ? `${activeVariant.body.trim()}\n\n${line}`
-                                  : line;
-                              const nextMediaIds = activeVariant.mediaAssetIds.includes(video.id)
-                                ? activeVariant.mediaAssetIds
-                                : [...activeVariant.mediaAssetIds, video.id];
-                              updateVariant(existingPost.id, activeVariant.id, {
-                                body: nextBody,
-                                targetUrl: activeVariant.targetUrl.trim()
-                                  ? activeVariant.targetUrl
-                                  : video.externalUrl,
-                                mediaAssetIds: nextMediaIds,
-                              });
-                              notify(t.editor.videoLinkInserted, 'success');
-                            }}
-                            className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1 text-xs text-[#101828] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:hover:bg-[#1E3A8A]/30"
-                          >
-                            <span
-                              className={cn(
-                                'shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold text-white',
-                                video.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
-                              )}
-                            >
-                              {video.externalProvider === 'youtube' ? 'YT' : 'BILI'}
-                            </span>
-                            <span className="truncate max-w-[180px]">{video.originalFilename}</span>
-                            <span className="shrink-0 text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
-                              {alreadyInBody ? '✓' : `+ ${t.editor.insertLinkInCopy}`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Attached Media Picker */}
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[#475467] dark:text-[#94A3B8]">
-                      {t.editor.mediaAttachments} ({activeVariant.mediaAssetIds.length} {t.editor.selected})
-                    </span>
-                    {requiresMediaForFill && transferableMediaCount === 0 && (
+                {/* Attached Media (selected items only + Picker Modal) */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                        {t.editor.mediaAttachments} ({attachedMediaAssets.length} {t.editor.selected})
+                      </span>
+                      {requiresMediaForFill && transferableMediaCount === 0 && (
                         <span className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
                           {activeVariant.platform === 'tiktok'
                             ? lang === 'zh'
-                              ? 'TikTok 网页发布需要至少选择 1 个真实视频文件（部分账号也支持图文图片）'
-                              : 'Select at least 1 real video file (or photo if enabled on your TikTok Studio)'
+                              ? '需要至少 1 个真实视频或图片文件'
+                              : 'Requires at least 1 real video or photo file'
                             : lang === 'zh'
-                              ? `${spec.nativeName} 需至少选择 1 张真实图片或视频后才会显示正文输入框（占位视频不可传输）`
-                              : `${spec.name} requires at least 1 real photo or video file before Open & Fill`}
+                              ? `${spec.nativeName} 需要至少 1 张真实图片或视频`
+                              : `${spec.name} requires at least 1 real photo or video file`}
                         </span>
                       )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {activeMediaLibrary.map((asset) => {
-                      const selected = activeVariant.mediaAssetIds.includes(asset.id);
-                      const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
-                      return (
-                        <button
-                          key={asset.id}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {externalVideoAssets.length > 0 && (
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => {
-                            const next = selected
-                              ? activeVariant.mediaAssetIds.filter((id) => id !== asset.id)
-                              : [...activeVariant.mediaAssetIds, asset.id];
-                            updateVariant(existingPost.id, activeVariant.id, { mediaAssetIds: next });
+                            setMediaPickerType('video');
+                            setMediaPickerOpen(true);
                           }}
-                          className={cn(
-                            'group relative overflow-hidden rounded-lg border text-left transition-all cursor-pointer',
-                            selected
-                              ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20 dark:border-[#60A5FA]'
-                              : 'border-[#E4E7EC] hover:border-[#98A2B3] dark:border-[#334155]'
-                          )}
                         >
-                          <div className="relative h-20 w-full overflow-hidden">
-                            <SafeImage
-                              src={asset.previewUrl}
-                              alt={asset.originalFilename}
-                              fallbackLabel={
-                                isExternal
-                                  ? asset.externalProvider === 'youtube'
-                                    ? 'YOUTUBE'
-                                    : 'BILIBILI'
-                                  : asset.mediaType.toUpperCase()
-                              }
-                              className="h-full w-full"
-                            />
-                            {isExternal && (
-                              <span
-                                className={cn(
-                                  'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
-                                  asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
-                                )}
-                              >
-                                {asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili'}
-                              </span>
-                            )}
-                            {!isExternal && !isMediaTransferable(asset.id) && (
-                              <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                {lang === 'zh' ? '无文件' : 'No file'}
-                              </span>
-                            )}
-                            {selected &&
-                              activeVariant.platform === 'reddit' &&
-                              activeVariant.mediaAssetIds.length > 1 &&
-                              (activeVariant.coverAssetId
-                                ? activeVariant.coverAssetId === asset.id
-                                : activeVariant.mediaAssetIds[0] === asset.id) && (
+                          <Video className="h-3.5 w-3.5" />
+                          {lang === 'zh' ? '插入长视频链接' : 'Video Links'}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={uploadingMedia}
+                        onClick={() => mediaUploadInputRef.current?.click()}
+                      >
+                        {uploadingMedia ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        {lang === 'zh' ? '上传文件' : 'Upload'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setMediaPickerType('all');
+                          setMediaPickerOpen(true);
+                        }}
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        {lang === 'zh' ? '选择素材' : 'Choose Media'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <input
+                    ref={mediaUploadInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleUploadAndAttach(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  {attachedMediaAssets.length === 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#D0D5DD] bg-[#F8FAFC] px-3.5 py-3 text-xs text-[#667085] dark:border-[#334155] dark:bg-[#0F172A]/60 dark:text-[#94A3B8]">
+                      <span>
+                        {lang === 'zh'
+                          ? '当前未关联任何图片或视频素材'
+                          : 'No media attached to this variant yet'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaPickerType('all');
+                          setMediaPickerOpen(true);
+                        }}
+                        className="font-medium text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                      >
+                        {lang === 'zh' ? '从素材库选择' : 'Browse media library'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      {attachedMediaAssets.map((asset) => {
+                        const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
+                        const alreadyInBody = Boolean(
+                          asset.externalUrl && activeVariant.body.includes(asset.externalUrl)
+                        );
+                        const isMainReddit =
+                          activeVariant.platform === 'reddit' &&
+                          attachedMediaAssets.length > 1 &&
+                          (activeVariant.coverAssetId
+                            ? activeVariant.coverAssetId === asset.id
+                            : attachedMediaAssets[0]?.id === asset.id);
+                        return (
+                          <div
+                            key={asset.id}
+                            className="group relative overflow-hidden rounded-lg border border-[#E4E7EC] bg-white dark:border-[#334155] dark:bg-[#0F172A]"
+                          >
+                            <div className="relative h-20 w-full overflow-hidden">
+                              <SafeImage
+                                src={asset.previewUrl}
+                                alt={asset.originalFilename}
+                                fallbackLabel={
+                                  isExternal
+                                    ? asset.externalProvider === 'youtube'
+                                      ? 'YOUTUBE'
+                                      : 'BILIBILI'
+                                    : asset.mediaType.toUpperCase()
+                                }
+                                className="h-full w-full"
+                              />
+                              {isExternal && (
+                                <span
+                                  className={cn(
+                                    'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
+                                    asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                                  )}
+                                >
+                                  {asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili'}
+                                </span>
+                              )}
+                              {!isExternal && !isMediaTransferable(asset.id) && (
+                                <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  {lang === 'zh' ? '无文件' : 'No file'}
+                                </span>
+                              )}
+                              {isMainReddit && (
                                 <span className="absolute left-1 top-1 rounded bg-[#1D4ED8] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                   {lang === 'zh' ? '主图' : 'Main'}
                                 </span>
                               )}
-                          </div>
-                          <div className="flex items-center justify-between gap-1 px-2 py-1 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
-                            <span className="truncate">{asset.originalFilename}</span>
-                            {selected &&
-                              activeVariant.platform === 'reddit' &&
-                              activeVariant.mediaAssetIds.length > 1 &&
-                              (activeVariant.coverAssetId
-                                ? activeVariant.coverAssetId !== asset.id
-                                : activeVariant.mediaAssetIds[0] !== asset.id) && (
-                                <span
-                                  role="button"
-                                  tabIndex={0}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    updateVariant(existingPost.id, activeVariant.id, { coverAssetId: asset.id });
+                              <button
+                                type="button"
+                                aria-label={lang === 'zh' ? '移除素材' : 'Remove attachment'}
+                                title={lang === 'zh' ? '移除' : 'Remove'}
+                                onClick={() => {
+                                  const nextIds = activeVariant.mediaAssetIds.filter((id) => id !== asset.id);
+                                  updateVariant(existingPost.id, activeVariant.id, {
+                                    mediaAssetIds: nextIds,
+                                    coverAssetId:
+                                      activeVariant.coverAssetId === asset.id
+                                        ? null
+                                        : activeVariant.coverAssetId,
+                                  });
+                                }}
+                                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#0F172A]/75 text-white hover:bg-[#B91C1C] cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
+                              <span className="truncate">{asset.originalFilename}</span>
+                              {isExternal && asset.externalUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!asset.externalUrl || alreadyInBody) return;
+                                    const providerName =
+                                      asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili';
+                                    const line =
+                                      lang === 'zh'
+                                        ? `完整视频（${providerName}）：${asset.externalUrl}`
+                                        : `Watch full video (${providerName}): ${asset.externalUrl}`;
+                                    const nextBody = activeVariant.body.trim()
+                                      ? `${activeVariant.body.trim()}\n\n${line}`
+                                      : line;
+                                    updateVariant(existingPost.id, activeVariant.id, {
+                                      body: nextBody,
+                                      targetUrl: activeVariant.targetUrl.trim()
+                                        ? activeVariant.targetUrl
+                                        : asset.externalUrl,
+                                    });
+                                    notify(t.editor.videoLinkInserted, 'success');
                                   }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      updateVariant(existingPost.id, activeVariant.id, { coverAssetId: asset.id });
-                                    }
-                                  }}
-                                  className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                                  className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
                                 >
-                                  {lang === 'zh' ? '设主图' : 'Set main'}
-                                </span>
+                                  {alreadyInBody
+                                    ? '✓'
+                                    : lang === 'zh'
+                                      ? '+插链接'
+                                      : '+Link'}
+                                </button>
                               )}
+                              {activeVariant.platform === 'reddit' &&
+                                attachedMediaAssets.length > 1 &&
+                                !isMainReddit && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateVariant(existingPost.id, activeVariant.id, {
+                                        coverAssetId: asset.id,
+                                      })
+                                    }
+                                    className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                                  >
+                                    {lang === 'zh' ? '设主图' : 'Set main'}
+                                  </button>
+                                )}
+                            </div>
                           </div>
-                          {selected && (
-                            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
-                              <Check className="h-3 w-3" />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Mandatory China 2026 AI Disclosure Checklist */}
@@ -1877,14 +1979,6 @@ export function PostEditorPage({
                   </Button>
                 </div>
 
-                {requiresMediaForFill && transferableMediaCount === 0 && (
-                  <p className="mt-3 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] font-medium text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
-                    {lang === 'zh'
-                      ? '当前没有可发送给扩展的真实图片/视频（0 个）。请先在上方选中真实图片或上传素材。'
-                      : '0 real media files will be sent. Select an actual image/video above before Open & Fill.'}
-                  </p>
-                )}
-
                 {/* Mark Published Confirmation Row */}
                 <div className="mt-4 flex flex-col gap-2 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:items-center dark:border-[#1E293B]">
                   <Input
@@ -1925,6 +2019,228 @@ export function PostEditorPage({
           ) : null}
         </div>
       </div>
+
+      {/* Media Library Picker Modal */}
+      <Modal
+        open={mediaPickerOpen}
+        onClose={() => setMediaPickerOpen(false)}
+        title={lang === 'zh' ? '选择关联素材' : 'Choose Media Attachments'}
+        description={
+          lang === 'zh'
+            ? '从素材库勾选或上传要附加到当前平台版本的图片与视频。'
+            : 'Select or upload images and videos to attach to this platform variant.'
+        }
+        wide
+      >
+        {activeVariant && (
+          <div className="space-y-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085] dark:text-[#64748B]" />
+                <Input
+                  value={mediaPickerSearch}
+                  onChange={(e) => setMediaPickerSearch(e.target.value)}
+                  placeholder={lang === 'zh' ? '搜索文件名...' : 'Search filename...'}
+                  className="pl-9 pr-8"
+                />
+                {mediaPickerSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMediaPickerSearch('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#101828] cursor-pointer dark:text-[#64748B] dark:hover:text-[#F1F5F9]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
+                  {(['all', 'image', 'video'] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setMediaPickerType(kind)}
+                      className={cn(
+                        'rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors',
+                        mediaPickerType === kind
+                          ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
+                          : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      )}
+                    >
+                      {kind === 'all'
+                        ? lang === 'zh'
+                          ? '全部'
+                          : 'All'
+                        : kind === 'image'
+                          ? lang === 'zh'
+                            ? '图片'
+                            : 'Images'
+                          : lang === 'zh'
+                            ? '视频'
+                            : 'Videos'}
+                    </button>
+                  ))}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={uploadingMedia}
+                  onClick={() => mediaUploadInputRef.current?.click()}
+                >
+                  {uploadingMedia ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  {lang === 'zh' ? '上传' : 'Upload'}
+                </Button>
+              </div>
+            </div>
+
+            {filteredPickerMedia.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#D0D5DD] px-4 py-8 text-center text-xs text-[#667085] dark:border-[#334155] dark:text-[#94A3B8]">
+                {activeMediaLibrary.length === 0 ? (
+                  <div className="space-y-2">
+                    <p>{lang === 'zh' ? '素材库暂无可用文件。' : 'No media files in your library yet.'}</p>
+                    <Link
+                      to="/media"
+                      onClick={() => setMediaPickerOpen(false)}
+                      className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      {lang === 'zh' ? '前往素材库管理' : 'Open Media Library'}
+                    </Link>
+                  </div>
+                ) : (
+                  <span>{lang === 'zh' ? '没有匹配的素材文件。' : 'No matching media files.'}</span>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
+                  {pagedPickerMedia.map((asset) => {
+                    const selected = activeVariant.mediaAssetIds.includes(asset.id);
+                    const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
+                    return (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() => {
+                          const next = selected
+                            ? activeVariant.mediaAssetIds.filter((id) => id !== asset.id)
+                            : [...activeVariant.mediaAssetIds, asset.id];
+                          updateVariant(existingPost.id, activeVariant.id, {
+                            mediaAssetIds: next,
+                            coverAssetId:
+                              selected && activeVariant.coverAssetId === asset.id
+                                ? null
+                                : activeVariant.coverAssetId,
+                          });
+                        }}
+                        className={cn(
+                          'group relative overflow-hidden rounded-lg border text-left transition-all cursor-pointer',
+                          selected
+                            ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20 dark:border-[#60A5FA]'
+                            : 'border-[#E4E7EC] hover:border-[#98A2B3] dark:border-[#334155]'
+                        )}
+                      >
+                        <div className="relative h-24 w-full overflow-hidden">
+                          <SafeImage
+                            src={asset.previewUrl}
+                            alt={asset.originalFilename}
+                            fallbackLabel={
+                              isExternal
+                                ? asset.externalProvider === 'youtube'
+                                  ? 'YOUTUBE'
+                                  : 'BILIBILI'
+                                : asset.mediaType.toUpperCase()
+                            }
+                            className="h-full w-full"
+                          />
+                          {isExternal && (
+                            <span
+                              className={cn(
+                                'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
+                                asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
+                              )}
+                            >
+                              {asset.externalProvider === 'youtube' ? 'YouTube' : 'Bilibili'}
+                            </span>
+                          )}
+                          {!isExternal && !isMediaTransferable(asset.id) && (
+                            <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {lang === 'zh' ? '无文件' : 'No file'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="px-2 py-1.5 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
+                          <div className="truncate">{asset.originalFilename}</div>
+                        </div>
+                        {selected && (
+                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {filteredPickerMedia.length > mediaPickerPagination.pageSize && (
+                  <Pagination
+                    page={mediaPickerPagination.page}
+                    pageSize={mediaPickerPagination.pageSize}
+                    totalItems={filteredPickerMedia.length}
+                    pageSizeOptions={[12, 24, 48]}
+                    onPageChange={mediaPickerPagination.setPage}
+                    onPageSizeChange={mediaPickerPagination.setPageSize}
+                  />
+                )}
+              </>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+              <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                {activeVariant.mediaAssetIds.length} {t.editor.selected}
+              </span>
+              <div className="flex items-center gap-2">
+                {existingPost.variants.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      for (const v of existingPost.variants) {
+                        if (v.id !== activeVariant.id) {
+                          updateVariant(existingPost.id, v.id, {
+                            mediaAssetIds: [...activeVariant.mediaAssetIds],
+                            coverAssetId: activeVariant.coverAssetId,
+                          });
+                        }
+                      }
+                      notify(
+                        lang === 'zh'
+                          ? '已同步已选素材到所有平台版本'
+                          : 'Applied selected media to all platform variants',
+                        'success'
+                      );
+                    }}
+                  >
+                    {lang === 'zh' ? '应用到全部平台' : 'Apply to all channels'}
+                  </Button>
+                )}
+                <Button type="button" variant="primary" size="sm" onClick={() => setMediaPickerOpen(false)}>
+                  {lang === 'zh' ? '完成' : 'Done'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Add Variant Modal */}
       <Modal

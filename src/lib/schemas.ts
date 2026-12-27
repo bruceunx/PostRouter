@@ -411,7 +411,6 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     composerUrl: 'https://www.facebook.com/',
     listUrl: 'https://www.facebook.com/me',
     aiChecklist: ['Label realistic AI-edited imagery in Meta composer settings'],
-    warningNote: 'iOS Safari sharer link can conflict with the native Facebook app.',
   },
   instagram: {
     key: 'instagram',
@@ -449,7 +448,6 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     composerUrl: 'https://www.tiktok.com/tiktokstudio/upload?from=webapp',
     listUrl: 'https://www.tiktok.com/tiktokstudio/content',
     aiChecklist: ['Toggle TikTok "AI-generated content" disclosure switch if AI-created'],
-    warningNote: 'TikTok web uploader requires a video file (multi-photo carousels require the mobile app).',
   },
   reddit: {
     key: 'reddit',
@@ -468,7 +466,6 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     composerUrl: 'https://www.reddit.com/submit',
     listUrl: 'https://www.reddit.com/user/me/submitted/',
     aiChecklist: ['Check subreddit rules for AI-generated content restrictions'],
-    warningNote: 'Use the old.reddit.com toggle when pre-filling multi-paragraph text bodies.',
   },
   xiaohongshu: {
     key: 'xiaohongshu',
@@ -553,7 +550,6 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
       'Enable WeChat AI-generated content disclosure statement (AI生成声明)',
       'Manually preview mobile formatting — WeChat penalizes unreviewed batch publishing',
     ],
-    warningNote: 'Manual review & publish step is enforced by design to protect Official Account standing.',
   },
 };
 

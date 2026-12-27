@@ -1,151 +1,334 @@
 # PostRouter
 
-**English** | [中文](#中文说明)
-
-PostRouter is a personal content workspace for planning, curating, adapting, and publishing posts across global and Chinese social platforms—all in one place, with a human-in-the-loop workflow that keeps you in full control.
+**[English](#english) | [简体中文](#简体中文)**
 
 ---
 
-## Key Features
+<a id="english"></a>
 
-### Multi-Platform Post Studio
-- Write one **master post** and adapt tailored versions for **10 platforms**:
-  - **Global:** X (Twitter), LinkedIn, Facebook, Instagram, TikTok, Reddit
-  - **China:** Xiaohongshu (小红书 / RedNote), Douyin (抖音), Bilibili (B站), WeChat MP (微信公众号)
-- Built-in **character limits, media guidelines, and platform caveat reminders** (such as link handling notices) so drafts fit each channel before you publish.
-- **Clear scheduling controls:** Set a default schedule for all platforms, or override the schedule for an individual platform and reset back to the default anytime.
-- Reversible **Archive / Unarchive** workflow and confirmation prompts before deleting posts or individual platform versions.
+## English
 
-### News Feeds & Smart Curation
-- Track industry news across built-in curated source packs (including Horizon news sources) and custom subscriptions.
-- **Two-pass curation workflow:** Automatically merge overlapping links across sources, score articles for relevance, cluster duplicate coverage of the same event, generate creator angles, and compile a daily briefing digest.
-- Filter by source, status, or keyword; switch between ranked and chronological views; translate items in place; and save promising stories directly to your Materials library.
+**PostRouter** is a unified **post management center for popular social platforms**. Plan, write, and track content across your channels from one workspace, pair it with the **browser extension companion** to assist with auto-filling drafts and saving inspiration, extract and **score news, trends, and feeds** to generate popular posts, and manage **leads and content ideas in your Materials library**.
 
-### Materials Library
-- Save reference posts, blog articles, links, and notes—either from your Feeds, via the browser companion, or manually.
-- Organize items with **tags and notes**, search and filter by source type, translate excerpts or full text, and convert any saved material into a new post draft in one click.
+### Features
 
-### Media Library
-- Manage uploaded **images, videos, and documents** in a paginated library with instant previews.
-- Link external long-form videos (**YouTube** and **Bilibili**) with automatic thumbnail previews and duration display.
-- Soft-delete items to a **recoverable trash queue** with one-click restore, and confirmation-guarded permanent cleanup.
+#### 1. Multi-Platform Post Management Center
+- Manage content for **10 popular platforms** in one place: **X**, **LinkedIn**, **Facebook**, **Instagram**, **TikTok**, **Reddit**, **Xiaohongshu (小红书)**, **Douyin (抖音)**, **Bilibili (哔哩哔哩)**, and **WeChat Official Accounts (公众号)**.
+- Create tailored platform drafts with status tracking, tags, media attachments, checklists, and live previews.
+- Organize upcoming releases on the **Publishing Calendar** and monitor progress from the **Overview** dashboard.
+- Keep follow-ups on track with built-in **Task Management** linked directly to calendar dates and posts.
+- Review past performance and records inside **Published History**.
 
-### Calendar & Overview
-- View scheduled posts and upcoming tasks together on a monthly **Publishing Calendar**.
-- Every calendar item links straight to its task detail or post editor so you can jump directly into editing.
-- Use the **Overview** page for a quick snapshot of upcoming publishing plans, pending tasks, and recent activity.
+#### 2. Browser Extension Companion
+- **Assisted Auto-Fill**: Send a prepared draft from PostRouter straight into a platform's composer to fill text and media details faster — **you always review and click Publish yourself**.
+- **One-Click Capture**: Clip interesting pages, quotes, or lead references while browsing and save them directly to your workspace.
+- **Published History Sync**: Import read-only records of posts you have already published so your workspace stays up to date.
 
-### Task Management
-- Track work across five clear categories: **Content Creation**, **Content Review**, **Compliance Check**, **Personal**, and **Other**.
-- Switch between **Table** and **Board** views, filter by timeframe or category, link tasks to specific posts, and configure **recurring tasks** (daily, weekly, monthly, or yearly).
+#### 3. News, Trends & Feed Extraction with Scoring
+- Pull fresh **news, trends, and feeds** into one unified discovery stream using built-in curated source packs (including Horizon sources) or your own custom subscriptions.
+- Automatically deduplicate stories and **score relevance and engagement potential** so you can spot the best topics for popular posts faster.
+- Generate **daily briefings**, brainstorm creator angles, and translate foreign-language stories before turning them into drafts.
 
-### Published History
-- Keep a searchable, filterable record of published posts across your accounts—whether synced from the companion extension, captured on publish, or recorded manually.
-- Preview any entry, edit linked details, and bulk-manage records with clear confirmation dialogs and source filters.
+#### 4. Materials Library for Leads & Inspiration
+- Capture potential **leads**, competitor insights, customer questions, quotes, and references from feeds, the browser extension, or manual entry.
+- Organize entries with tags, personal notes, search, and one-click translation.
+- Convert any material item directly into a ready-to-edit **post draft** without losing its source link or context.
 
-### Browser Companion Extension (Optional)
-- **Safe draft pre-fill:** Open a platform composer and automatically fill your prepared title, body, and draft text—leaving the final **Publish** click to you.
-- **Quick capture:** Save articles or posts to your Materials library while browsing.
-- **Read-only sync:** Pull your published post history without asking for or storing your social media cookies or passwords.
+#### 5. Media Library, Planning & Personal Workflow
+- Store images and uploaded assets in a dedicated **Media Library** alongside **YouTube** and **Bilibili** video links.
+- Soft-deleted media goes to a **recoverable trash** before scheduled permanent cleanup.
+- Built-in **English & Chinese** interface, **light & dark themes**, custom **timezone** support, and workspace **backup export**.
+- Connect your own optional AI provider (**DeepSeek**, **OpenAI**, **Claude**, **Gemini**, or any compatible service) to assist with drafting, rewriting, translation, and trend analysis.
 
-### Bring-Your-Own AI Assistant
-- Configure your preferred AI provider directly in Settings (**DeepSeek, OpenAI, Claude, Gemini**, or a custom compatible endpoint) with connection testing before saving.
-- Use AI to refine and shorten copy, adapt tone per platform, translate materials and feed items, and power feed scoring and daily briefings.
-
-### Customization, Safety & Team Controls
-- **Bilingual interface:** Switch seamlessly between **English** and **Simplified Chinese**.
-- **Light & dark themes** and **custom display timezone** applied consistently across schedules, tasks, and feeds.
-- **Isolated workspaces & backup:** Each account has its own private workspace with one-click JSON backup export.
-- **Guardrails against accidental data loss:** Confirmation prompts protect destructive actions across posts, variants, tasks, feeds, materials, synced history, media cleanup, and AI configuration clearing. Demo sandbox reset is strictly limited to the demo account and requires typing `RESET` after an optional backup prompt.
-- **Admin access controls:** Manage member roles, enable or disable the shared **Demo Account**, and open or close **Public Registration** directly from Settings without signing out existing users.
+#### 6. Privacy, Safety & Admin Controls
+- **Human-in-the-Loop by Design**: No cookie scraping, no background auto-posting, and the extension never clicks Publish on your behalf.
+- **Safety Confirmations**: Destructive actions (delete, clean up, clear) require explicit confirmation, and demo data resets are strictly isolated to the demo sandbox.
+- **Admin Settings**: Manage user roles, toggle **Demo Account Access** on or off, and enable or disable **Public Registration** at any time.
 
 ---
 
-## Privacy & Principles
+### Self-Hosting Setup (Free Cloudflare Server)
 
-- **No credential scraping:** PostRouter does not ask for, capture, or store browser cookies or passwords for your social media accounts.
-- **Human-in-the-loop publishing:** Every post is reviewed and published by you—automation assists with drafting, organizing, and pre-filling, never clicking Publish on your behalf.
+You can deploy your own private copy of PostRouter for free using Cloudflare's free tier.
+
+#### Prerequisites
+- A free [Cloudflare](https://www.cloudflare.com/) account
+- [Bun](https://bun.sh/) installed on your computer
+- Git (to clone the repository)
+
+> **Free-tier note:** Workers, D1, KV, and R2 all include free tiers suitable for personal and small-team use. Depending on your account, Cloudflare may ask for payment method verification before enabling R2 even while staying within the free tier allowance.
+
+#### Step 1: Clone & Install Dependencies
+```bash
+git clone <your-repo-url>
+cd postrouter
+bun install
+```
+
+#### Step 2: Log In to Cloudflare
+```bash
+bunx wrangler@4 login
+```
+This opens your browser to authorize access to your Cloudflare account.
+
+#### Step 3: Create Free Cloudflare Resources
+Run these three commands to create your own database, media storage bucket, and cache namespace:
+
+```bash
+# 1. Create the D1 database
+bunx wrangler@4 d1 create postrouter-db
+
+# 2. Create the R2 media bucket (use a unique name if already taken in your account)
+bunx wrangler@4 r2 bucket create postrouter-media
+
+# 3. Create the KV namespace for extension selector caching
+bunx wrangler@4 kv namespace create SELECTORS_KV
+```
+
+Save the **`database_id`** printed by step 1 and the KV **`id`** printed by step 3.
+
+#### Step 4: Update `wrangler.jsonc`
+Open `wrangler.jsonc` and replace the placeholder resource IDs with the ones created in your account:
+
+- Under `d1_databases`: replace `database_id` with your new D1 **`database_id`**.
+- Under `kv_namespaces`: replace `id` with your new KV **`id`**.
+- Optional: change `name` (your Worker subdomain name) and `r2_buckets[0].bucket_name` if you chose a different bucket name.
+- The built-in daily cron (`0 3 * * *`) automatically clears expired items from the media trash.
+
+#### Step 5: Initialize the Database
+Create the tables in your remote Cloudflare D1 database:
+
+```bash
+bun run db:migrate:remote
+```
+
+*(Optional)* If you also want to test locally with Wrangler, run `bun run db:migrate:local`.
+
+#### Step 6: Configure Secrets & Environment Options
+Generate a strong random secret and save your required Worker secrets:
+
+```bash
+# Required: secret used to sign sessions and encrypt saved AI provider keys
+openssl rand -hex 32
+bunx wrangler@4 secret put BETTER_AUTH_SECRET
+
+# Required: your deployed app URL (replace with your actual workers.dev or custom domain URL)
+# Example: https://postrouter.<your-subdomain>.workers.dev
+bunx wrangler@4 secret put APP_URL
+```
+
+Optional secrets you can configure now or later:
+
+```bash
+# Comma-separated email(s) that automatically receive Admin privileges
+bunx wrangler@4 secret put ADMIN_EMAILS
+
+# Demo account login: true or false (defaults to disabled on Cloudflare when unset)
+bunx wrangler@4 secret put DEMO_LOGIN_ENABLED
+
+# Block public account sign-up at the environment level: true or false
+bunx wrangler@4 secret put DISABLE_SIGNUP
+```
+
+> **Tip:** Both **Demo Account Access** and **Public Registration** can also be toggled live from **Settings → Admin** once you sign in as an admin.
+
+#### Step 7: Build & Deploy
+```bash
+bun run cf:deploy
+```
+
+When deployment finishes, Wrangler prints your live URL (for example, `https://postrouter.<your-subdomain>.workers.dev`).
+
+> **Double-check `APP_URL`:** Make sure the `APP_URL` secret matches the exact `https://...` URL printed by Wrangler (with no trailing slash). If your assigned subdomain is different from what you entered in Step 6, run `bunx wrangler@4 secret put APP_URL` again to update it.
+
+#### First-Time Checklist
+1. Open your deployed URL and create an account using an email listed in `ADMIN_EMAILS`.
+2. Visit **Settings** to confirm your language, timezone, and admin controls (**Demo Account** & **Public Registration**).
+3. *(Optional)* Add your own AI provider API key under **Settings** to unlock AI drafting, translation, and trend analysis.
+4. *(Optional)* Install the browser companion by opening Chrome/Edge extensions (`chrome://extensions` or `edge://extensions`), enabling **Developer Mode**, clicking **Load unpacked**, and selecting the `extension/` folder.
+
+#### Updating Your Deployment
+After pulling newer code:
+```bash
+bun install
+bun run db:migrate:remote
+bun run cf:deploy
+```
+
+#### Local Development (Optional)
+To run locally on your machine:
+```bash
+cp .env.example .env
+bun run dev:bun
+```
 
 ---
 
-## License
+### License
 
-This project is released under the [MIT License](LICENSE).
-
----
-
-<a id="中文说明"></a>
-
-# PostRouter（中文说明）
-
-[English](#postrouter) | **中文**
-
-PostRouter 是一款面向个人创作者与内容团队的跨平台内容工作台，帮助你在一个地方完成全球与中国社交平台的选题收集、内容改写、排期管理、发布辅助与复盘记录，并坚持人工审阅与完全可控的发布流程。
+Licensed under the [MIT License](LICENSE).
 
 ---
 
-## 核心功能
+<a id="简体中文"></a>
 
-### 多平台内容编辑器
-- 一篇**主帖**可为 **10 个平台**分别定制专属版本：
-  - **全球平台：** X (Twitter)、LinkedIn、Facebook、Instagram、TikTok、Reddit
-  - **中文平台：** 小红书 / RedNote、抖音、B站、微信公众号
-- 内置各平台**字数上限、媒体规范与注意事项提醒**（如外链限制提示），发布前即可完成检查。
-- **清晰的排期逻辑：** 支持设置面向全部平台的“默认排期时间”，也可为单个平台单独覆盖排期并随时恢复为默认时间。
-- 支持**归档 / 取消归档**，删除帖子或单个平台版本前均提供二次确认。
+## 简体中文
 
-### 资讯订阅与智能精选
-- 内置精选资讯源组合（包含 Horizon 资讯源），同时支持添加自定义订阅源。
-- **两阶段精选流程：** 自动合并跨源重复链接、对文章进行相关性评分、聚类同一事件的重复报道、提炼创作角度并生成每日简报摘要。
-- 支持按来源、状态或关键词筛选，在评分排序与时间排序间切换，支持站内翻译，并可一键收藏至素材库。
+**PostRouter** 是一个面向**主流社交平台的统一发帖管理中心**。你可以在同一个工作台中规划、撰写和跟踪多平台内容，搭配**浏览器扩展助手**完成草稿自动填充与灵感收藏，轻松提取并**评分新闻、趋势和订阅源**以产出热门帖子，并通过**素材库（Materials）集中管理线索与选题灵感**。
 
-### 素材库
-- 支持从资讯订阅、浏览器扩展或手动方式收藏文章、帖子、链接与灵感片段。
-- 支持通过**标签和备注**整理内容，按来源筛选，一键翻译摘要或正文，并可直接将任意素材转为新帖子草稿。
+### 核心功能
 
-### 媒体库
-- 分页管理上传的**图片、视频和文档**，提供缩略图预览。
-- 支持关联外部长视频链接（**YouTube** 与 **B站**），自动显示缩略图与视频时长。
-- 删除操作默认进入**可恢复的回收站**，永久清理前需二次确认，且仅作用于当前工作空间。
+#### 1. 全平台发帖管理中心
+- 在一处统一管理 **10 大主流平台** 的内容：**X**、**LinkedIn**、**Facebook**、**Instagram**、**TikTok**、**Reddit**、**小红书**、**抖音**、**哔哩哔哩**、**微信公众号**。
+- 针对不同平台独立管理草稿、状态、标签、媒体附件、发布前检查清单与预览效果。
+- 通过**发布日历**规划排期，在**概览面板**掌握整体进度。
+- 内置**任务管理**，并与日历和帖子联动，避免遗漏跟进事项。
+- 在**已发布历史**中集中回顾过往发布记录。
 
-### 发布日历与总览
-- 在月度**发布日历**中统一查看待发布帖子与到期任务。
-- 日历中的每一项任务与帖子均可直接点击跳转至对应详情或编辑器。
-- 通过**总览**页面快速掌握近期发布计划、待办任务和最新动态。
+#### 2. 浏览器扩展助手
+- **辅助自动填充**：将准备好的草稿一键发送到对应平台发布页，快速填充文案与相关内容——**最终的「发布」按钮始终由你亲自点击**。
+- **一键采集灵感**：浏览网页时随时收藏有价值的链接、观点与线索到工作台。
+- **已发布记录同步**：以只读方式同步已发布内容记录，让发帖历史保持更新。
 
-### 任务管理
-- 清晰区分五类任务：**内容创作**、**内容审核**、**合规检查**、**个人事项**与**其他**。
-- 支持**表格**与**看板**两种视图，可按时间范围或分类筛选，关联具体帖子，并支持**周期性重复任务**（每日、每周、每月、每年）。
+#### 3. 新闻、趋势与订阅源提取及评分
+- 汇聚**新闻、热点趋势与订阅源**，支持内置精选源包（含 Horizon 数据源）及自定义订阅。
+- 自动去重并**按相关性与潜力评分**，帮助你快速筛选出适合制作热门帖子的高价值选题。
+- 支持生成**每日简报**、提炼创作角度与多语言翻译，并可一键转为帖子草稿。
 
-### 已发布记录
-- 集中记录来自各个账号的已发布内容（支持扩展同步、发布捕获或手动记录），可搜索与筛选。
-- 支持预览详情、维护关联信息，并在单条删除或批量清理时提供明确的确认提示与筛选范围选项。
+#### 4. 素材库：线索与灵感管理
+- 将来自订阅源、浏览器扩展或手动录入的**潜在线索（Leads）**、竞品动态、用户问题、金句与参考资料统一沉淀。
+- 支持标签分类、个人备注、搜索筛选与一键翻译。
+- 可将任意素材直接转为可编辑的**帖子草稿**，同时完整保留来源链接与上下文。
 
-### 浏览器配套扩展（可选）
-- **安全草稿预填：** 打开平台发布页后自动填入准备好的标题与正文，最终的**发布**按钮始终交由你本人确认点击。
-- **快捷收藏：** 浏览网页或社交帖子时一键保存至素材库。
-- **只读同步：** 拉取已发布记录时不会索取或保存任何社交账号 Cookie 或密码。
+#### 5. 媒体库、效率与个性化
+- 在专属**媒体库**中集中管理上传图片与资源，同时支持绑定 **YouTube** 和 **Bilibili** 视频链接。
+- 删除的媒体文件会先进入**可恢复回收站**，随后按计划定期清理。
+- 原生**中英文双语界面**、**浅色 / 深色主题**、自定义**时区**与工作台**备份导出**。
+- 支持自行接入可选 AI 服务（**DeepSeek**、**OpenAI**、**Claude**、**Gemini** 或兼容接口），辅助撰写、改写、翻译与趋势分析。
 
-### 自带 AI 助手配置
-- 在设置页面接入你自己的 AI 服务（支持 **DeepSeek、OpenAI、Claude、Gemini** 或自定义兼容接口），保存前可先测试连接。
-- 辅助完成文案润色、缩写适配、平台风格改写、素材与资讯翻译，以及资讯评分和每日简报生成。
-
-### 个性化、安全防护与管理员控制
-- **中英双语界面：** 支持在**英文**与**简体中文**之间随时切换。
-- **浅色 / 深色主题**与**自定义显示时区**，全局排期、任务和订阅时间保持一致。
-- **工作空间隔离与备份：** 每个账号拥有独立的工作空间，支持一键导出 JSON 备份文件。
-- **防误删保护：** 对帖子、平台版本、任务、订阅重置、清空收件箱、素材、已发布记录、永久清理回收站及清除 AI 配置等破坏性操作均提供确认保护。重置演示数据仅对演示沙盒账号开放，且需输入 `RESET` 确认（并可先导出备份），个人及管理员账号不会显示或触发该重置功能。
-- **管理员访问开关：** 管理员可直接在设置页面管理成员角色、开启或停用**演示账号登录**、开放或关闭**新用户注册**（关闭注册不会影响已登录用户的现有会话）。
+#### 6. 隐私安全与管理控制
+- **坚持人工确认**：不抓取登录 Cookie，不进行无人值守自动发帖，扩展绝不会替你点击发布。
+- **危险操作确认保护**：删除、清理与清空类操作均有明确二次确认；演示数据重置仅限演示沙箱账号使用。
+- **管理员设置**：支持管理用户角色，并可随时开关**演示账号登录**与**公开注册**。
 
 ---
 
-## 隐私与设计原则
+### 免费 Cloudflare 服务器自部署指南
 
-- **不采集账号凭据：** 不会索取、读取或存储任何社交平台的浏览器 Cookie 或登录密码。
-- **人工主导发布：** 自动化仅用于辅助整理、改写与草稿预填，始终由你亲自审阅并点击发布。
+你可以使用 Cloudflare 免费套餐零成本部署属于自己的 PostRouter 实例。
+
+#### 准备工作
+- 一个免费的 [Cloudflare](https://www.cloudflare.com/) 账号
+- 本地已安装 [Bun](https://bun.sh/)
+- Git（用于克隆仓库）
+
+> **免费额度说明：** Cloudflare Workers、D1、KV 和 R2 均提供免费额度，足以满足个人及小团队日常使用。部分账号在首次开通 R2 时，即使仍在免费额度内，Cloudflare 也可能要求先验证支付方式。
+
+#### 第一步：克隆项目并安装依赖
+```bash
+git clone <你的仓库地址>
+cd postrouter
+bun install
+```
+
+#### 第二步：登录 Cloudflare
+```bash
+bunx wrangler@4 login
+```
+执行后会在浏览器中打开授权页面，登录并允许访问你的 Cloudflare 账号。
+
+#### 第三步：创建免费的 Cloudflare 资源
+依次运行以下命令，创建你自己的数据库、媒体存储桶和缓存命名空间：
+
+```bash
+# 1. 创建 D1 数据库
+bunx wrangler@4 d1 create postrouter-db
+
+# 2. 创建 R2 媒体存储桶（如账号内重名可更换名称）
+bunx wrangler@4 r2 bucket create postrouter-media
+
+# 3. 创建 KV 命名空间（用于缓存扩展选择器配置）
+bunx wrangler@4 kv namespace create SELECTORS_KV
+```
+
+请记下第 1 步返回的 **`database_id`** 和第 3 步返回的 KV **`id`**。
+
+#### 第四步：修改 `wrangler.jsonc`
+打开 `wrangler.jsonc`，将示例资源 ID 替换为你刚刚创建的值：
+
+- 在 `d1_databases` 下：将 `database_id` 替换为你的 D1 **`database_id`**。
+- 在 `kv_namespaces` 下：将 `id` 替换为你的 KV **`id`**。
+- 可选：按需修改 `name`（你的 Worker 服务名）以及 `r2_buckets[0].bucket_name`（如果你在第三步更换了存储桶名称）。
+- 内置的定时任务（`0 3 * * *`）会每天自动清理媒体回收站中过期的文件。
+
+#### 第五步：初始化数据库表结构
+将数据库表结构应用到远端 D1 数据库：
+
+```bash
+bun run db:migrate:remote
+```
+
+*（可选）* 如需本地调试数据库，可运行 `bun run db:migrate:local`。
+
+#### 第六步：配置密钥与环境变量
+先生成一个高强度随机密钥，再写入必需的 Worker Secrets：
+
+```bash
+# 必需：用于会话签名及加密保存 AI 服务商密钥
+openssl rand -hex 32
+bunx wrangler@4 secret put BETTER_AUTH_SECRET
+
+# 必需：你的线上访问地址（替换为实际 workers.dev 或自定义域名，不要带末尾斜杠）
+# 示例：https://postrouter.<你的子域名>.workers.dev
+bunx wrangler@4 secret put APP_URL
+```
+
+以下为可选配置，也可按需设置：
+
+```bash
+# 管理员邮箱（多个邮箱用英文逗号分隔），登录/注册后自动获得管理员权限
+bunx wrangler@4 secret put ADMIN_EMAILS
+
+# 是否允许演示账号登录：true 或 false（Cloudflare 上默认关闭）
+bunx wrangler@4 secret put DEMO_LOGIN_ENABLED
+
+# 是否在环境变量层禁止公开注册：true 或 false
+bunx wrangler@4 secret put DISABLE_SIGNUP
+```
+
+> **提示：** 成为管理员登录后，你也可以在 **设置 → 管理员设置** 中随时实时开关**演示账号登录**和**公开注册**。
+
+#### 第七步：构建并部署
+```bash
+bun run cf:deploy
+```
+
+部署完成后，Wrangler 会输出你的线上访问地址（例如 `https://postrouter.<你的子域名>.workers.dev`）。
+
+> **核对 `APP_URL`：** 请确保 `APP_URL` 与部署后实际输出的 `https://...` 地址完全一致（不带末尾斜杠）。如果实际子域名与第六步填写的不同，请重新执行 `bunx wrangler@4 secret put APP_URL` 更新。
+
+#### 首次使用检查清单
+1. 打开部署后的网址，使用你在 `ADMIN_EMAILS` 中填写的邮箱注册并登录。
+2. 进入 **设置** 检查界面语言、时区及管理员开关（**演示账号**与**公开注册**）。
+3. *（可选）* 在 **设置** 中填入你自己的 AI 服务商 API Key，开启辅助写作、翻译与趋势分析功能。
+4. *（可选）* 安装浏览器扩展：在 Chrome / Edge 中打开扩展管理页（`chrome://extensions` 或 `edge://extensions`），开启**开发者模式**，点击**加载已解压的扩展程序**，选择项目中的 `extension/` 目录即可。
+
+#### 后续更新版本
+拉取新代码后执行：
+```bash
+bun install
+bun run db:migrate:remote
+bun run cf:deploy
+```
+
+#### 本地开发运行（可选）
+```bash
+cp .env.example .env
+bun run dev:bun
+```
 
 ---
 
-## 开源许可
+### 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [MIT 协议](LICENSE) 开源。

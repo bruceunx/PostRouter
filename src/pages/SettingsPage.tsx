@@ -10,12 +10,15 @@ import {
 } from '@/src/lib/schemas';
 import {
   fetchAdminDemoAccess,
+  fetchAdminSignupAccess,
   fetchAdminStack,
   fetchAdminUsers,
   updateAdminDemoAccess,
+  updateAdminSignupAccess,
   updateAdminUserRole,
   useAuth,
   type AdminDemoAccessState,
+  type AdminSignupAccessState,
   type AdminStackInfo,
   type AdminUserRecord,
   type UserRole,
@@ -70,7 +73,9 @@ function compressImageToAvatarDataUrl(file: File): Promise<string> {
 
 export function SettingsPage() {
   const { lang, toggleLang, t } = useI18n();
-  const { user, isAdmin, updateProfile, refreshAuthConfig } = useAuth();
+  const { user, isAdmin, demoEmail, updateProfile, refreshAuthConfig } = useAuth();
+  const isDemoUser =
+    (user?.email ?? '').toLowerCase() === (demoEmail || 'demo@postrouter.app').toLowerCase();
   const {
     data,
     theme,
@@ -97,13 +102,26 @@ export function SettingsPage() {
   const [timezone, setTimezone] = useState(data.timezone);
   const timezoneOptions = useMemo(() => getTimezoneOptions(data.timezone), [data.timezone]);
 
-  // Admin-only server-fetched stack info, demo account access, and user directory
+  // Admin-only server-fetched stack info, demo account access, public registration, and user directory
   const [adminStack, setAdminStack] = useState<AdminStackInfo | null>(null);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
   const [demoAccess, setDemoAccess] = useState<AdminDemoAccessState | null>(null);
   const [demoToggling, setDemoToggling] = useState(false);
+  const [signupAccess, setSignupAccess] = useState<AdminSignupAccessState | null>(null);
+  const [signupToggling, setSignupToggling] = useState(false);
   const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
   const [extVersion, setExtVersion] = useState<string | null>(null);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+
+  const handleExportBackup = () => {
+    downloadTextFile(
+      'postrouter-workspace-backup.json',
+      JSON.stringify(data, null, 2),
+      'application/json'
+    );
+    notify(lang === 'zh' ? '已导出工作空间备份 JSON' : 'Workspace JSON exported', 'success');
+  };
 
   // Per-workspace AI model configuration
   const {
@@ -240,19 +258,22 @@ export function SettingsPage() {
       setAdminStack(null);
       setAdminUsers([]);
       setDemoAccess(null);
+      setSignupAccess(null);
       return;
     }
     let active = true;
     (async () => {
-      const [stack, users, demoState] = await Promise.all([
+      const [stack, users, demoState, signupState] = await Promise.all([
         fetchAdminStack(),
         fetchAdminUsers(),
         fetchAdminDemoAccess(),
+        fetchAdminSignupAccess(),
       ]);
       if (!active) return;
       setAdminStack(stack);
       setAdminUsers(users ?? []);
       setDemoAccess(demoState);
+      setSignupAccess(signupState);
     })();
     return () => {
       active = false;
@@ -358,6 +379,27 @@ export function SettingsPage() {
     }
   };
 
+  const handleToggleSignupAccess = async (nextEnabled: boolean) => {
+    setSignupToggling(true);
+    try {
+      const res = await updateAdminSignupAccess(nextEnabled);
+      if (!res.ok) {
+        notify(res.error, 'error');
+        return;
+      }
+      setSignupAccess(res.state);
+      await refreshAuthConfig();
+      notify(
+        res.state.enabled
+          ? t.settings.signupAccessEnabledNotice
+          : t.settings.signupAccessDisabledNotice,
+        res.state.enabled ? 'success' : 'neutral'
+      );
+    } finally {
+      setSignupToggling(false);
+    }
+  };
+
   const handleProviderChange = (nextProvider: AiProviderId) => {
     setAiProvider(nextProvider);
     setAiModel(AI_PROVIDER_PRESETS[nextProvider].defaultModel);
@@ -449,29 +491,10 @@ export function SettingsPage() {
         title={t.settings.title}
         description={t.settings.desc}
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                downloadTextFile(
-                  'postrouter-workspace-backup.json',
-                  JSON.stringify(data, null, 2),
-                  'application/json'
-                );
-                notify(lang === 'zh' ? '已导出工作空间备份 JSON' : 'Workspace JSON exported', 'success');
-              }}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {t.settings.exportBackup}
-            </Button>
-            {isAdmin && (
-              <Button variant="danger" size="sm" onClick={resetWorkspace}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                {t.settings.resetDemo}
-              </Button>
-            )}
-          </>
+          <Button variant="secondary" size="sm" onClick={handleExportBackup}>
+            <Download className="h-3.5 w-3.5" />
+            {t.settings.exportBackup}
+          </Button>
         }
       />
 
@@ -1159,77 +1182,138 @@ export function SettingsPage() {
         </form>
       </Modal>
 
-      {/* Admin-only Demo Account Access Toggle (server-gated via /api/admin/demo-access) */}
-      {isAdmin && demoAccess && (
-        <Surface className="p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
-                  {t.settings.demoAccessTitle}
-                </h2>
-                <span
-                  className={
-                    demoAccess.enabled
-                      ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
-                      : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
-                  }
-                >
-                  {demoAccess.enabled ? t.settings.demoAccessEnabled : t.settings.demoAccessDisabled}
-                </span>
-              </div>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
-                {t.settings.demoAccessDesc}
-              </p>
-              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#667085] dark:text-[#64748B]">
-                <span className="font-mono">{demoAccess.demoEmail}</span>
-                {demoAccess.updatedAt && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">
-                      {t.settings.demoAccessLastUpdated}{' '}
-                      {formatDateTimeInTz(demoAccess.updatedAt, data.timezone)}
-                      {demoAccess.updatedBy ? ` (${demoAccess.updatedBy})` : ''}
-                    </span>
-                  </>
+      {/* Admin-only Auth Access Controls (server-gated via /api/admin/demo-access & /api/admin/signup-access) */}
+      {isAdmin && (demoAccess || signupAccess) && (
+        <Surface className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+          {demoAccess && (
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                  <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    {t.settings.demoAccessTitle}
+                  </h2>
+                  <span
+                    className={
+                      demoAccess.enabled
+                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+                        : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
+                    }
+                  >
+                    {demoAccess.enabled ? t.settings.demoAccessEnabled : t.settings.demoAccessDisabled}
+                  </span>
+                </div>
+                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  {t.settings.demoAccessDesc}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#667085] dark:text-[#64748B]">
+                  <span className="font-mono">{demoAccess.demoEmail}</span>
+                  {demoAccess.updatedAt && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {t.settings.demoAccessLastUpdated}{' '}
+                        {formatDateTimeInTz(demoAccess.updatedAt, data.timezone)}
+                        {demoAccess.updatedBy ? ` (${demoAccess.updatedBy})` : ''}
+                      </span>
+                    </>
+                  )}
+                </div>
+                {demoAccess.enabled && user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase() && (
+                  <p className="text-[11px] text-[#B45309] dark:text-[#FBBF24]">
+                    {t.settings.demoAccessSelfWarn}
+                  </p>
                 )}
               </div>
-              {demoAccess.enabled && user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase() && (
-                <p className="text-[11px] text-[#B45309] dark:text-[#FBBF24]">
-                  {t.settings.demoAccessSelfWarn}
+              <div className="shrink-0">
+                {demoAccess.enabled ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    disabled={
+                      demoToggling ||
+                      user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase()
+                    }
+                    onClick={() => void handleToggleDemoAccess(false)}
+                  >
+                    {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {t.settings.demoAccessDisableBtn}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={demoToggling}
+                    onClick={() => void handleToggleDemoAccess(true)}
+                  >
+                    {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {t.settings.demoAccessEnableBtn}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {signupAccess && (
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                  <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    {t.settings.signupAccessTitle}
+                  </h2>
+                  <span
+                    className={
+                      signupAccess.enabled
+                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+                        : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
+                    }
+                  >
+                    {signupAccess.enabled
+                      ? t.settings.signupAccessEnabled
+                      : t.settings.signupAccessDisabled}
+                  </span>
+                </div>
+                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                  {t.settings.signupAccessDesc}
                 </p>
-              )}
+                {signupAccess.updatedAt && (
+                  <p className="font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#64748B]">
+                    {t.settings.demoAccessLastUpdated}{' '}
+                    {formatDateTimeInTz(signupAccess.updatedAt, data.timezone)}
+                    {signupAccess.updatedBy ? ` (${signupAccess.updatedBy})` : ''}
+                  </p>
+                )}
+              </div>
+              <div className="shrink-0">
+                {signupAccess.enabled ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    disabled={signupToggling}
+                    onClick={() => void handleToggleSignupAccess(false)}
+                  >
+                    {signupToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {t.settings.signupAccessDisableBtn}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={signupToggling}
+                    onClick={() => void handleToggleSignupAccess(true)}
+                  >
+                    {signupToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {t.settings.signupAccessEnableBtn}
+                  </Button>
+                )}
+              </div>
             </div>
-            <div className="shrink-0">
-              {demoAccess.enabled ? (
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  disabled={
-                    demoToggling ||
-                    user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase()
-                  }
-                  onClick={() => void handleToggleDemoAccess(false)}
-                >
-                  {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {t.settings.demoAccessDisableBtn}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={demoToggling}
-                  onClick={() => void handleToggleDemoAccess(true)}
-                >
-                  {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {t.settings.demoAccessEnableBtn}
-                </Button>
-              )}
-            </div>
-          </div>
+          )}
         </Surface>
       )}
 
@@ -1340,6 +1424,124 @@ export function SettingsPage() {
             </div>
           </div>
         </Surface>
+      )}
+
+      {/* Demo Sandbox Reset — rendered exclusively for the shared demo account with confirmation modal */}
+      {isDemoUser && (
+        <Surface className="p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                {t.settings.demoResetSectionTitle}
+              </h2>
+              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                {t.settings.demoResetSectionDesc}
+              </p>
+            </div>
+            <div className="shrink-0">
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  setResetConfirmText('');
+                  setResetModalOpen(true);
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.settings.resetDemo}
+              </Button>
+            </div>
+          </div>
+        </Surface>
+      )}
+
+      {isDemoUser && (
+        <Modal
+          open={resetModalOpen}
+          onClose={() => {
+            setResetModalOpen(false);
+            setResetConfirmText('');
+          }}
+          title={t.settings.demoResetModalTitle}
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-[#475467] dark:text-[#CBD5E1]">
+              {t.settings.demoResetModalDesc}
+            </p>
+            <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 text-xs dark:border-[#1E293B] dark:bg-[#0F172A]">
+              <div className="mb-2 font-medium text-[#344054] dark:text-[#E2E8F0]">
+                {t.settings.demoResetSummaryLabel}
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono tabular-nums text-[#475467] dark:text-[#94A3B8]">
+                <span>
+                  {lang === 'zh' ? '帖子' : 'Posts'}: {data.posts.length}
+                </span>
+                <span>
+                  {lang === 'zh' ? '任务' : 'Tasks'}: {data.tasks.length}
+                </span>
+                <span>
+                  {lang === 'zh' ? '账号' : 'Accounts'}: {data.accounts.length}
+                </span>
+                <span>
+                  {lang === 'zh' ? '订阅源' : 'Feeds'}: {(data.feedSubscriptions ?? []).length}
+                </span>
+                <span>
+                  {lang === 'zh' ? '素材' : 'Materials'}: {(data.materials ?? []).length}
+                </span>
+              </div>
+            </div>
+            <div>
+              <label
+                htmlFor="demo-reset-confirm"
+                className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]"
+              >
+                {t.settings.demoResetTypePrompt}
+              </label>
+              <Input
+                id="demo-reset-confirm"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="RESET"
+                autoComplete="off"
+                className="font-mono"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <Button type="button" variant="secondary" size="sm" onClick={handleExportBackup}>
+                <Download className="h-3.5 w-3.5" />
+                {t.settings.demoResetBackupFirst}
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setResetModalOpen(false);
+                    setResetConfirmText('');
+                  }}
+                >
+                  {t.common.cancel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={resetConfirmText.trim() !== 'RESET'}
+                  onClick={() => {
+                    resetWorkspace();
+                    setResetModalOpen(false);
+                    setResetConfirmText('');
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {t.settings.demoResetConfirmBtn}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

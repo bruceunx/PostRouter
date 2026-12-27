@@ -1414,6 +1414,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       requestExtensionSyncPull,
       resetWorkspace: () => {
         if (!userId) return;
+        if (!isDemoUser) {
+          notify('Reset Demo Data is only available for the sandbox demo account.', 'error');
+          return;
+        }
         if (saveTimerRef.current !== null) {
           window.clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
@@ -1423,19 +1427,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         void resetWorkspaceSnapshot().then((res) => {
           if (activeUserIdRef.current !== capturedUserId) return;
           if (!res.ok) {
-            notify(res.error || 'Failed to reset workspace', 'error');
+            notify(res.error || 'Failed to reset demo workspace', 'error');
             return;
           }
-          if (res.isDemo || isDemoUser) {
-            const seed = createSeedWorkspace();
-            queryClient.setQueryData(queryKey, seed);
-            void saveWorkspaceSnapshot(seed);
-            notify('Demo workspace reset to starter dataset', 'success');
-          } else {
-            const fresh = createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined);
-            queryClient.setQueryData(queryKey, fresh);
-            notify('Workspace cleared', 'success');
-          }
+          const seed = createSeedWorkspace();
+          queryClient.setQueryData(queryKey, seed);
+          void saveWorkspaceSnapshot(seed);
+          notify('Demo workspace reset to starter dataset', 'success');
         });
       },
     };

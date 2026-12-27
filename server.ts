@@ -70,7 +70,7 @@ function isBlockedSignupPath(rawPathname: string): boolean {
     normalized.startsWith('/api/auth/register/')
   );
 }
-const SIGNUP_ENABLED = !isSignupDisabled(process.env.DISABLE_SIGNUP);
+const ENV_SIGNUP_ENABLED_DEFAULT = !isSignupDisabled(process.env.DISABLE_SIGNUP);
 const DEMO_EMAIL = 'demo@postrouter.app';
 const DEMO_NAME = 'Lin Chen (Demo)';
 const MAX_AVATAR_BYTES = 150 * 1024;
@@ -567,22 +567,22 @@ function ensureAppSettingsTable(): void {
   appSettingsTableReady = true;
 }
 
-interface DemoAccessState {
+interface BooleanSettingState {
   enabled: boolean;
   updatedBy: string | null;
   updatedAt: string | null;
 }
 
-function getDemoAccessState(): DemoAccessState {
+function getBooleanAppSetting(key: string, defaultValue: boolean): BooleanSettingState {
   ensureAppSettingsTable();
   const row = sqlite
     .prepare('SELECT value_json, updated_by, updated_at FROM app_settings WHERE key = ?')
-    .get('demo_login_enabled') as
+    .get(key) as
     | { value_json: string; updated_by: string | null; updated_at: string | null }
     | undefined;
   if (!row) {
     return {
-      enabled: ENV_DEMO_LOGIN_DEFAULT,
+      enabled: defaultValue,
       updatedBy: null,
       updatedAt: null,
     };
@@ -600,10 +600,46 @@ function getDemoAccessState(): DemoAccessState {
     // ignore malformed row and fall back to env default
   }
   return {
-    enabled: ENV_DEMO_LOGIN_DEFAULT,
+    enabled: defaultValue,
     updatedBy: null,
     updatedAt: null,
   };
+}
+
+function setBooleanAppSetting(
+  key: string,
+  enabled: boolean,
+  updatedBy: string
+): BooleanSettingState {
+  ensureAppSettingsTable();
+  const now = new Date().toISOString();
+  sqlite
+    .prepare(
+      `INSERT INTO app_settings (key, value_json, updated_by, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    )
+    .run(key, JSON.stringify({ enabled }), updatedBy, now);
+  return {
+    enabled,
+    updatedBy,
+    updatedAt: now,
+  };
+}
+
+function getDemoAccessState(): BooleanSettingState {
+  return getBooleanAppSetting('demo_login_enabled', ENV_DEMO_LOGIN_DEFAULT);
+}
+
+function getSignupAccessState(): BooleanSettingState {
+  return getBooleanAppSetting('signup_enabled', ENV_SIGNUP_ENABLED_DEFAULT);
+}
+
+function setSignupAccessEnabled(enabled: boolean, updatedBy: string): BooleanSettingState {
+  return setBooleanAppSetting('signup_enabled', enabled, updatedBy);
 }
 
 async function ensureDemoUserProvisioned(): Promise<void> {
@@ -629,19 +665,11 @@ async function ensureDemoUserProvisioned(): Promise<void> {
   }
 }
 
-async function setDemoAccessEnabled(enabled: boolean, updatedBy: string): Promise<DemoAccessState> {
-  ensureAppSettingsTable();
-  const now = new Date().toISOString();
-  sqlite
-    .prepare(
-      `INSERT INTO app_settings (key, value_json, updated_by, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET
-         value_json = excluded.value_json,
-         updated_by = excluded.updated_by,
-         updated_at = excluded.updated_at`
-    )
-    .run('demo_login_enabled', JSON.stringify({ enabled }), updatedBy, now);
+async function setDemoAccessEnabled(
+  enabled: boolean,
+  updatedBy: string
+): Promise<BooleanSettingState> {
+  const next = setBooleanAppSetting('demo_login_enabled', enabled, updatedBy);
 
   if (enabled) {
     await ensureDemoUserProvisioned();
@@ -651,11 +679,7 @@ async function setDemoAccessEnabled(enabled: boolean, updatedBy: string): Promis
       .run(DEMO_EMAIL);
   }
 
-  return {
-    enabled,
-    updatedBy,
-    updatedAt: now,
-  };
+  return next;
 }
 
 async function ensureAuthReady(): Promise<void> {
@@ -785,7 +809,7 @@ async function startServer(): Promise<void> {
     res.json({
       provider: 'better-auth',
       demoLoginEnabled: demoEnabled,
-      signupEnabled: SIGNUP_ENABLED,
+      signupEnabled: getSignupAccessState().enabled,
       demoEmail: demoEnabled ? DEMO_EMAIL : null,
       demoName: demoEnabled ? DEMO_NAME : null,
     });
@@ -838,8 +862,8 @@ async function startServer(): Promise<void> {
   // Mount Better Auth handler BEFORE global express.json() so it receives the raw request stream.
   const authHandler = toNodeHandler(auth);
   app.all('/api/auth/*', (req, res) => {
-    if (!SIGNUP_ENABLED && isBlockedSignupPath(req.path)) {
-      res.status(403).json({ error: 'Public registration is disabled in this environment.' });
+    if (!getSignupAccessState().enabled && isBlockedSignupPath(req.path)) {
+      res.status(403).json({ error: 'Public registration is disabled by an administrator.' });
       return;
     }
     return authHandler(req, res);
@@ -854,6 +878,7 @@ async function startServer(): Promise<void> {
       runtime: 'node-express',
       auth: 'better-auth',
       demoLoginEnabled: getDemoAccessState().enabled,
+      signupEnabled: getSignupAccessState().enabled,
       timestamp: new Date().toISOString(),
     });
   });
@@ -991,6 +1016,55 @@ async function startServer(): Promise<void> {
       ok: true,
       enabled: state.enabled,
       demoEmail: DEMO_EMAIL,
+      updatedBy: state.updatedBy,
+      updatedAt: state.updatedAt,
+    });
+  });
+
+  // Admin-only public registration control (read + toggle persisted in app_settings).
+  app.get('/api/admin/signup-access', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const state = getSignupAccessState();
+    res.json({
+      enabled: state.enabled,
+      updatedBy: state.updatedBy,
+      updatedAt: state.updatedAt,
+    });
+  });
+
+  app.patch('/api/admin/signup-access', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { enabled?: unknown };
+    if (typeof body.enabled !== 'boolean') {
+      res.status(400).json({ error: 'enabled must be a boolean.' });
+      return;
+    }
+    const state = setSignupAccessEnabled(body.enabled, ctx.user.email);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      enabled: state.enabled,
       updatedBy: state.updatedBy,
       updatedAt: state.updatedAt,
     });
@@ -1650,13 +1724,13 @@ async function startServer(): Promise<void> {
       return;
     }
     const isDemo = ctx.user.email.toLowerCase() === DEMO_EMAIL;
-    if (!isDemo && ctx.user.role !== 'admin') {
-      res.status(403).json({ error: 'Only the demo account or an admin can reset workspace data.' });
+    if (!isDemo) {
+      res.status(403).json({ error: 'Reset Demo Data is only available for the sandbox demo account.' });
       return;
     }
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     sqlite.prepare('DELETE FROM workspace_snapshots WHERE workspace_id = ?').run(wsId);
-    res.json({ ok: true, isDemo });
+    res.json({ ok: true, isDemo: true });
   });
 
   // Create a real single-use 5-minute extension handoff token (SHA-256 hash stored only)

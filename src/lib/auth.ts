@@ -45,6 +45,12 @@ export interface AdminDemoAccessState {
   updatedAt: string | null;
 }
 
+export interface AdminSignupAccessState {
+  enabled: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
 interface AuthResult {
   ok: boolean;
   error?: string;
@@ -405,6 +411,50 @@ export async function updateAdminDemoAccess(
       state: {
         enabled: data.enabled,
         demoEmail: data.demoEmail || 'demo@postrouter.app',
+        updatedBy: data.updatedBy ?? null,
+        updatedAt: data.updatedAt ?? null,
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
+export async function fetchAdminSignupAccess(): Promise<AdminSignupAccessState | null> {
+  try {
+    const res = await fetch('/api/admin/signup-access', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AdminSignupAccessState;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateAdminSignupAccess(
+  enabled: boolean
+): Promise<{ ok: true; state: AdminSignupAccessState } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/admin/signup-access', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ enabled }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<AdminSignupAccessState> & {
+      error?: string;
+    };
+    if (!res.ok || typeof data.enabled !== 'boolean') {
+      return { ok: false, error: data.error || 'Could not update registration status.' };
+    }
+    return {
+      ok: true,
+      state: {
+        enabled: data.enabled,
         updatedBy: data.updatedBy ?? null,
         updatedAt: data.updatedAt ?? null,
       },

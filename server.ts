@@ -1555,13 +1555,14 @@ async function startServer(): Promise<void> {
       res.status(403).json({ error: 'Admin access required.' });
       return;
     }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     const stale = sqlite
       .prepare(
         `SELECT id, object_key, external_url FROM media_assets
-         WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
+         WHERE workspace_id = ? AND deleted_at IS NOT NULL AND storage_deleted_at IS NULL
          LIMIT 50`
       )
-      .all() as Array<{ id: string; object_key: string; external_url: string | null }>;
+      .all(wsId) as Array<{ id: string; object_key: string; external_url: string | null }>;
     const now = new Date().toISOString();
     for (const item of stale) {
       if (!item.external_url) {

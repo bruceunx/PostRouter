@@ -136,6 +136,7 @@ export function SettingsPage() {
   const [showAiApiKey, setShowAiApiKey] = useState(false);
   const [aiSaving, setAiSaving] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
+  const [confirmClearAi, setConfirmClearAi] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<{ tone: 'error' | 'success'; message: string } | null>(null);
 
   // Social Account add / edit modal
@@ -475,6 +476,7 @@ export function SettingsPage() {
       setAiCachedSettings(res.settings);
       setAiApiKey('');
       setShowAiApiKey(false);
+      setConfirmClearAi(false);
       notify(t.settings.aiClearedNotice, 'neutral');
     } finally {
       setAiSaving(false);
@@ -856,18 +858,43 @@ export function SettingsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div>
-              {aiSettings.hasApiKey && (
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  disabled={aiSaving || aiTesting}
-                  onClick={() => void handleClearAiModelSettings()}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {t.settings.aiClear}
-                </Button>
-              )}
+              {aiSettings.hasApiKey &&
+                (confirmClearAi ? (
+                  <div className="inline-flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-[#B91C1C] dark:text-[#F87171]">
+                      {lang === 'zh' ? '确认清除已保存的 API Key 与配置？' : 'Clear saved API key & config?'}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={aiSaving || aiTesting}
+                      onClick={() => void handleClearAiModelSettings()}
+                    >
+                      {lang === 'zh' ? '确认清除' : 'Confirm'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={aiSaving}
+                      onClick={() => setConfirmClearAi(false)}
+                    >
+                      {t.common.cancel}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    disabled={aiSaving || aiTesting}
+                    onClick={() => setConfirmClearAi(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.settings.aiClear}
+                  </Button>
+                ))}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button

@@ -40,6 +40,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const PROVIDERS: FeedProvider[] = [
@@ -244,6 +245,9 @@ export function FeedsPage() {
   const [curationError, setCurationError] = useState<string | null>(null);
   const [briefingCollapsed, setBriefingCollapsed] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [confirmResetFeedsOpen, setConfirmResetFeedsOpen] = useState(false);
+  const [confirmClearInboxOpen, setConfirmClearInboxOpen] = useState(false);
+  const [pendingDeleteSub, setPendingDeleteSub] = useState<FeedSubscriptionConfig | null>(null);
 
   const [translateLang, setTranslateLang] = useState(() =>
     lang === 'zh' ? 'Simplified Chinese (简体中文)' : 'English'
@@ -1671,10 +1675,7 @@ export function FeedsPage() {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    resetFeedSubscriptions();
-                    void handleSyncSubscriptions(DEFAULT_FEED_SUBSCRIPTIONS);
-                  }}
+                  onClick={() => setConfirmResetFeedsOpen(true)}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   {lang === 'zh' ? '重置为默认订阅' : 'Reset Defaults'}
@@ -1684,7 +1685,7 @@ export function FeedsPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => clearFeedItems()}
+                    onClick={() => setConfirmClearInboxOpen(true)}
                   >
                     {t.feeds.clearInbox}
                   </Button>
@@ -1762,7 +1763,7 @@ export function FeedsPage() {
                         </Button>
                         <button
                           type="button"
-                          onClick={() => deleteFeedSubscription(sub.id)}
+                          onClick={() => setPendingDeleteSub(sub)}
                           aria-label={t.common.delete}
                           title={t.common.delete}
                           className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40"
@@ -1778,6 +1779,62 @@ export function FeedsPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={confirmResetFeedsOpen}
+        onClose={() => setConfirmResetFeedsOpen(false)}
+        onConfirm={() => {
+          setConfirmResetFeedsOpen(false);
+          resetFeedSubscriptions();
+          void handleSyncSubscriptions(DEFAULT_FEED_SUBSCRIPTIONS);
+        }}
+        title={lang === 'zh' ? '重置为默认订阅？' : 'Reset feeds to defaults?'}
+        description={
+          lang === 'zh'
+            ? `此操作会移除你当前的 ${subscriptions.length} 个订阅源并清空 ${feedItems.length} 条已拉取文章与简报，然后恢复默认订阅列表。`
+            : `This will replace your ${subscriptions.length} current subscription${subscriptions.length === 1 ? '' : 's'} and clear ${feedItems.length} fetched article${feedItems.length === 1 ? '' : 's'} and your briefing, restoring the default starter feeds.`
+        }
+        confirmLabel={lang === 'zh' ? '确认重置' : 'Reset Defaults'}
+        cancelLabel={t.common.cancel}
+      />
+
+      <ConfirmModal
+        open={confirmClearInboxOpen}
+        onClose={() => setConfirmClearInboxOpen(false)}
+        onConfirm={() => {
+          clearFeedItems();
+          setConfirmClearInboxOpen(false);
+        }}
+        title={lang === 'zh' ? '清空订阅收件箱？' : 'Clear feed inbox?'}
+        description={
+          lang === 'zh'
+            ? `将移除 ${feedItems.length} 条已拉取文章并清除当前简报摘要（保留你的订阅源列表）。`
+            : `This will clear ${feedItems.length} fetched article${feedItems.length === 1 ? '' : 's'} and the current briefing digest. Your subscriptions will be kept.`
+        }
+        confirmLabel={t.feeds.clearInbox}
+        cancelLabel={t.common.cancel}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteSub)}
+        onClose={() => setPendingDeleteSub(null)}
+        onConfirm={() => {
+          if (pendingDeleteSub) {
+            deleteFeedSubscription(pendingDeleteSub.id);
+          }
+          setPendingDeleteSub(null);
+        }}
+        title={lang === 'zh' ? '删除订阅源？' : 'Remove subscription?'}
+        description={
+          pendingDeleteSub
+            ? lang === 'zh'
+              ? `确定要删除“${pendingDeleteSub.label}”吗？属于该订阅源的 ${feedItems.filter((i) => i.subscriptionId === pendingDeleteSub.id).length} 条已拉取文章也会被移除。`
+              : `Remove "${pendingDeleteSub.label}"? Its ${feedItems.filter((i) => i.subscriptionId === pendingDeleteSub.id).length} fetched article${feedItems.filter((i) => i.subscriptionId === pendingDeleteSub.id).length === 1 ? '' : 's'} will also be removed.`
+            : ''
+        }
+        confirmLabel={t.common.delete}
+        cancelLabel={t.common.cancel}
+      />
     </div>
   );
 }

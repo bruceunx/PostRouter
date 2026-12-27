@@ -15,6 +15,7 @@ import { formatVideoDuration, parseExternalVideoUrl } from '@/src/lib/videoLinks
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatBytes, formatDateShort } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Surface } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination } from '@/src/components/Pagination';
 
 const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -43,6 +44,8 @@ export function MediaLibraryPage() {
   const [videoMinutesInput, setVideoMinutesInput] = useState('');
   const [videoError, setVideoError] = useState<string | null>(null);
   const [savingLink, setSavingLink] = useState(false);
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
+  const [cleaningUp, setCleaningUp] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadAssets = useCallback(
@@ -206,19 +209,25 @@ export function MediaLibraryPage() {
   };
 
   const handleCleanup = async () => {
-    const result = await cleanupDeletedMedia();
-    if (!result.ok) {
-      notify(result.error || 'Cleanup failed.', 'error');
-      return;
+    setCleaningUp(true);
+    try {
+      const result = await cleanupDeletedMedia();
+      if (!result.ok) {
+        notify(result.error || 'Cleanup failed.', 'error');
+        return;
+      }
+      setCleanupModalOpen(false);
+      await loadAssets(tab, 1, pageSize);
+      setPage(1);
+      notify(
+        lang === 'zh'
+          ? `已永久清理 ${result.deletedCount ?? 0} 个文件`
+          : `Permanently removed ${result.deletedCount ?? 0} file(s)`,
+        'success'
+      );
+    } finally {
+      setCleaningUp(false);
     }
-    await loadAssets(tab, 1, pageSize);
-    setPage(1);
-    notify(
-      lang === 'zh'
-        ? `已永久清理 ${result.deletedCount ?? 0} 个文件`
-        : `Permanently removed ${result.deletedCount ?? 0} file(s)`,
-      'success'
-    );
   };
 
   const summaryParts = [
@@ -245,7 +254,7 @@ export function MediaLibraryPage() {
               onChange={(e) => void handleFileSelected(e.target.files)}
             />
             {isAdmin && tab === 'trash' && summary.trashCount > 0 && (
-              <Button variant="danger" size="sm" onClick={() => void handleCleanup()}>
+              <Button variant="danger" size="sm" onClick={() => setCleanupModalOpen(true)}>
                 {t.media.runCleanup}
               </Button>
             )}
@@ -615,6 +624,23 @@ export function MediaLibraryPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={cleanupModalOpen}
+        onClose={() => {
+          if (!cleaningUp) setCleanupModalOpen(false);
+        }}
+        onConfirm={() => void handleCleanup()}
+        loading={cleaningUp}
+        title={lang === 'zh' ? '永久清理待删除素材？' : 'Permanently delete trashed media?'}
+        description={
+          lang === 'zh'
+            ? `此操作将从存储中永久删除当前工作空间回收站里的 ${Math.min(summary.trashCount, 50)} 个文件，无法恢复。`
+            : `This will permanently remove ${Math.min(summary.trashCount, 50)} file${Math.min(summary.trashCount, 50) === 1 ? '' : 's'} from your workspace trash queue. This cannot be undone.`
+        }
+        confirmLabel={lang === 'zh' ? '永久删除' : 'Delete Permanently'}
+        cancelLabel={t.common.cancel}
+      />
     </div>
   );
 }

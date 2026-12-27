@@ -27,6 +27,7 @@ import {
 import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { resolveSyncedPostAccount, SyncedPostPreviewModal } from '@/src/components/SyncedPostPreviewModal';
@@ -48,6 +49,7 @@ export function FeedPage() {
   const [clearModalMode, setClearModalMode] = useState<'selected' | 'clear' | null>(null);
   const [clearScope, setClearScope] = useState<'filtered' | 'all'>('filtered');
   const [onlyPageSync, setOnlyPageSync] = useState(false);
+  const [pendingDeletePost, setPendingDeletePost] = useState<SyncedExternalPost | null>(null);
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
@@ -306,14 +308,7 @@ export function FeedPage() {
             aria-label={lang === 'zh' ? '移除此条目' : 'Remove item'}
             onClick={(e) => {
               e.stopPropagation();
-              const id = info.row.original.id;
-              deleteSyncedPost(id);
-              setSelectedIds((prev) => {
-                if (!prev.has(id)) return prev;
-                const next = new Set(prev);
-                next.delete(id);
-                return next;
-              });
+              setPendingDeletePost(info.row.original);
             }}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#667085] transition-colors hover:bg-[#FEF3F2] hover:text-[#B42318] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#7F1D1D]/30 dark:hover:text-[#FCA5A5]"
           >
@@ -322,7 +317,7 @@ export function FeedPage() {
         ),
       }),
     ],
-    [data.accounts, data.media, data.posts, deleteSyncedPost, lang, selectedInViewSet, t]
+    [data.accounts, data.media, data.posts, lang, selectedInViewSet, t]
   );
 
   const table = useReactTable({
@@ -831,6 +826,34 @@ export function FeedPage() {
       <SyncedPostPreviewModal
         post={previewPost ? data.syncedPosts.find((p) => p.id === previewPost.id) ?? previewPost : null}
         onClose={() => setPreviewPost(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingDeletePost)}
+        onClose={() => setPendingDeletePost(null)}
+        onConfirm={() => {
+          if (pendingDeletePost) {
+            const id = pendingDeletePost.id;
+            deleteSyncedPost(id);
+            setSelectedIds((prev) => {
+              if (!prev.has(id)) return prev;
+              const next = new Set(prev);
+              next.delete(id);
+              return next;
+            });
+          }
+          setPendingDeletePost(null);
+        }}
+        title={lang === 'zh' ? '确认移除这条同步记录？' : 'Remove synced post?'}
+        description={
+          pendingDeletePost
+            ? lang === 'zh'
+              ? `确定要从历史记录中移除“${pendingDeletePost.title || pendingDeletePost.externalUrl || '此条目'}”吗？`
+              : `Remove "${pendingDeletePost.title || pendingDeletePost.externalUrl || 'this entry'}" from your synced history?`
+            : ''
+        }
+        confirmLabel={lang === 'zh' ? '确认移除' : 'Remove'}
+        cancelLabel={t.common.cancel}
       />
     </div>
   );

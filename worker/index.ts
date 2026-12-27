@@ -1955,11 +1955,14 @@ export default {
       if (ctx.user.role !== 'admin') {
         return jsonResponse({ error: 'Admin access required.' }, 403);
       }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
       const stale = await env.DB.prepare(
         `SELECT id, object_key, external_url FROM media_assets
-         WHERE deleted_at IS NOT NULL AND storage_deleted_at IS NULL
+         WHERE workspace_id = ?1 AND deleted_at IS NOT NULL AND storage_deleted_at IS NULL
          LIMIT 50`
-      ).all<{ id: string; object_key: string; external_url: string | null }>();
+      )
+        .bind(wsId)
+        .all<{ id: string; object_key: string; external_url: string | null }>();
       const now = new Date().toISOString();
       for (const item of stale.results) {
         if (!item.external_url) {

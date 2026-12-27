@@ -39,6 +39,7 @@ import {
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 
 const col = createColumnHelper<WorkTask>();
 
@@ -86,6 +87,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   const [sorting, setSorting] = useState<SortingState>([{ id: 'dueAt', desc: false }]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<WorkTask | null>(null);
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<WorkTask | null>(null);
 
   const { nowMs, currentYearMonth, defaultCustomRange } = useMemo(() => {
     const now = new Date();
@@ -485,7 +487,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
             </button>
             <button
               type="button"
-              onClick={() => deleteTask(info.row.original.id)}
+              onClick={() => setPendingDeleteTask(info.row.original)}
               aria-label={lang === 'zh' ? '删除任务' : 'Delete task'}
               className="rounded p-1 text-[#98A2B3] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
             >
@@ -495,7 +497,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
         ),
       }),
     ],
-    [data.posts, data.timezone, deleteTask, handleTaskStatusChange, lang, openEditModal, scope, t]
+    [data.posts, data.timezone, handleTaskStatusChange, lang, openEditModal, scope, t]
   );
 
   const table = useReactTable({
@@ -1061,6 +1063,27 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteTask)}
+        onClose={() => setPendingDeleteTask(null)}
+        onConfirm={() => {
+          if (pendingDeleteTask) {
+            deleteTask(pendingDeleteTask.id);
+          }
+          setPendingDeleteTask(null);
+        }}
+        title={lang === 'zh' ? '确认删除任务？' : 'Delete task?'}
+        description={
+          pendingDeleteTask
+            ? lang === 'zh'
+              ? `确定要删除任务“${pendingDeleteTask.title}”吗？此操作无法撤销。`
+              : `Are you sure you want to delete "${pendingDeleteTask.title}"? This cannot be undone.`
+            : ''
+        }
+        confirmLabel={t.common.delete}
+        cancelLabel={t.common.cancel}
+      />
     </div>
   );
 }

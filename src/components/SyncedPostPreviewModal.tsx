@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Calendar, ExternalLink, FileEdit, RefreshCw, Trash2, User } from 'lucide-react';
 import { PLATFORM_SPECS, type SyncedExternalPost } from '@/src/lib/schemas';
@@ -35,6 +36,11 @@ export function SyncedPostPreviewModal({
 }) {
   const { lang } = useI18n();
   const { data, updateSyncedPost, deleteSyncedPost } = useWorkspace();
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  useEffect(() => {
+    setConfirmRemove(false);
+  }, [post?.id]);
 
   if (!post) return null;
 
@@ -224,21 +230,42 @@ export function SyncedPostPreviewModal({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                deleteSyncedPost(post.id);
-                onClose();
-              }}
-              className="text-[#B42318] hover:bg-[#FEF3F2] hover:text-[#912018] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]/30"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {lang === 'zh' ? '删除' : 'Remove'}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={onClose}>
-              {lang === 'zh' ? '关闭' : 'Close'}
-            </Button>
+            {confirmRemove ? (
+              <>
+                <span className="text-xs text-[#B91C1C] dark:text-[#F87171]">
+                  {lang === 'zh' ? '确认移除？' : 'Remove?'}
+                </span>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    deleteSyncedPost(post.id);
+                    setConfirmRemove(false);
+                    onClose();
+                  }}
+                >
+                  {lang === 'zh' ? '确认' : 'Confirm'}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
+                  {lang === 'zh' ? '取消' : 'Cancel'}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmRemove(true)}
+                  className="text-[#B42318] hover:bg-[#FEF3F2] hover:text-[#912018] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]/30"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {lang === 'zh' ? '删除' : 'Remove'}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={onClose}>
+                  {lang === 'zh' ? '关闭' : 'Close'}
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </div>

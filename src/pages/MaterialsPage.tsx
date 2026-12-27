@@ -24,6 +24,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { FormattedMaterialContent, FormattedMaterialPreview } from '@/src/components/FormattedMaterialText';
 
@@ -438,6 +439,7 @@ export function MaterialsPage() {
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [pendingDeleteMaterial, setPendingDeleteMaterial] = useState<SavedMaterial | null>(null);
 
   const [translateLang, setTranslateLang] = useState(() =>
     lang === 'zh' ? 'Simplified Chinese (简体中文)' : 'English'
@@ -1022,16 +1024,7 @@ export function MaterialsPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      deleteMaterial(item.id);
-                      setSelectedIds((prev) => {
-                        if (!prev.has(item.id)) return prev;
-                        const next = new Set(prev);
-                        next.delete(item.id);
-                        return next;
-                      });
-                      if (selectedId === item.id) setSelectedId(null);
-                    }}
+                    onClick={() => setPendingDeleteMaterial(item)}
                     className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
                     aria-label={t.common.delete}
                     title={t.common.delete}
@@ -1447,6 +1440,35 @@ export function MaterialsPage() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteMaterial)}
+        onClose={() => setPendingDeleteMaterial(null)}
+        onConfirm={() => {
+          if (pendingDeleteMaterial) {
+            const id = pendingDeleteMaterial.id;
+            deleteMaterial(id);
+            setSelectedIds((prev) => {
+              if (!prev.has(id)) return prev;
+              const next = new Set(prev);
+              next.delete(id);
+              return next;
+            });
+            if (selectedId === id) setSelectedId(null);
+          }
+          setPendingDeleteMaterial(null);
+        }}
+        title={lang === 'zh' ? '确认删除素材？' : 'Delete material?'}
+        description={
+          pendingDeleteMaterial
+            ? lang === 'zh'
+              ? `确定要删除素材“${pendingDeleteMaterial.title}”吗？此操作无法撤销。`
+              : `Are you sure you want to delete "${pendingDeleteMaterial.title}"? This cannot be undone.`
+            : ''
+        }
+        confirmLabel={t.common.delete}
+        cancelLabel={t.common.cancel}
+      />
     </div>
   );
 }

@@ -43,6 +43,7 @@ import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extension
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
 function isoToLocalInput(iso?: string | null): string {
@@ -94,6 +95,8 @@ export function PostEditorPage({
     'linkedin',
     'xiaohongshu',
   ]);
+  const [confirmDeletePostOpen, setConfirmDeletePostOpen] = useState(false);
+  const [pendingDeleteVariantId, setPendingDeleteVariantId] = useState<string | null>(null);
 
   // Create New Post form powered by @tanstack/react-form
   const newPostForm = useForm({
@@ -1178,10 +1181,7 @@ export function PostEditorPage({
           <Button
             variant="danger"
             size="sm"
-            onClick={() => {
-              deletePost(existingPost.id);
-              navigate({ to: '/posts' });
-            }}
+            onClick={() => setConfirmDeletePostOpen(true)}
           >
             <Trash2 className="h-3.5 w-3.5" />
             {t.common.delete}
@@ -1398,9 +1398,10 @@ export function PostEditorPage({
                     </Button>
                     <button
                       type="button"
-                      onClick={() => deleteVariant(existingPost.id, activeVariant.id)}
+                      onClick={() => setPendingDeleteVariantId(activeVariant.id)}
                       className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
-                      title="Remove variant"
+                      title={lang === 'zh' ? '移除此平台版本' : 'Remove variant'}
+                      aria-label={lang === 'zh' ? '移除此平台版本' : 'Remove variant'}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -2507,6 +2508,43 @@ export function PostEditorPage({
           </div>
         )}
       </Modal>
+
+      <ConfirmModal
+        open={confirmDeletePostOpen}
+        onClose={() => setConfirmDeletePostOpen(false)}
+        onConfirm={() => {
+          deletePost(existingPost.id);
+          setConfirmDeletePostOpen(false);
+          navigate({ to: '/posts' });
+        }}
+        title={lang === 'zh' ? '确认删除这篇帖子？' : 'Delete this post?'}
+        description={
+          lang === 'zh'
+            ? `将永久删除“${existingPost.title}”及其全部 ${existingPost.variants.length} 个平台版本。若只想暂时收起，建议使用“归档”。`
+            : `This will permanently delete "${existingPost.title}" and all ${existingPost.variants.length} platform variant${existingPost.variants.length === 1 ? '' : 's'}. Use Archive if you may need it later.`
+        }
+        confirmLabel={t.common.delete}
+        cancelLabel={t.common.cancel}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteVariantId)}
+        onClose={() => setPendingDeleteVariantId(null)}
+        onConfirm={() => {
+          if (pendingDeleteVariantId) {
+            deleteVariant(existingPost.id, pendingDeleteVariantId);
+          }
+          setPendingDeleteVariantId(null);
+        }}
+        title={lang === 'zh' ? '确认移除该平台版本？' : 'Remove platform variant?'}
+        description={
+          lang === 'zh'
+            ? '此平台版本的文案、媒体关联与独立排期会被移除，无法撤销。'
+            : 'This platform variant’s copy, attached media, and schedule override will be removed.'
+        }
+        confirmLabel={lang === 'zh' ? '移除版本' : 'Remove Variant'}
+        cancelLabel={t.common.cancel}
+      />
     </div>
   );
 }

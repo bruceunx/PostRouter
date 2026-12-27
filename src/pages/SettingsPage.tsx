@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { CheckCircle2, Download, ExternalLink, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, ExternalLink, Eye, EyeOff, Loader2, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
   getPlatformSyncUrl,
   type Platform,
@@ -17,6 +17,15 @@ import {
   type AdminUserRecord,
   type UserRole,
 } from '@/src/lib/auth';
+import {
+  AI_PROVIDER_IDS,
+  AI_PROVIDER_PRESETS,
+  resetAiSettings,
+  saveAiSettings,
+  testAiSettings,
+  useAiSettings,
+  type AiProviderId,
+} from '@/src/lib/aiApi';
 import { AVATAR_ASSET } from '@/src/lib/seedData';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -90,6 +99,21 @@ export function SettingsPage() {
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
   const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
   const [extVersion, setExtVersion] = useState<string | null>(null);
+
+  // Per-workspace AI model configuration
+  const {
+    settings: aiSettings,
+    isLoading: aiSettingsLoading,
+    setCachedSettings: setAiCachedSettings,
+  } = useAiSettings();
+  const [aiProvider, setAiProvider] = useState<AiProviderId>('deepseek');
+  const [aiModel, setAiModel] = useState<string>(AI_PROVIDER_PRESETS.deepseek.defaultModel);
+  const [aiBaseUrl, setAiBaseUrl] = useState<string>(AI_PROVIDER_PRESETS.deepseek.endpointUrl);
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [showAiApiKey, setShowAiApiKey] = useState(false);
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<{ tone: 'error' | 'success'; message: string } | null>(null);
 
   // Social Account add / edit modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -201,6 +225,12 @@ export function SettingsPage() {
   }, [data.workspaceName, data.ownerName, data.ownerRole, data.timezone]);
 
   useEffect(() => {
+    setAiProvider(aiSettings.provider);
+    setAiModel(aiSettings.model);
+    setAiBaseUrl(aiSettings.baseUrl);
+  }, [aiSettings.provider, aiSettings.model, aiSettings.baseUrl, aiSettings.updatedAt]);
+
+  useEffect(() => {
     if (!isAdmin) {
       setAdminStack(null);
       setAdminUsers([]);
@@ -301,6 +331,89 @@ export function SettingsPage() {
     }
   };
 
+  const handleProviderChange = (nextProvider: AiProviderId) => {
+    setAiProvider(nextProvider);
+    setAiModel(AI_PROVIDER_PRESETS[nextProvider].defaultModel);
+    if (nextProvider === 'custom') {
+      setAiBaseUrl((prev) => {
+        const isPresetUrl = Object.values(AI_PROVIDER_PRESETS).some(
+          (preset) => preset.endpointUrl && preset.endpointUrl === prev
+        );
+        return isPresetUrl ? '' : prev;
+      });
+    } else {
+      setAiBaseUrl(AI_PROVIDER_PRESETS[nextProvider].endpointUrl);
+    }
+    setAiFeedback(null);
+  };
+
+  const handleSaveAiModelSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAiFeedback(null);
+    setAiSaving(true);
+    try {
+      const res = await saveAiSettings({
+        provider: aiProvider,
+        baseUrl: aiProvider === 'custom' ? aiBaseUrl.trim() : undefined,
+        model: aiModel.trim(),
+        apiKey: aiApiKey.trim() || undefined,
+      });
+      if (!res.ok) {
+        setAiFeedback({ tone: 'error', message: res.error });
+        return;
+      }
+      setAiCachedSettings(res.settings);
+      setAiApiKey('');
+      setShowAiApiKey(false);
+      notify(t.settings.aiSavedNotice, 'success');
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleTestAiModelSettings = async () => {
+    setAiFeedback(null);
+    setAiTesting(true);
+    try {
+      const res = await testAiSettings({
+        provider: aiProvider,
+        baseUrl: aiProvider === 'custom' ? aiBaseUrl.trim() : undefined,
+        model: aiModel.trim(),
+        apiKey: aiApiKey.trim() || undefined,
+      });
+      if (!res.ok) {
+        setAiFeedback({ tone: 'error', message: res.error });
+        return;
+      }
+      setAiFeedback({
+        tone: 'success',
+        message: `${t.settings.aiTestSuccess} (${res.model})`,
+      });
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const handleClearAiModelSettings = async () => {
+    setAiFeedback(null);
+    setAiSaving(true);
+    try {
+      const res = await resetAiSettings();
+      if (!res.ok) {
+        setAiFeedback({ tone: 'error', message: res.error });
+        return;
+      }
+      setAiCachedSettings(res.settings);
+      setAiApiKey('');
+      setShowAiApiKey(false);
+      notify(t.settings.aiClearedNotice, 'neutral');
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const aiSuggestedModels = AI_PROVIDER_PRESETS[aiProvider].suggestedModels;
+  const aiPresetValue = aiSuggestedModels.includes(aiModel) ? aiModel : '__custom__';
   const previewAvatar = profileImage.trim() || AVATAR_ASSET;
 
   return (
@@ -511,6 +624,217 @@ export function SettingsPage() {
           </div>
           <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
             <Button type="submit" variant="primary" size="sm">{t.common.saveChanges}</Button>
+          </div>
+        </form>
+      </Surface>
+
+      {/* AI Model Setup (stored encrypted per workspace on the server) */}
+      <Surface className="p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+          <div>
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                {t.settings.aiSetupTitle}
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {t.settings.aiSetupDesc}
+            </p>
+          </div>
+          {aiSettings.configured ? (
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1 text-xs font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {t.settings.aiStatusConfigured} · <span className="font-mono">{aiSettings.model}</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F2F4F7] px-2.5 py-1 text-xs font-medium text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]">
+              {aiSettingsLoading ? (lang === 'zh' ? '加载中...' : 'Loading...') : t.settings.aiStatusNotConfigured}
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveAiModelSettings} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.aiProvider}
+              </label>
+              <Select
+                aria-label={t.settings.aiProvider}
+                className="w-full"
+                value={aiProvider}
+                onChange={(e) => handleProviderChange(e.target.value as AiProviderId)}
+              >
+                {AI_PROVIDER_IDS.map((pid) => (
+                  <option key={pid} value={pid}>
+                    {AI_PROVIDER_PRESETS[pid].label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {aiSuggestedModels.length > 0 && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  {t.settings.aiModelPreset}
+                </label>
+                <Select
+                  aria-label={t.settings.aiModelPreset}
+                  className="w-full font-mono text-xs"
+                  value={aiPresetValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val !== '__custom__') {
+                      setAiModel(val);
+                    }
+                    setAiFeedback(null);
+                  }}
+                >
+                  {aiSuggestedModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                  <option value="__custom__">{t.settings.aiModelCustomOption}</option>
+                </Select>
+              </div>
+            )}
+
+            <div className={aiSuggestedModels.length === 0 ? 'sm:col-span-1 lg:col-span-2' : ''}>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.aiModelId}
+              </label>
+              <Input
+                value={aiModel}
+                onChange={(e) => {
+                  setAiModel(e.target.value);
+                  setAiFeedback(null);
+                }}
+                placeholder={AI_PROVIDER_PRESETS[aiProvider].defaultModel}
+                className="font-mono text-xs"
+                maxLength={120}
+                required
+              />
+            </div>
+          </div>
+
+          {aiProvider === 'custom' ? (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.aiEndpointUrl}
+              </label>
+              <Input
+                type="url"
+                value={aiBaseUrl}
+                onChange={(e) => {
+                  setAiBaseUrl(e.target.value);
+                  setAiFeedback(null);
+                }}
+                placeholder="https://openrouter.ai/api/v1/chat/completions"
+                className="font-mono text-xs"
+                maxLength={500}
+                required
+              />
+              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
+                {t.settings.aiEndpointHint}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-[11px] text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+              {t.settings.aiEndpointUrl}:{' '}
+              <code className="font-mono text-[#344054] dark:text-[#E2E8F0]">
+                {AI_PROVIDER_PRESETS[aiProvider].endpointUrl}
+              </code>
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                {t.settings.aiApiKey}
+              </label>
+              {aiSettings.hasApiKey && aiSettings.apiKeyMasked && (
+                <span className="font-mono text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  {aiSettings.apiKeyMasked}
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <Input
+                type={showAiApiKey ? 'text' : 'password'}
+                autoComplete="off"
+                value={aiApiKey}
+                onChange={(e) => {
+                  setAiApiKey(e.target.value);
+                  setAiFeedback(null);
+                }}
+                placeholder={
+                  aiSettings.hasApiKey
+                    ? t.settings.aiApiKeyPlaceholderSaved
+                    : t.settings.aiApiKeyPlaceholderNew
+                }
+                className="pr-10 font-mono text-xs"
+                maxLength={500}
+              />
+              <button
+                type="button"
+                onClick={() => setShowAiApiKey((v) => !v)}
+                aria-label={showAiApiKey ? 'Hide API key' : 'Show API key'}
+                className="absolute inset-y-0 right-2 flex items-center px-1.5 text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9] cursor-pointer"
+              >
+                {showAiApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
+              {t.settings.aiApiKeyHint}
+            </p>
+          </div>
+
+          {aiFeedback && (
+            <div
+              role={aiFeedback.tone === 'error' ? 'alert' : 'status'}
+              className={
+                aiFeedback.tone === 'error'
+                  ? 'rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]'
+                  : 'rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-xs text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+              }
+            >
+              {aiFeedback.message}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div>
+              {aiSettings.hasApiKey && (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={aiSaving || aiTesting}
+                  onClick={() => void handleClearAiModelSettings()}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t.settings.aiClear}
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={aiSaving || aiTesting}
+                onClick={() => void handleTestAiModelSettings()}
+              >
+                {aiTesting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {aiTesting ? t.settings.aiTesting : t.settings.aiTestConnection}
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={aiSaving || aiTesting}>
+                {aiSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {aiSaving ? t.settings.aiSaving : t.settings.aiSave}
+              </Button>
+            </div>
           </div>
         </form>
       </Surface>

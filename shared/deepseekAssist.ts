@@ -1,6 +1,62 @@
 import { isSupportedPlatform, type SupportedPlatform } from './defaultSelectors';
 
 export type AiAssistAction = 'generate' | 'rewrite' | 'shorten' | 'adapt' | 'translate';
+export type AiProviderId = 'deepseek' | 'openai' | 'gemini' | 'custom';
+
+export const AI_PROVIDER_IDS: AiProviderId[] = ['deepseek', 'openai', 'gemini', 'custom'];
+
+export const AI_PROVIDER_PRESETS: Record<
+  AiProviderId,
+  {
+    label: string;
+    defaultModel: string;
+    endpointUrl: string;
+    suggestedModels: string[];
+  }
+> = {
+  deepseek: {
+    label: 'DeepSeek',
+    defaultModel: 'deepseek-flash',
+    endpointUrl: 'https://api.deepseek.com/chat/completions',
+    suggestedModels: ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner'],
+  },
+  openai: {
+    label: 'OpenAI',
+    defaultModel: 'gpt-4o-mini',
+    endpointUrl: 'https://api.openai.com/v1/chat/completions',
+    suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+  },
+  gemini: {
+    label: 'Google Gemini',
+    defaultModel: 'gemini-2.5-flash',
+    endpointUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+  },
+  custom: {
+    label: 'Custom (OpenAI-Compatible)',
+    defaultModel: 'deepseek-chat',
+    endpointUrl: '',
+    suggestedModels: [],
+  },
+};
+
+export interface AiSettingsPublic {
+  configured: boolean;
+  provider: AiProviderId;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string | null;
+  updatedAt: string | null;
+}
+
+export interface ValidatedAiSettingsInput {
+  provider: AiProviderId;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  clearApiKey: boolean;
+}
 
 export interface AiAssistInput {
   action: AiAssistAction;
@@ -21,8 +77,153 @@ export interface AiAssistOutput {
   model: string;
 }
 
-export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
-const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
+export const DEFAULT_DEEPSEEK_MODEL = AI_PROVIDER_PRESETS.deepseek.defaultModel;
+export const DEFAULT_AI_PROVIDER: AiProviderId = 'deepseek';
+export const DEFAULT_AI_ENDPOINT_URL = AI_PROVIDER_PRESETS.deepseek.endpointUrl;
+
+export function isAiProviderId(value: unknown): value is AiProviderId {
+  return typeof value === 'string' && AI_PROVIDER_IDS.includes(value as AiProviderId);
+}
+
+export function defaultAiSettingsPublic(): AiSettingsPublic {
+  return {
+    configured: false,
+    provider: DEFAULT_AI_PROVIDER,
+    baseUrl: DEFAULT_AI_ENDPOINT_URL,
+    model: DEFAULT_DEEPSEEK_MODEL,
+    hasApiKey: false,
+    apiKeyMasked: null,
+    updatedAt: null,
+  };
+}
+
+function isDisallowedIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const octets = m.slice(1).map((part) => Number(part));
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isDisallowedHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    return true;
+  }
+  if (isDisallowedIpv4(host)) {
+    return true;
+  }
+  if (host.includes(':')) {
+    // Reject all literal IPv6 endpoints for custom AI URLs (loopback ::1, ULA fc00::/7, link-local fe80::/10, mapped IPv4)
+    return true;
+  }
+  if (!host.includes('.')) {
+    return true;
+  }
+  return false;
+}
+
+export function validateCustomAiEndpointUrl(
+  raw: unknown
+): { ok: true; url: string } | { ok: false; error: string } {
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Custom endpoint URL is required.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) {
+    return { ok: false, error: 'Custom endpoint URL must be between 1 and 500 characters.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Enter a valid https:// endpoint URL.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Custom AI endpoint URL must use https://.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Endpoint URL must not embed credentials.' };
+  }
+  if (isDisallowedHostname(parsed.hostname)) {
+    return { ok: false, error: 'Endpoint host must be a public domain name.' };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+export function validateAiSettingsInput(
+  raw: unknown
+): { ok: true; data: ValidatedAiSettingsInput } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid JSON request body.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const provider: AiProviderId = isAiProviderId(obj.provider) ? obj.provider : 'deepseek';
+  if (obj.provider !== undefined && !isAiProviderId(obj.provider)) {
+    return { ok: false, error: 'Unsupported AI provider.' };
+  }
+
+  const rawModel = typeof obj.model === 'string' ? obj.model.replace(/[\u0000-\u001f\u007f]+/g, '').trim() : '';
+  if (!rawModel || rawModel.length > 120) {
+    return { ok: false, error: 'Model ID must be between 1 and 120 characters.' };
+  }
+  if (/\s/.test(rawModel)) {
+    return { ok: false, error: 'Model ID must not contain spaces.' };
+  }
+
+  let baseUrl = AI_PROVIDER_PRESETS[provider].endpointUrl;
+  if (provider === 'custom') {
+    const validatedUrl = validateCustomAiEndpointUrl(obj.baseUrl);
+    if (!validatedUrl.ok) {
+      return { ok: false, error: validatedUrl.error };
+    }
+    baseUrl = validatedUrl.url;
+  }
+
+  let apiKey: string | undefined;
+  if (typeof obj.apiKey === 'string') {
+    const trimmedKey = obj.apiKey.trim();
+    if (trimmedKey.length > 0) {
+      if (trimmedKey.length > 500 || /[\u0000-\u001f\u007f\s]/.test(trimmedKey)) {
+        return { ok: false, error: 'API key format is invalid.' };
+      }
+      apiKey = trimmedKey;
+    }
+  } else if (obj.apiKey !== undefined && obj.apiKey !== null) {
+    return { ok: false, error: 'API key must be a string.' };
+  }
+
+  const clearApiKey = obj.clearApiKey === true;
+
+  return {
+    ok: true,
+    data: {
+      provider,
+      baseUrl,
+      model: rawModel,
+      apiKey,
+      clearApiKey,
+    },
+  };
+}
 
 const VALID_ACTIONS = new Set<AiAssistAction>([
   'generate',
@@ -217,9 +418,20 @@ function parseJsonResponse(
   };
 }
 
+function resolveEndpointUrl(provider?: AiProviderId, baseUrl?: string): string {
+  if (provider && provider !== 'custom') {
+    return AI_PROVIDER_PRESETS[provider].endpointUrl;
+  }
+  const trimmed = baseUrl?.trim();
+  if (trimmed) return trimmed;
+  return DEFAULT_AI_ENDPOINT_URL;
+}
+
 export async function runDeepSeekAiAssist(params: {
   apiKey?: string;
   model?: string;
+  baseUrl?: string;
+  provider?: AiProviderId;
   input: AiAssistInput;
 }): Promise<
   | { ok: true; result: AiAssistOutput }
@@ -230,41 +442,57 @@ export async function runDeepSeekAiAssist(params: {
     return {
       ok: false,
       status: 503,
-      error: 'DEEPSEEK_API_KEY is not configured on the server.',
+      error: 'AI model API key is not configured. Open Settings → AI Model Setup to add your model and API key.',
     };
   }
 
-  const model = params.model?.trim() || DEFAULT_DEEPSEEK_MODEL;
+  const provider = params.provider ?? DEFAULT_AI_PROVIDER;
+  const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
+  const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
   const { system, user } = buildPrompts(params.input);
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 25_000);
 
-  try {
-    const response = await fetch(DEEPSEEK_API_URL, {
+  const invokeCompletion = async (includeResponseFormat: boolean) => {
+    const bodyPayload: Record<string, unknown> = {
+      model,
+      temperature: params.input.action === 'translate' ? 0.2 : 0.6,
+      max_tokens: 2048,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+    };
+    if (includeResponseFormat) {
+      bodyPayload.response_format = { type: 'json_object' };
+    }
+    return fetch(endpointUrl, {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature: params.input.action === 'translate' ? 0.2 : 0.6,
-        max_tokens: 2048,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
+      body: JSON.stringify(bodyPayload),
     });
+  };
+
+  try {
+    let response = await invokeCompletion(true);
+
+    if (response.status === 400) {
+      const errPreview = (await response.clone().text().catch(() => '')).toLowerCase();
+      if (errPreview.includes('response_format') || errPreview.includes('json_object')) {
+        response = await invokeCompletion(false);
+      }
+    }
 
     if (response.status === 429) {
       return {
         ok: false,
         status: 429,
-        error: 'DeepSeek API rate limit reached. Please wait a few seconds and try again.',
+        error: 'AI provider rate limit reached. Please wait a few seconds and try again.',
       };
     }
 
@@ -272,7 +500,7 @@ export async function runDeepSeekAiAssist(params: {
       return {
         ok: false,
         status: 502,
-        error: 'DeepSeek API rejected the configured server DEEPSEEK_API_KEY.',
+        error: 'AI provider rejected the configured API key. Check your key in Settings → AI Model Setup.',
       };
     }
 
@@ -286,7 +514,7 @@ export async function runDeepSeekAiAssist(params: {
       return {
         ok: false,
         status: response.status >= 400 && response.status < 600 ? response.status : 502,
-        error: payload?.error?.message || `DeepSeek API request failed (${response.status}).`,
+        error: payload?.error?.message || `AI provider request failed (${response.status}).`,
       };
     }
 
@@ -295,7 +523,7 @@ export async function runDeepSeekAiAssist(params: {
       return {
         ok: false,
         status: 502,
-        error: 'DeepSeek returned an empty response.',
+        error: 'AI provider returned an empty response.',
       };
     }
 
@@ -324,8 +552,90 @@ export async function runDeepSeekAiAssist(params: {
       ok: false,
       status: isAbort ? 504 : 502,
       error: isAbort
-        ? 'DeepSeek request timed out. Please try again.'
-        : 'Unable to reach DeepSeek API from server.',
+        ? 'AI request timed out. Please try again.'
+        : 'Unable to reach AI provider from server.',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export async function testAiModelConnection(params: {
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+  provider?: AiProviderId;
+}): Promise<{ ok: true; model: string } | { ok: false; status: number; error: string }> {
+  const apiKey = params.apiKey?.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Enter an API key (or save one first) before testing the connection.',
+    };
+  }
+  const provider = params.provider ?? DEFAULT_AI_PROVIDER;
+  const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
+  const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    const response = await fetch(endpointUrl, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+      }),
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Authentication failed: the provider rejected this API key.',
+      };
+    }
+
+    const payload = (await response.json().catch(() => ({}))) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string };
+      model?: string;
+    };
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status >= 400 && response.status < 600 ? response.status : 502,
+        error: payload?.error?.message || `Connection test failed (${response.status}).`,
+      };
+    }
+
+    const content = payload?.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Unexpected response format from endpoint.',
+      };
+    }
+
+    return { ok: true, model: payload.model || model };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      status: isAbort ? 504 : 502,
+      error: isAbort
+        ? 'Connection test timed out.'
+        : 'Unable to reach the configured AI endpoint from the server.',
     };
   } finally {
     clearTimeout(timeoutId);

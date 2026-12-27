@@ -14,7 +14,18 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from './shared/defaultSelectors';
-import { runDeepSeekAiAssist, validateAiAssistRequest } from './shared/deepseekAssist';
+import {
+  AI_PROVIDER_PRESETS,
+  defaultAiSettingsPublic,
+  isAiProviderId,
+  runDeepSeekAiAssist,
+  testAiModelConnection,
+  validateAiAssistRequest,
+  validateAiSettingsInput,
+  type AiProviderId,
+  type AiSettingsPublic,
+} from './shared/deepseekAssist';
+import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from './shared/aiCrypto';
 import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
@@ -376,6 +387,16 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
         event_type TEXT NOT NULL,
         meta_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS workspace_ai_settings (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'gemini', 'custom')),
+        base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
+        model TEXT NOT NULL DEFAULT 'deepseek-flash',
+        api_key_encrypted TEXT,
+        api_key_hint TEXT,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       );
       CREATE INDEX IF NOT EXISTS idx_media_assets_ws_deleted_created
         ON media_assets(workspace_id, deleted_at, created_at);
@@ -1935,7 +1956,177 @@ async function startServer(): Promise<void> {
     res.send(Buffer.from(zipBytes));
   });
 
-  // DeepSeek official API server-side content generation, editing & translation proxy
+  // Per-workspace AI model settings (stored encrypted in SQLite; never exposes raw API keys)
+  app.get('/api/ai/settings', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare(
+        `SELECT provider, base_url, model, api_key_encrypted, api_key_hint, updated_at
+         FROM workspace_ai_settings WHERE workspace_id = ?`
+      )
+      .get(wsId) as
+      | {
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+          api_key_hint: string | null;
+          updated_at: string;
+        }
+      | undefined;
+    res.setHeader('Cache-Control', 'no-store');
+    if (!row) {
+      res.json(defaultAiSettingsPublic());
+      return;
+    }
+    const provider: AiProviderId = isAiProviderId(row.provider) ? row.provider : 'deepseek';
+    const hasApiKey = Boolean(row.api_key_encrypted);
+    const publicSettings: AiSettingsPublic = {
+      configured: hasApiKey,
+      provider,
+      baseUrl:
+        provider === 'custom'
+          ? row.base_url
+          : AI_PROVIDER_PRESETS[provider].endpointUrl,
+      model: row.model || AI_PROVIDER_PRESETS[provider].defaultModel,
+      hasApiKey,
+      apiKeyMasked: hasApiKey ? row.api_key_hint || '••••••••' : null,
+      updatedAt: row.updated_at ?? null,
+    };
+    res.json(publicSettings);
+  });
+
+  app.put('/api/ai/settings', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const validated = validateAiSettingsInput(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT api_key_encrypted, api_key_hint FROM workspace_ai_settings WHERE workspace_id = ?')
+      .get(wsId) as { api_key_encrypted: string | null; api_key_hint: string | null } | undefined;
+
+    let nextEncrypted = existing?.api_key_encrypted ?? null;
+    let nextHint = existing?.api_key_hint ?? null;
+    if (validated.data.clearApiKey) {
+      nextEncrypted = null;
+      nextHint = null;
+    } else if (validated.data.apiKey) {
+      nextEncrypted = await encryptAiSecret(validated.data.apiKey, authSecret);
+      nextHint = maskAiApiKey(validated.data.apiKey);
+    }
+
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `INSERT INTO workspace_ai_settings
+          (workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+          provider = excluded.provider,
+          base_url = excluded.base_url,
+          model = excluded.model,
+          api_key_encrypted = excluded.api_key_encrypted,
+          api_key_hint = excluded.api_key_hint,
+          updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        wsId,
+        validated.data.provider,
+        validated.data.baseUrl,
+        validated.data.model,
+        nextEncrypted,
+        nextHint,
+        ctx.user.id,
+        now
+      );
+
+    const hasApiKey = Boolean(nextEncrypted);
+    const publicSettings: AiSettingsPublic = {
+      configured: hasApiKey,
+      provider: validated.data.provider,
+      baseUrl: validated.data.baseUrl,
+      model: validated.data.model,
+      hasApiKey,
+      apiKeyMasked: hasApiKey ? nextHint || '••••••••' : null,
+      updatedAt: now,
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, settings: publicSettings });
+  });
+
+  app.delete('/api/ai/settings', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite.prepare('DELETE FROM workspace_ai_settings WHERE workspace_id = ?').run(wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, settings: defaultAiSettingsPublic() });
+  });
+
+  app.post('/api/ai/settings/test', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const validated = validateAiSettingsInput(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    let apiKey = validated.data.apiKey;
+    if (!apiKey && !validated.data.clearApiKey) {
+      const existing = sqlite
+        .prepare('SELECT api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?')
+        .get(wsId) as { api_key_encrypted: string | null } | undefined;
+      if (existing?.api_key_encrypted) {
+        apiKey = (await decryptAiSecret(existing.api_key_encrypted, authSecret)) ?? undefined;
+      }
+    }
+    const testOut = await testAiModelConnection({
+      apiKey,
+      provider: validated.data.provider,
+      baseUrl: validated.data.baseUrl,
+      model: validated.data.model,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    if (!testOut.ok) {
+      res.status(testOut.status).json({ ok: false, error: testOut.error });
+      return;
+    }
+    res.json({ ok: true, model: testOut.model });
+  });
+
+  // Server-side AI content generation, editing & translation proxy using Settings-configured model & key
   app.post('/api/ai/assist', async (req, res) => {
     if (!verifyMutationOrigin(req)) {
       res.status(403).json({ error: 'Invalid request origin.' });
@@ -1951,9 +2142,29 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: parsed.error });
       return;
     }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const settingsRow = sqlite
+      .prepare(
+        'SELECT provider, base_url, model, api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?'
+      )
+      .get(wsId) as
+      | {
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+        }
+      | undefined;
+    const provider: AiProviderId =
+      settingsRow && isAiProviderId(settingsRow.provider) ? settingsRow.provider : 'deepseek';
+    const decryptedKey = settingsRow?.api_key_encrypted
+      ? await decryptAiSecret(settingsRow.api_key_encrypted, authSecret)
+      : null;
     const out = await runDeepSeekAiAssist({
-      apiKey: process.env.DEEPSEEK_API_KEY,
-      model: process.env.DEEPSEEK_MODEL,
+      apiKey: decryptedKey ?? undefined,
+      provider,
+      baseUrl: settingsRow?.base_url,
+      model: settingsRow?.model,
       input: parsed.data,
     });
     res.setHeader('Cache-Control', 'no-store');

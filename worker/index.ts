@@ -8,7 +8,18 @@ import {
   isSupportedPlatform,
   PLATFORM_COMPOSER_URLS,
 } from '../shared/defaultSelectors';
-import { runDeepSeekAiAssist, validateAiAssistRequest } from '../shared/deepseekAssist';
+import {
+  AI_PROVIDER_PRESETS,
+  defaultAiSettingsPublic,
+  isAiProviderId,
+  runDeepSeekAiAssist,
+  testAiModelConnection,
+  validateAiAssistRequest,
+  validateAiSettingsInput,
+  type AiProviderId,
+  type AiSettingsPublic,
+} from '../shared/deepseekAssist';
+import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from '../shared/aiCrypto';
 import { fetchNewsFeed, validateFeedFetchRequest } from '../shared/newsFeeds';
 
 interface D1PreparedStatement {
@@ -61,8 +72,6 @@ export interface Env {
   DEMO_LOGIN_ENABLED?: string;
   DISABLE_SIGNUP?: string;
   ADMIN_EMAILS?: string;
-  DEEPSEEK_API_KEY?: string;
-  DEEPSEEK_MODEL?: string;
 }
 
 const DEMO_EMAIL = 'demo@postrouter.app';
@@ -366,6 +375,18 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     await db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_handoff_sessions_ws_consumed_expires
        ON handoff_sessions(workspace_id, consumed_at, expires_at)`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS workspace_ai_settings (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL DEFAULT 'deepseek' CHECK (provider IN ('deepseek', 'openai', 'gemini', 'custom')),
+        base_url TEXT NOT NULL DEFAULT 'https://api.deepseek.com/chat/completions',
+        model TEXT NOT NULL DEFAULT 'deepseek-flash',
+        api_key_encrypted TEXT,
+        api_key_hint TEXT,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
     ).run();
     await db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
@@ -2459,7 +2480,190 @@ export default {
       });
     }
 
-    // DeepSeek official API server-side content generation, editing & translation proxy
+    // Per-workspace AI model settings (stored encrypted in D1; never exposes raw API keys)
+    if (url.pathname === '/api/ai/settings' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const row = await env.DB.prepare(
+        `SELECT provider, base_url, model, api_key_encrypted, api_key_hint, updated_at
+         FROM workspace_ai_settings WHERE workspace_id = ?1`
+      )
+        .bind(wsId)
+        .first<{
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+          api_key_hint: string | null;
+          updated_at: string;
+        }>();
+      if (!row) {
+        return jsonResponse(defaultAiSettingsPublic(), 200, { 'cache-control': 'no-store' });
+      }
+      const provider: AiProviderId = isAiProviderId(row.provider) ? row.provider : 'deepseek';
+      const hasApiKey = Boolean(row.api_key_encrypted);
+      const publicSettings: AiSettingsPublic = {
+        configured: hasApiKey,
+        provider,
+        baseUrl:
+          provider === 'custom'
+            ? row.base_url
+            : AI_PROVIDER_PRESETS[provider].endpointUrl,
+        model: row.model || AI_PROVIDER_PRESETS[provider].defaultModel,
+        hasApiKey,
+        apiKeyMasked: hasApiKey ? row.api_key_hint || '••••••••' : null,
+        updatedAt: row.updated_at ?? null,
+      };
+      return jsonResponse(publicSettings, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/ai/settings' && request.method === 'PUT') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const validated = validateAiSettingsInput(rawBody);
+      if (!validated.ok) {
+        return jsonResponse({ error: validated.error }, 400);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const existing = await env.DB.prepare(
+        'SELECT api_key_encrypted, api_key_hint FROM workspace_ai_settings WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{ api_key_encrypted: string | null; api_key_hint: string | null }>();
+
+      let nextEncrypted = existing?.api_key_encrypted ?? null;
+      let nextHint = existing?.api_key_hint ?? null;
+      if (validated.data.clearApiKey) {
+        nextEncrypted = null;
+        nextHint = null;
+      } else if (validated.data.apiKey) {
+        nextEncrypted = await encryptAiSecret(validated.data.apiKey, env.BETTER_AUTH_SECRET);
+        nextHint = maskAiApiKey(validated.data.apiKey);
+      }
+
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO workspace_ai_settings
+          (workspace_id, provider, base_url, model, api_key_encrypted, api_key_hint, updated_by, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+          provider = excluded.provider,
+          base_url = excluded.base_url,
+          model = excluded.model,
+          api_key_encrypted = excluded.api_key_encrypted,
+          api_key_hint = excluded.api_key_hint,
+          updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at`
+      )
+        .bind(
+          wsId,
+          validated.data.provider,
+          validated.data.baseUrl,
+          validated.data.model,
+          nextEncrypted,
+          nextHint,
+          ctx.user.id,
+          now
+        )
+        .run();
+
+      const hasApiKey = Boolean(nextEncrypted);
+      const publicSettings: AiSettingsPublic = {
+        configured: hasApiKey,
+        provider: validated.data.provider,
+        baseUrl: validated.data.baseUrl,
+        model: validated.data.model,
+        hasApiKey,
+        apiKeyMasked: hasApiKey ? nextHint || '••••••••' : null,
+        updatedAt: now,
+      };
+      return jsonResponse({ ok: true, settings: publicSettings }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/ai/settings' && request.method === 'DELETE') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      await env.DB.prepare('DELETE FROM workspace_ai_settings WHERE workspace_id = ?1')
+        .bind(wsId)
+        .run();
+      return jsonResponse({ ok: true, settings: defaultAiSettingsPublic() }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/ai/settings/test' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      let rawBody: unknown = {};
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const validated = validateAiSettingsInput(rawBody);
+      if (!validated.ok) {
+        return jsonResponse({ error: validated.error }, 400);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      let apiKey = validated.data.apiKey;
+      if (!apiKey && !validated.data.clearApiKey) {
+        const existing = await env.DB.prepare(
+          'SELECT api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?1'
+        )
+          .bind(wsId)
+          .first<{ api_key_encrypted: string | null }>();
+        if (existing?.api_key_encrypted) {
+          apiKey = (await decryptAiSecret(existing.api_key_encrypted, env.BETTER_AUTH_SECRET)) ?? undefined;
+        }
+      }
+      const testOut = await testAiModelConnection({
+        apiKey,
+        provider: validated.data.provider,
+        baseUrl: validated.data.baseUrl,
+        model: validated.data.model,
+      });
+      if (!testOut.ok) {
+        return jsonResponse({ ok: false, error: testOut.error }, testOut.status, { 'cache-control': 'no-store' });
+      }
+      return jsonResponse({ ok: true, model: testOut.model }, 200, { 'cache-control': 'no-store' });
+    }
+
+    // Server-side AI content generation, editing & translation proxy using Settings-configured model & key
     if (url.pathname === '/api/ai/assist' && request.method === 'POST') {
       if (!isSameHostOrigin(request, url)) {
         return jsonResponse({ error: 'Invalid request origin.' }, 403);
@@ -2481,9 +2685,27 @@ export default {
       if (!parsed.ok) {
         return jsonResponse({ error: parsed.error }, 400);
       }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const settingsRow = await env.DB.prepare(
+        'SELECT provider, base_url, model, api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+        }>();
+      const provider: AiProviderId =
+        settingsRow && isAiProviderId(settingsRow.provider) ? settingsRow.provider : 'deepseek';
+      const decryptedKey = settingsRow?.api_key_encrypted
+        ? await decryptAiSecret(settingsRow.api_key_encrypted, env.BETTER_AUTH_SECRET)
+        : null;
       const out = await runDeepSeekAiAssist({
-        apiKey: env.DEEPSEEK_API_KEY,
-        model: env.DEEPSEEK_MODEL,
+        apiKey: decryptedKey ?? undefined,
+        provider,
+        baseUrl: settingsRow?.base_url,
+        model: settingsRow?.model,
         input: parsed.data,
       });
       if (!out.ok) {

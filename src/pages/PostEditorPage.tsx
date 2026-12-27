@@ -37,7 +37,7 @@ import {
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
-import { requestAiAssist, TARGET_LANGUAGES, type AiAssistAction } from '@/src/lib/aiApi';
+import { requestAiAssist, TARGET_LANGUAGES, useAiSettings, type AiAssistAction } from '@/src/lib/aiApi';
 import { listMediaAssets, uploadMediaFile, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -175,6 +175,7 @@ export function PostEditorPage({
     lang === 'zh' ? 'English' : 'Simplified Chinese (简体中文)'
   );
   const [aiLoadingAction, setAiLoadingAction] = useState<AiAssistAction | null>(null);
+  const { settings: aiSettings } = useAiSettings();
   const [newFormUndo, setNewFormUndo] = useState<{
     title: string;
     body: string;
@@ -575,10 +576,20 @@ export function PostEditorPage({
 
             <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
                   <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
-                  <span className="text-[#667085] dark:text-[#94A3B8]">{t.ai.subtitle}</span>
+                  <span className="text-[#667085] dark:text-[#94A3B8]">
+                    {aiSettings.configured ? `${t.ai.subtitle} · ${aiSettings.model}` : t.ai.subtitle}
+                  </span>
+                  {!aiSettings.configured && (
+                    <Link
+                      to="/settings"
+                      className="font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                    >
+                      {t.ai.configureInSettings} →
+                    </Link>
+                  )}
                 </div>
                 {newFormUndo && (
                   <Button
@@ -1402,13 +1413,23 @@ export function PostEditorPage({
                     </div>
                   )}
 
-                {/* DeepSeek AI Auto-Edit & Translation Bar */}
+                {/* AI Auto-Edit & Translation Bar */}
                 <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
                       <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
-                      <span className="text-[#667085] dark:text-[#94A3B8]">{t.ai.subtitle}</span>
+                      <span className="text-[#667085] dark:text-[#94A3B8]">
+                        {aiSettings.configured ? `${t.ai.subtitle} · ${aiSettings.model}` : t.ai.subtitle}
+                      </span>
+                      {!aiSettings.configured && (
+                        <Link
+                          to="/settings"
+                          className="font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                        >
+                          {t.ai.configureInSettings} →
+                        </Link>
+                      )}
                     </div>
                     {variantUndo?.variantId === activeVariant.id && (
                       <Button

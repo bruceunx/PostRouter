@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="PostRouter Overview Dashboard Preview">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+    <clipPath id="frame">
+      <rect width="960" height="540" rx="14" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <!-- App Background -->
+    <rect width="960" height="540" fill="#F7F8FA" />
+
+    <!-- Sidebar -->
+    <rect x="0" y="0" width="204" height="540" fill="#FFFFFF" />
+    <line x1="204" y1="0" x2="204" y2="540" stroke="#E4E7EC" stroke-width="1" />
+
+    <!-- Top Brand -->
+    <g transform="translate(20, 18)">
+      <rect width="28" height="28" rx="7" fill="#1D4ED8" />
+      <rect x="6" y="12" width="4.2" height="4.2" rx="1.2" fill="#FFFFFF" />
+      <path d="M10.2 14C13.6 14 13.6 8.8 17.2 8.8H20.8" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      <path d="M18.6 6.6L21 8.8L18.6 11" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      <path d="M10.2 14C13.6 14 13.6 19.2 17.2 19.2H20.8" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      <path d="M18.6 17L21 19.2L18.6 21.4" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+      <text x="38" y="20" class="font" font-size="16" font-weight="700" fill="#101828" letter-spacing="-0.3">PostRouter</text>
+    </g>
+    <line x1="0" y1="62" x2="204" y2="62" stroke="#E4E7EC" stroke-width="1" />
+
+    <!-- Nav Group: Workspace -->
+    <text x="20" y="88" class="font" font-size="10" font-weight="600" fill="#98A2B3" letter-spacing="0.8">WORKSPACE</text>
+
+    <!-- Active Item: Overview -->
+    <rect x="12" y="98" width="180" height="32" rx="7" fill="#EFF6FF" />
+    <rect x="22" y="108" width="12" height="12" rx="2.5" fill="none" stroke="#1D4ED8" stroke-width="1.6" />
+    <line x1="28" y1="108" x2="28" y2="120" stroke="#1D4ED8" stroke-width="1.4" />
+    <text x="44" y="119" class="font" font-size="13" font-weight="600" fill="#1D4ED8">Overview</text>
+
+    <!-- Posts -->
+    <rect x="22" y="142" width="12" height="12" rx="2.5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <line x1="25" y1="146" x2="31" y2="146" stroke="#667085" stroke-width="1.4" stroke-linecap="round" />
+    <line x1="25" y1="150" x2="29" y2="150" stroke="#667085" stroke-width="1.4" stroke-linecap="round" />
+    <text x="44" y="153" class="font" font-size="13" font-weight="500" fill="#475467">Posts</text>
+
+    <!-- Feeds -->
+    <rect x="22" y="176" width="12" height="12" rx="2.5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <line x1="25" y1="181" x2="31" y2="181" stroke="#667085" stroke-width="1.4" stroke-linecap="round" />
+    <text x="44" y="187" class="font" font-size="13" font-weight="500" fill="#475467">Feeds</text>
+
+    <!-- Materials -->
+    <path d="M24 209h8v12l-4-2.5L24 221z" fill="none" stroke="#667085" stroke-width="1.5" stroke-linejoin="round" />
+    <text x="44" y="221" class="font" font-size="13" font-weight="500" fill="#475467">Materials</text>
+
+    <!-- Calendar -->
+    <rect x="22" y="244" width="12" height="11" rx="2" fill="none" stroke="#667085" stroke-width="1.5" />
+    <line x1="22" y1="248" x2="34" y2="248" stroke="#667085" stroke-width="1.4" />
+    <text x="44" y="255" class="font" font-size="13" font-weight="500" fill="#475467">Calendar</text>
+
+    <!-- Tasks -->
+    <rect x="22" y="278" width="12" height="12" rx="2.5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <path d="M25 284l2 2 4-4" fill="none" stroke="#667085" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="44" y="289" class="font" font-size="13" font-weight="500" fill="#475467">Tasks</text>
+
+    <!-- Nav Group: Distribution -->
+    <text x="20" y="326" class="font" font-size="10" font-weight="600" fill="#98A2B3" letter-spacing="0.8">DISTRIBUTION</text>
+    <circle cx="28" cy="348" r="5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <text x="44" y="352" class="font" font-size="13" font-weight="500" fill="#475467">History</text>
+
+    <rect x="22" y="376" width="12" height="10" rx="2" fill="none" stroke="#667085" stroke-width="1.5" />
+    <text x="44" y="386" class="font" font-size="13" font-weight="500" fill="#475467">Media Library</text>
+
+    <circle cx="28" cy="415" r="5.5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <line x1="22.5" y1="415" x2="33.5" y2="415" stroke="#667085" stroke-width="1.2" />
+    <text x="44" y="420" class="font" font-size="13" font-weight="500" fill="#475467">Platforms</text>
+
+    <!-- Nav Group: System -->
+    <text x="20" y="456" class="font" font-size="10" font-weight="600" fill="#98A2B3" letter-spacing="0.8">SYSTEM</text>
+    <rect x="22" y="472" width="12" height="12" rx="2.5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <text x="44" y="483" class="font" font-size="13" font-weight="500" fill="#475467">Extension</text>
+
+    <circle cx="28" cy="511" r="5" fill="none" stroke="#667085" stroke-width="1.5" />
+    <circle cx="28" cy="511" r="2" fill="#667085" />
+    <text x="44" y="516" class="font" font-size="13" font-weight="500" fill="#475467">Settings</text>
+
+    <!-- Top Header Bar -->
+    <rect x="204" y="0" width="756" height="62" fill="#FFFFFF" />
+    <line x1="204" y1="62" x2="960" y2="62" stroke="#E4E7EC" stroke-width="1" />
+    <text x="232" y="37" class="font" font-size="16" font-weight="600" fill="#101828">Overview</text>
+
+    <!-- Language & New Post Buttons -->
+    <rect x="742" y="17" width="84" height="30" rx="7" fill="#FFFFFF" stroke="#D0D5DD" stroke-width="1" />
+    <text x="784" y="36" text-anchor="middle" class="font" font-size="12" font-weight="500" fill="#344054">EN / 中文</text>
+
+    <rect x="836" y="17" width="96" height="30" rx="7" fill="#1D4ED8" />
+    <text x="884" y="36" text-anchor="middle" class="font" font-size="12" font-weight="600" fill="#FFFFFF">+ New Post</text>
+
+    <!-- KPI Cards Row -->
+    <g transform="translate(232, 86)">
+      <!-- Card 1 -->
+      <rect width="165" height="82" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+      <text x="16" y="26" class="font" font-size="12" font-weight="500" fill="#667085">Active Drafts</text>
+      <text x="16" y="58" class="font" font-size="26" font-weight="700" fill="#101828">12</text>
+      <text x="58" y="56" class="font" font-size="11" font-weight="500" fill="#16A34A">+3 this week</text>
+
+      <!-- Card 2 -->
+      <g transform="translate(178, 0)">
+        <rect width="165" height="82" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+        <text x="16" y="26" class="font" font-size="12" font-weight="500" fill="#667085">Ready to Auto-Fill</text>
+        <text x="16" y="58" class="font" font-size="26" font-weight="700" fill="#1D4ED8">5</text>
+        <text x="40" y="56" class="font" font-size="11" font-weight="500" fill="#667085">human review</text>
+      </g>
+
+      <!-- Card 3 -->
+      <g transform="translate(356, 0)">
+        <rect width="165" height="82" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+        <text x="16" y="26" class="font" font-size="12" font-weight="500" fill="#667085">Platforms Managed</text>
+        <text x="16" y="58" class="font" font-size="26" font-weight="700" fill="#101828">10</text>
+        <text x="56" y="56" class="font" font-size="11" font-weight="500" fill="#667085">global &amp; CN</text>
+      </g>
+
+      <!-- Card 4 -->
+      <g transform="translate(534, 0)">
+        <rect width="166" height="82" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+        <text x="16" y="26" class="font" font-size="12" font-weight="500" fill="#667085">Saved Materials</text>
+        <text x="16" y="58" class="font" font-size="26" font-weight="700" fill="#101828">24</text>
+        <text x="56" y="56" class="font" font-size="11" font-weight="500" fill="#667085">leads &amp; ideas</text>
+      </g>
+    </g>
+
+    <!-- Main Left Table Card: Posts -->
+    <g transform="translate(232, 188)">
+      <rect width="468" height="328" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+      <text x="20" y="30" class="font" font-size="14" font-weight="600" fill="#101828">Multi-Platform Post Queue</text>
+      <text x="448" y="30" text-anchor="end" class="font" font-size="12" font-weight="500" fill="#1D4ED8">View all →</text>
+      <line x1="0" y1="46" x2="468" y2="46" stroke="#F2F4F7" stroke-width="1" />
+
+      <!-- Table Header -->
+      <text x="20" y="68" class="font" font-size="11" font-weight="600" fill="#667085">TITLE</text>
+      <text x="266" y="68" class="font" font-size="11" font-weight="600" fill="#667085">PLATFORM</text>
+      <text x="364" y="68" class="font" font-size="11" font-weight="600" fill="#667085">STATUS</text>
+      <line x1="0" y1="78" x2="468" y2="78" stroke="#E4E7EC" stroke-width="1" />
+
+      <!-- Row 1 -->
+      <text x="20" y="106" class="font" font-size="13" font-weight="500" fill="#101828">Weekly AI Launch Notes</text>
+      <text x="20" y="122" class="font" font-size="11" fill="#667085">From Horizon · Score 9.2</text>
+      <rect x="266" y="96" width="52" height="22" rx="6" fill="#F2F4F7" />
+      <text x="292" y="111" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#344054">X</text>
+      <rect x="364" y="96" width="84" height="22" rx="6" fill="#EFF6FF" />
+      <text x="406" y="111" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#1D4ED8">Auto-Fill</text>
+      <line x1="0" y1="136" x2="468" y2="136" stroke="#F2F4F7" stroke-width="1" />
+
+      <!-- Row 2 -->
+      <text x="20" y="164" class="font" font-size="13" font-weight="500" fill="#101828">B2B Growth Playbook Thread</text>
+      <text x="20" y="180" class="font" font-size="11" fill="#667085">Linked to Material #14</text>
+      <rect x="266" y="154" width="66" height="22" rx="6" fill="#F2F4F7" />
+      <text x="299" y="169" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#344054">LinkedIn</text>
+      <rect x="364" y="154" width="84" height="22" rx="6" fill="#ECFDF3" />
+      <text x="406" y="169" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#027A48">Ready</text>
+      <line x1="0" y1="194" x2="468" y2="194" stroke="#F2F4F7" stroke-width="1" />
+
+      <!-- Row 3 -->
+      <text x="20" y="222" class="font" font-size="13" font-weight="500" fill="#101828">Tool Workflow Carousel Guide</text>
+      <text x="20" y="238" class="font" font-size="11" fill="#667085">4 images attached</text>
+      <rect x="266" y="212" width="84" height="22" rx="6" fill="#F2F4F7" />
+      <text x="308" y="227" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#344054">Xiaohongshu</text>
+      <rect x="364" y="212" width="84" height="22" rx="6" fill="#EFF6FF" />
+      <text x="406" y="227" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#1D4ED8">Auto-Fill</text>
+      <line x1="0" y1="252" x2="468" y2="252" stroke="#F2F4F7" stroke-width="1" />
+
+      <!-- Row 4 -->
+      <text x="20" y="280" class="font" font-size="13" font-weight="500" fill="#101828">Product Demo Breakdown</text>
+      <text x="20" y="296" class="font" font-size="11" fill="#667085">Video link attached</text>
+      <rect x="266" y="270" width="60" height="22" rx="6" fill="#F2F4F7" />
+      <text x="296" y="285" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#344054">Bilibili</text>
+      <rect x="364" y="270" width="84" height="22" rx="6" fill="#F9FAFB" stroke="#E4E7EC" stroke-width="1" />
+      <text x="406" y="285" text-anchor="middle" class="font" font-size="11" font-weight="600" fill="#475467">Draft</text>
+    </g>
+
+    <!-- Right Column Card 1: Account Safety -->
+    <g transform="translate(716, 188)">
+      <rect width="216" height="152" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+      <circle cx="28" cy="28" r="10" fill="#ECFDF3" />
+      <path d="M24 28l2.8 2.8 5.2-5.4" fill="none" stroke="#16A34A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="46" y="33" class="font" font-size="13" font-weight="600" fill="#101828">Account Safety</text>
+      <text x="20" y="64" class="font" font-size="12" font-weight="500" fill="#344054">Auto-fill only mode</text>
+      <text x="20" y="84" class="font" font-size="11" fill="#667085">• Zero auto-publishing</text>
+      <text x="20" y="103" class="font" font-size="11" fill="#667085">• No cookie scraping</text>
+      <text x="20" y="122" class="font" font-size="11" fill="#667085">• You click Publish</text>
+    </g>
+
+    <!-- Right Column Card 2: Upcoming Calendar -->
+    <g transform="translate(716, 356)">
+      <rect width="216" height="160" rx="10" fill="#FFFFFF" stroke="#E4E7EC" stroke-width="1" />
+      <text x="20" y="28" class="font" font-size="13" font-weight="600" fill="#101828">Upcoming Tasks</text>
+      <line x1="0" y1="42" x2="216" y2="42" stroke="#F2F4F7" stroke-width="1" />
+
+      <rect x="20" y="56" width="12" height="12" rx="3" fill="none" stroke="#D0D5DD" stroke-width="1.5" />
+      <text x="40" y="66" class="font" font-size="12" font-weight="500" fill="#344054">Review X thread</text>
+      <text x="40" y="81" class="font" font-size="10.5" fill="#667085">Today · 14:00</text>
+
+      <rect x="20" y="96" width="12" height="12" rx="3" fill="none" stroke="#D0D5DD" stroke-width="1.5" />
+      <text x="40" y="106" class="font" font-size="12" font-weight="500" fill="#344054">Attach cover image</text>
+      <text x="40" y="121" class="font" font-size="10.5" fill="#667085">Tomorrow · 10:00</text>
+
+      <rect x="20" y="136" width="12" height="12" rx="3" fill="#1D4ED8" />
+      <path d="M23 142l2 2 4-4" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="40" y="146" class="font" font-size="12" fill="#98A2B3" text-decoration="line-through">Sync published log</text>
+    </g>
+
+    <!-- Outer Border -->
+    <rect x="0.5" y="0.5" width="959" height="539" rx="13.5" fill="none" stroke="#D0D5DD" stroke-width="1" />
+  </g>
+</svg>

@@ -38,6 +38,13 @@ export interface AdminUserRecord {
   createdAt: string;
 }
 
+export interface AdminDemoAccessState {
+  enabled: boolean;
+  demoEmail: string;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
 interface AuthResult {
   ok: boolean;
   error?: string;
@@ -182,6 +189,7 @@ export async function fetchAuthConfig(): Promise<AuthConfigResponse> {
     const res = await fetch('/api/auth/config', {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
     });
     if (!res.ok) {
       return {
@@ -361,6 +369,51 @@ export async function updateAdminUserRole(
   }
 }
 
+export async function fetchAdminDemoAccess(): Promise<AdminDemoAccessState | null> {
+  try {
+    const res = await fetch('/api/admin/demo-access', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: buildAuthHeaders(),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as AdminDemoAccessState;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateAdminDemoAccess(
+  enabled: boolean
+): Promise<{ ok: true; state: AdminDemoAccessState } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/admin/demo-access', {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ enabled }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<AdminDemoAccessState> & {
+      error?: string;
+    };
+    if (!res.ok || typeof data.enabled !== 'boolean') {
+      return { ok: false, error: data.error || 'Could not update demo account status.' };
+    }
+    return {
+      ok: true,
+      state: {
+        enabled: data.enabled,
+        demoEmail: data.demoEmail || 'demo@postrouter.app',
+        updatedBy: data.updatedBy ?? null,
+        updatedAt: data.updatedAt ?? null,
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Unable to reach server.' };
+  }
+}
+
 const signOutListeners = new Set<() => void>();
 
 export function onSignOut(listener: () => void): () => void {
@@ -404,6 +457,7 @@ interface AuthContextValue {
   updateProfile: (patch: { name?: string; image?: string | null }) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  refreshAuthConfig: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -418,6 +472,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     const nextUser = await fetchSessionUser();
     setUser(nextUser);
+  }, []);
+
+  const refreshAuthConfig = useCallback(async () => {
+    const config = await fetchAuthConfig();
+    setDemoEnabled(config.demoLoginEnabled);
+    setSignupEnabled(Boolean(config.signupEnabled));
+    setDemoEmail(config.demoEmail);
   }, []);
 
   useEffect(() => {
@@ -492,8 +553,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateProfile,
       signOut,
       refreshSession,
+      refreshAuthConfig,
     }),
-    [user, isAdmin, loading, demoEnabled, signupEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession]
+    [user, isAdmin, loading, demoEnabled, signupEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession, refreshAuthConfig]
   );
 
   return createElement(AuthContext.Provider, { value }, children);

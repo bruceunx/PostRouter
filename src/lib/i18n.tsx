@@ -615,6 +615,16 @@ const en = {
     aiSavedNotice: 'AI model settings saved',
     aiClearedNotice: 'AI model configuration cleared',
     aiTestSuccess: 'Connection verified',
+    demoAccessTitle: 'Demo Account Access (Admin)',
+    demoAccessDesc: 'Control whether visitors can sign in with the built-in sandbox demo account on the login screen.',
+    demoAccessEnabled: 'Enabled',
+    demoAccessDisabled: 'Disabled',
+    demoAccessEnableBtn: 'Enable Demo Account',
+    demoAccessDisableBtn: 'Disable Demo Account',
+    demoAccessEnabledNotice: 'Demo account login enabled',
+    demoAccessDisabledNotice: 'Demo account login disabled and active demo sessions signed out',
+    demoAccessSelfWarn: 'Sign in with a personal admin account before disabling the demo account.',
+    demoAccessLastUpdated: 'Last updated',
   },
 };
 
@@ -1230,6 +1240,16 @@ const zh: Dict = {
     aiSavedNotice: 'AI 模型设置已保存',
     aiClearedNotice: '已清除 AI 模型配置',
     aiTestSuccess: '连接测试通过',
+    demoAccessTitle: '演示账号登录开关（管理员）',
+    demoAccessDesc: '控制是否允许在登录页使用内置演示账号一键体验。关闭后将隐藏演示登录入口并使当前演示会话失效。',
+    demoAccessEnabled: '已启用',
+    demoAccessDisabled: '已停用',
+    demoAccessEnableBtn: '启用演示账号',
+    demoAccessDisableBtn: '停用演示账号',
+    demoAccessEnabledNotice: '已启用演示账号登录',
+    demoAccessDisabledNotice: '已停用演示账号并清理当前演示会话',
+    demoAccessSelfWarn: '请先使用个人管理员账号登录，再停用演示账号。',
+    demoAccessLastUpdated: '最近更新',
   },
 };
 

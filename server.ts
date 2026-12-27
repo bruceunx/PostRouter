@@ -30,7 +30,18 @@ import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { runFeedCurationPipeline, validateFeedCurateRequest } from './shared/feedCuration';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 
-const PORT = Number(process.env.PORT || 3000);
+function readCliArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  const prefix = `${flag}=`;
+  const eqArg = process.argv.find((a) => a.startsWith(prefix));
+  return eqArg ? eqArg.slice(prefix.length) : undefined;
+}
+const cliPort = Number(readCliArg('--port'));
+const PORT = Number.isInteger(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT || 3000);
+const HOST = readCliArg('--host') || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const APP_URL = process.env.APP_URL?.trim();
 const IS_HTTPS = Boolean(APP_URL && APP_URL.startsWith('https://'));
@@ -39,7 +50,7 @@ function isDemoEnabled(value?: string): boolean {
   const normalized = value.trim().toLowerCase();
   return normalized === 'true' || normalized === '1' || normalized === 'yes';
 }
-const DEMO_LOGIN_ENABLED = isDemoEnabled(process.env.DEMO_LOGIN_ENABLED);
+const ENV_DEMO_LOGIN_DEFAULT = isDemoEnabled(process.env.DEMO_LOGIN_ENABLED);
 function isSignupDisabled(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
   return normalized === 'true' || normalized === '1' || normalized === 'yes';
@@ -542,6 +553,111 @@ function resolveAndSyncUserRole(userId: string, email: string, currentRole?: unk
 // Ephemeral random password for the sandbox demo user; never hardcoded or exposed to clients.
 let demoInternalPassword = crypto.randomBytes(24).toString('base64url');
 
+let appSettingsTableReady = false;
+function ensureAppSettingsTable(): void {
+  if (appSettingsTableReady) return;
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_by TEXT,
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+  `);
+  appSettingsTableReady = true;
+}
+
+interface DemoAccessState {
+  enabled: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+function getDemoAccessState(): DemoAccessState {
+  ensureAppSettingsTable();
+  const row = sqlite
+    .prepare('SELECT value_json, updated_by, updated_at FROM app_settings WHERE key = ?')
+    .get('demo_login_enabled') as
+    | { value_json: string; updated_by: string | null; updated_at: string | null }
+    | undefined;
+  if (!row) {
+    return {
+      enabled: ENV_DEMO_LOGIN_DEFAULT,
+      updatedBy: null,
+      updatedAt: null,
+    };
+  }
+  try {
+    const parsed = JSON.parse(row.value_json) as { enabled?: unknown };
+    if (typeof parsed.enabled === 'boolean') {
+      return {
+        enabled: parsed.enabled,
+        updatedBy: row.updated_by ?? null,
+        updatedAt: row.updated_at ?? null,
+      };
+    }
+  } catch {
+    // ignore malformed row and fall back to env default
+  }
+  return {
+    enabled: ENV_DEMO_LOGIN_DEFAULT,
+    updatedBy: null,
+    updatedAt: null,
+  };
+}
+
+async function ensureDemoUserProvisioned(): Promise<void> {
+  const existing = sqlite
+    .prepare('SELECT id, email, role FROM "user" WHERE email = ?')
+    .get(DEMO_EMAIL) as { id: string; email: string; role?: string } | undefined;
+
+  if (!existing) {
+    const created = await auth.api.signUpEmail({
+      body: {
+        email: DEMO_EMAIL,
+        password: demoInternalPassword,
+        name: DEMO_NAME,
+      },
+    });
+    resolveAndSyncUserRole(created.user.id, created.user.email, 'user');
+  } else {
+    // Rotate demo credential hash on boot/enable to match ephemeral in-memory secret.
+    const ctx = await auth.$context;
+    const hashed = await ctx.password.hash(demoInternalPassword);
+    await ctx.internalAdapter.updatePassword(existing.id, hashed);
+    resolveAndSyncUserRole(existing.id, existing.email, existing.role);
+  }
+}
+
+async function setDemoAccessEnabled(enabled: boolean, updatedBy: string): Promise<DemoAccessState> {
+  ensureAppSettingsTable();
+  const now = new Date().toISOString();
+  sqlite
+    .prepare(
+      `INSERT INTO app_settings (key, value_json, updated_by, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    )
+    .run('demo_login_enabled', JSON.stringify({ enabled }), updatedBy, now);
+
+  if (enabled) {
+    await ensureDemoUserProvisioned();
+  } else {
+    sqlite
+      .prepare('DELETE FROM "session" WHERE "userId" IN (SELECT "id" FROM "user" WHERE LOWER("email") = ?)')
+      .run(DEMO_EMAIL);
+  }
+
+  return {
+    enabled,
+    updatedBy,
+    updatedAt: now,
+  };
+}
+
 async function ensureAuthReady(): Promise<void> {
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
@@ -558,28 +674,10 @@ async function ensureAuthReady(): Promise<void> {
       .run('admin', new Date().toISOString(), adminEmail);
   }
 
-  if (!DEMO_LOGIN_ENABLED) return;
+  ensureAppSettingsTable();
+  if (!getDemoAccessState().enabled) return;
 
-  const existing = sqlite
-    .prepare('SELECT id, email, role FROM "user" WHERE email = ?')
-    .get(DEMO_EMAIL) as { id: string; email: string; role?: string } | undefined;
-
-  if (!existing) {
-    const created = await auth.api.signUpEmail({
-      body: {
-        email: DEMO_EMAIL,
-        password: demoInternalPassword,
-        name: DEMO_NAME,
-      },
-    });
-    resolveAndSyncUserRole(created.user.id, created.user.email, 'user');
-  } else {
-    // Rotate demo credential hash on boot to match ephemeral in-memory secret.
-    const ctx = await auth.$context;
-    const hashed = await ctx.password.hash(demoInternalPassword);
-    await ctx.internalAdapter.updatePassword(existing.id, hashed);
-    resolveAndSyncUserRole(existing.id, existing.email, existing.role);
-  }
+  await ensureDemoUserProvisioned();
 }
 
 function appendSetCookies(res: Response, headers: Headers): void {
@@ -624,7 +722,7 @@ async function getAuthedContext(req: Request): Promise<AuthedContext | null> {
       headers: fromNodeHeaders(req.headers),
     });
     if (!session) return null;
-    if (!DEMO_LOGIN_ENABLED && session.user.email.toLowerCase() === DEMO_EMAIL) {
+    if (!getDemoAccessState().enabled && session.user.email.toLowerCase() === DEMO_EMAIL) {
       return null;
     }
     const role = resolveAndSyncUserRole(
@@ -660,26 +758,43 @@ async function getAuthedContext(req: Request): Promise<AuthedContext | null> {
 }
 
 async function startServer(): Promise<void> {
-  await ensureAuthReady();
+  const authReadyPromise = ensureAuthReady().catch((err) => {
+    console.error('Failed to initialize auth database:', err);
+    process.exit(1);
+  });
 
   const app = express();
   app.set('trust proxy', 1);
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') {
+      next();
+      return;
+    }
+    authReadyPromise.then(() => next(), next);
+  });
+
   // Public auth status endpoint for login page UI (never reveals secrets or credentials)
   app.get('/api/auth/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const demoEnabled = getDemoAccessState().enabled;
     res.json({
       provider: 'better-auth',
-      demoLoginEnabled: DEMO_LOGIN_ENABLED,
+      demoLoginEnabled: demoEnabled,
       signupEnabled: SIGNUP_ENABLED,
-      demoEmail: DEMO_LOGIN_ENABLED ? DEMO_EMAIL : null,
-      demoName: DEMO_LOGIN_ENABLED ? DEMO_NAME : null,
+      demoEmail: demoEnabled ? DEMO_EMAIL : null,
+      demoName: demoEnabled ? DEMO_NAME : null,
     });
   });
 
   // One-click demo sign-in backed by a real Better Auth database session.
   app.post('/api/auth/demo', async (req, res) => {
-    if (!DEMO_LOGIN_ENABLED) {
-      res.status(403).json({ error: 'Demo login is disabled in this environment.' });
+    if (!getDemoAccessState().enabled) {
+      res.status(403).json({ error: 'Demo login is disabled by an administrator.' });
       return;
     }
     if (!verifyMutationOrigin(req)) {
@@ -738,7 +853,7 @@ async function startServer(): Promise<void> {
       app: 'PostRouter',
       runtime: 'node-express',
       auth: 'better-auth',
-      demoLoginEnabled: DEMO_LOGIN_ENABLED,
+      demoLoginEnabled: getDemoAccessState().enabled,
       timestamp: new Date().toISOString(),
     });
   });
@@ -821,6 +936,63 @@ async function startServer(): Promise<void> {
       media: { provider: 'Cloudflare R2', binding: 'MEDIA_BUCKET' },
       kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
       runtime: { provider: 'Workers + Cron', detail: 'Bun build · daily' },
+    });
+  });
+
+  // Admin-only demo account access control (read + toggle persisted in app_settings).
+  app.get('/api/admin/demo-access', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const state = getDemoAccessState();
+    res.json({
+      enabled: state.enabled,
+      demoEmail: DEMO_EMAIL,
+      updatedBy: state.updatedBy,
+      updatedAt: state.updatedAt,
+    });
+  });
+
+  app.patch('/api/admin/demo-access', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (ctx.user.role !== 'admin') {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { enabled?: unknown };
+    if (typeof body.enabled !== 'boolean') {
+      res.status(400).json({ error: 'enabled must be a boolean.' });
+      return;
+    }
+    if (ctx.user.email.toLowerCase() === DEMO_EMAIL && body.enabled === false) {
+      res.status(400).json({
+        error: 'Sign in with a personal admin account before disabling the demo account.',
+      });
+      return;
+    }
+    const state = await setDemoAccessEnabled(body.enabled, ctx.user.email);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      enabled: state.enabled,
+      demoEmail: DEMO_EMAIL,
+      updatedBy: state.updatedBy,
+      updatedAt: state.updatedAt,
     });
   });
 
@@ -2292,12 +2464,21 @@ async function startServer(): Promise<void> {
   });
 
   if (!IS_PROD) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    const viteReadyPromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      return vite.middlewares;
+    })().catch((err) => {
+      console.error('Failed to initialize Vite dev middleware:', err);
+      process.exit(1);
     });
-    app.use(vite.middlewares);
+
+    app.use((req, res, next) => {
+      viteReadyPromise.then((middlewares) => middlewares(req, res, next), next);
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -2306,7 +2487,7 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, HOST, () => {
     console.log(`PostRouter server listening on http://localhost:${PORT} (better-auth ready)`);
   });
 }

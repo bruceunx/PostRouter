@@ -42,6 +42,9 @@ type CalItem =
       meta: string;
       toneClass: string;
       done: boolean;
+      taskId: string;
+      linkedPostId: string | null;
+      linkedPostTitle: string | null;
       repeatLabel?: string | null;
     };
 
@@ -95,6 +98,9 @@ export function CalendarPage() {
         if (!task.dueAt) continue;
         const d = parseISO(task.dueAt);
         const repeatLabel = formatRepeatSummary(task.repeat, lang);
+        const linkedPost = task.linkedPostId
+          ? data.posts.find((p) => p.id === task.linkedPostId)
+          : undefined;
         out.push({
           id: task.id,
           kind: 'task',
@@ -104,6 +110,9 @@ export function CalendarPage() {
           meta: t.taskCategory[task.category],
           toneClass: task.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
           done: task.status === 'done',
+          taskId: task.id,
+          linkedPostId: linkedPost?.id ?? null,
+          linkedPostTitle: linkedPost?.title ?? null,
           repeatLabel,
         });
 
@@ -127,6 +136,9 @@ export function CalendarPage() {
               meta: t.taskCategory[task.category],
               toneClass: 'text-[#475467] dark:text-[#94A3B8]',
               done: false,
+              taskId: task.id,
+              linkedPostId: linkedPost?.id ?? null,
+              linkedPostTitle: linkedPost?.title ?? null,
               repeatLabel,
             });
           }
@@ -326,18 +338,33 @@ export function CalendarPage() {
                     </Link>
                   ) : (
                     <div>
-                      <div
+                      <Link
+                        to="/tasks"
+                        search={{ taskId: it.taskId }}
                         className={cn(
-                          'mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]',
+                          'mt-1 block text-sm font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]',
                           it.done && 'line-through opacity-60'
                         )}
                       >
                         {it.title}
-                      </div>
-                      {it.repeatLabel && (
-                        <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#475467] dark:text-[#94A3B8]">
-                          <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                          {it.repeatLabel}
+                      </Link>
+                      {(it.repeatLabel || (it.linkedPostId && it.linkedPostTitle)) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#475467] dark:text-[#94A3B8]">
+                          {it.repeatLabel && (
+                            <span className="inline-flex items-center gap-1">
+                              <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                              {it.repeatLabel}
+                            </span>
+                          )}
+                          {it.linkedPostId && it.linkedPostTitle && (
+                            <Link
+                              to="/posts/$postId"
+                              params={{ postId: it.linkedPostId }}
+                              className="hover:text-[#1D4ED8] hover:underline dark:hover:text-[#60A5FA]"
+                            >
+                              {t.tasks.linked} {it.linkedPostTitle}
+                            </Link>
+                          )}
                         </div>
                       )}
                     </div>

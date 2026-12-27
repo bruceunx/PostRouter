@@ -120,7 +120,13 @@ const calendarRoute = createRoute({
 const tasksRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/tasks',
-  component: TasksPage,
+  validateSearch: (search: Record<string, unknown>): { taskId?: string } => ({
+    taskId: typeof search.taskId === 'string' && search.taskId.trim() ? search.taskId : undefined,
+  }),
+  component: function TasksRouteComponent() {
+    const { taskId } = tasksRoute.useSearch();
+    return <TasksPage initialTaskId={taskId} />;
+  },
 });
 
 const feedRoute = createRoute({

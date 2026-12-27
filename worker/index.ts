@@ -800,6 +800,90 @@ interface WorkerAuthedContext {
   expiresAt: Date;
 }
 
+interface WorkerDemoAccessState {
+  enabled: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+let workerAppSettingsReady = false;
+async function ensureWorkerAppSettingsTable(db: D1Database): Promise<void> {
+  if (workerAppSettingsReady) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    )
+    .run();
+  workerAppSettingsReady = true;
+}
+
+async function getWorkerDemoAccessState(env: Env): Promise<WorkerDemoAccessState> {
+  const envDefault = isDemoEnabled(env.DEMO_LOGIN_ENABLED);
+  if (!env.DB) {
+    return { enabled: envDefault, updatedBy: null, updatedAt: null };
+  }
+  await ensureWorkerAppSettingsTable(env.DB);
+  const row = await env.DB.prepare(
+    'SELECT value_json, updated_by, updated_at FROM app_settings WHERE key = ?1'
+  )
+    .bind('demo_login_enabled')
+    .first<{ value_json: string; updated_by: string | null; updated_at: string | null }>();
+  if (!row) {
+    return { enabled: envDefault, updatedBy: null, updatedAt: null };
+  }
+  try {
+    const parsed = JSON.parse(row.value_json) as { enabled?: unknown };
+    if (typeof parsed.enabled === 'boolean') {
+      return {
+        enabled: parsed.enabled,
+        updatedBy: row.updated_by ?? null,
+        updatedAt: row.updated_at ?? null,
+      };
+    }
+  } catch {
+    // ignore malformed value_json and fall back to env default
+  }
+  return { enabled: envDefault, updatedBy: null, updatedAt: null };
+}
+
+async function setWorkerDemoAccessEnabled(
+  db: D1Database,
+  enabled: boolean,
+  updatedBy: string
+): Promise<WorkerDemoAccessState> {
+  await ensureWorkerAppSettingsTable(db);
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO app_settings (key, value_json, updated_by, updated_at)
+       VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    )
+    .bind('demo_login_enabled', JSON.stringify({ enabled }), updatedBy, now)
+    .run();
+
+  if (!enabled) {
+    await db
+      .prepare('DELETE FROM "session" WHERE "userId" IN (SELECT "id" FROM "user" WHERE LOWER("email") = ?1)')
+      .bind(DEMO_EMAIL)
+      .run();
+  }
+
+  return {
+    enabled,
+    updatedBy,
+    updatedAt: now,
+  };
+}
+
 async function getWorkerAuthedContext(
   request: Request,
   env: Env,
@@ -811,8 +895,11 @@ async function getWorkerAuthedContext(
     const auth = createWorkerAuth(env, url);
     const session = await auth.api.getSession({ headers: request.headers });
     if (!session) return null;
-    if (!isDemoEnabled(env.DEMO_LOGIN_ENABLED) && session.user.email.toLowerCase() === DEMO_EMAIL) {
-      return null;
+    if (session.user.email.toLowerCase() === DEMO_EMAIL) {
+      const demoState = await getWorkerDemoAccessState(env);
+      if (!demoState.enabled) {
+        return null;
+      }
     }
     const role = await resolveAndSyncWorkerRole(
       env,
@@ -950,17 +1037,22 @@ export default {
 
     // Better Auth routes backed by Cloudflare D1
     if (url.pathname.startsWith('/api/auth/')) {
-      const demoLoginEnabled = isDemoEnabled(env.DEMO_LOGIN_ENABLED);
+      const demoAccess = await getWorkerDemoAccessState(env);
+      const demoLoginEnabled = demoAccess.enabled;
       const signupEnabled = !isSignupDisabled(env.DISABLE_SIGNUP);
 
       if (url.pathname === '/api/auth/config') {
-        return jsonResponse({
-          provider: 'better-auth',
-          demoLoginEnabled,
-          signupEnabled,
-          demoEmail: demoLoginEnabled ? DEMO_EMAIL : null,
-          demoName: demoLoginEnabled ? DEMO_NAME : null,
-        });
+        return jsonResponse(
+          {
+            provider: 'better-auth',
+            demoLoginEnabled,
+            signupEnabled,
+            demoEmail: demoLoginEnabled ? DEMO_EMAIL : null,
+            demoName: demoLoginEnabled ? DEMO_NAME : null,
+          },
+          200,
+          { 'cache-control': 'no-store' }
+        );
       }
 
       if (!signupEnabled && isBlockedSignupPath(url.pathname)) {
@@ -1182,6 +1274,71 @@ export default {
         kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
         runtime: { provider: 'Workers + Cron', detail: 'Bun build · daily' },
       });
+    }
+
+    // Admin-only demo account access control (read + toggle persisted in app_settings)
+    if (url.pathname === '/api/admin/demo-access' && request.method === 'GET') {
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401, { 'cache-control': 'no-store' });
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403, { 'cache-control': 'no-store' });
+      }
+      const state = await getWorkerDemoAccessState(env);
+      return jsonResponse(
+        {
+          enabled: state.enabled,
+          demoEmail: DEMO_EMAIL,
+          updatedBy: state.updatedBy,
+          updatedAt: state.updatedAt,
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
+    }
+
+    if (url.pathname === '/api/admin/demo-access' && request.method === 'PATCH') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'Auth database is not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) {
+        return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+      if (ctx.user.role !== 'admin') {
+        return jsonResponse({ error: 'Admin access required.' }, 403);
+      }
+      let body: { enabled?: unknown } = {};
+      try {
+        body = (await request.json()) as { enabled?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      if (typeof body.enabled !== 'boolean') {
+        return jsonResponse({ error: 'enabled must be a boolean.' }, 400);
+      }
+      if (ctx.user.email.toLowerCase() === DEMO_EMAIL && body.enabled === false) {
+        return jsonResponse(
+          { error: 'Sign in with a personal admin account before disabling the demo account.' },
+          400
+        );
+      }
+      const state = await setWorkerDemoAccessEnabled(env.DB, body.enabled, ctx.user.email);
+      return jsonResponse(
+        {
+          ok: true,
+          enabled: state.enabled,
+          demoEmail: DEMO_EMAIL,
+          updatedBy: state.updatedBy,
+          updatedAt: state.updatedAt,
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
     }
 
     // Admin-only user list for role management
@@ -1896,11 +2053,12 @@ export default {
 
     // Health check endpoint
     if (url.pathname === '/api/health') {
+      const demoAccess = await getWorkerDemoAccessState(env);
       return jsonResponse({
         app: env.APP_NAME || 'PostRouter',
         runtime: 'cloudflare-workers',
         auth: 'better-auth',
-        demoLoginEnabled: isDemoEnabled(env.DEMO_LOGIN_ENABLED),
+        demoLoginEnabled: demoAccess.enabled,
         bindings: {
           d1: Boolean(env.DB),
           r2: Boolean(env.MEDIA_BUCKET),

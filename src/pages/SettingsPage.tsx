@@ -9,10 +9,13 @@ import {
   type SocialAccount,
 } from '@/src/lib/schemas';
 import {
+  fetchAdminDemoAccess,
   fetchAdminStack,
   fetchAdminUsers,
+  updateAdminDemoAccess,
   updateAdminUserRole,
   useAuth,
+  type AdminDemoAccessState,
   type AdminStackInfo,
   type AdminUserRecord,
   type UserRole,
@@ -67,7 +70,7 @@ function compressImageToAvatarDataUrl(file: File): Promise<string> {
 
 export function SettingsPage() {
   const { lang, toggleLang, t } = useI18n();
-  const { user, isAdmin, updateProfile } = useAuth();
+  const { user, isAdmin, updateProfile, refreshAuthConfig } = useAuth();
   const {
     data,
     theme,
@@ -94,9 +97,11 @@ export function SettingsPage() {
   const [timezone, setTimezone] = useState(data.timezone);
   const timezoneOptions = useMemo(() => getTimezoneOptions(data.timezone), [data.timezone]);
 
-  // Admin-only server-fetched stack info and user directory
+  // Admin-only server-fetched stack info, demo account access, and user directory
   const [adminStack, setAdminStack] = useState<AdminStackInfo | null>(null);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
+  const [demoAccess, setDemoAccess] = useState<AdminDemoAccessState | null>(null);
+  const [demoToggling, setDemoToggling] = useState(false);
   const [roleUpdatingId, setRoleUpdatingId] = useState<string | null>(null);
   const [extVersion, setExtVersion] = useState<string | null>(null);
 
@@ -234,17 +239,20 @@ export function SettingsPage() {
     if (!isAdmin) {
       setAdminStack(null);
       setAdminUsers([]);
+      setDemoAccess(null);
       return;
     }
     let active = true;
     (async () => {
-      const [stack, users] = await Promise.all([
+      const [stack, users, demoState] = await Promise.all([
         fetchAdminStack(),
         fetchAdminUsers(),
+        fetchAdminDemoAccess(),
       ]);
       if (!active) return;
       setAdminStack(stack);
       setAdminUsers(users ?? []);
+      setDemoAccess(demoState);
     })();
     return () => {
       active = false;
@@ -328,6 +336,25 @@ export function SettingsPage() {
       notify(lang === 'zh' ? '成员角色已更新' : 'User role updated', 'success');
     } finally {
       setRoleUpdatingId(null);
+    }
+  };
+
+  const handleToggleDemoAccess = async (nextEnabled: boolean) => {
+    setDemoToggling(true);
+    try {
+      const res = await updateAdminDemoAccess(nextEnabled);
+      if (!res.ok) {
+        notify(res.error, 'error');
+        return;
+      }
+      setDemoAccess(res.state);
+      await refreshAuthConfig();
+      notify(
+        res.state.enabled ? t.settings.demoAccessEnabledNotice : t.settings.demoAccessDisabledNotice,
+        res.state.enabled ? 'success' : 'neutral'
+      );
+    } finally {
+      setDemoToggling(false);
     }
   };
 
@@ -1131,6 +1158,80 @@ export function SettingsPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Admin-only Demo Account Access Toggle (server-gated via /api/admin/demo-access) */}
+      {isAdmin && demoAccess && (
+        <Surface className="p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  {t.settings.demoAccessTitle}
+                </h2>
+                <span
+                  className={
+                    demoAccess.enabled
+                      ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+                      : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
+                  }
+                >
+                  {demoAccess.enabled ? t.settings.demoAccessEnabled : t.settings.demoAccessDisabled}
+                </span>
+              </div>
+              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                {t.settings.demoAccessDesc}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#667085] dark:text-[#64748B]">
+                <span className="font-mono">{demoAccess.demoEmail}</span>
+                {demoAccess.updatedAt && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">
+                      {t.settings.demoAccessLastUpdated}{' '}
+                      {formatDateTimeInTz(demoAccess.updatedAt, data.timezone)}
+                      {demoAccess.updatedBy ? ` (${demoAccess.updatedBy})` : ''}
+                    </span>
+                  </>
+                )}
+              </div>
+              {demoAccess.enabled && user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase() && (
+                <p className="text-[11px] text-[#B45309] dark:text-[#FBBF24]">
+                  {t.settings.demoAccessSelfWarn}
+                </p>
+              )}
+            </div>
+            <div className="shrink-0">
+              {demoAccess.enabled ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={
+                    demoToggling ||
+                    user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase()
+                  }
+                  onClick={() => void handleToggleDemoAccess(false)}
+                >
+                  {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {t.settings.demoAccessDisableBtn}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={demoToggling}
+                  onClick={() => void handleToggleDemoAccess(true)}
+                >
+                  {demoToggling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {t.settings.demoAccessEnableBtn}
+                </Button>
+              )}
+            </div>
+          </div>
+        </Surface>
+      )}
 
       {/* Admin-only Team Roles & Access */}
       {isAdmin && adminUsers.length > 0 && (

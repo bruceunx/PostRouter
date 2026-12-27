@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   createColumnHelper,
@@ -76,7 +76,7 @@ function getAnchorPartsFromInput(dueLocal: string, timeZone: string) {
   return getTzDateTimeParts(ref, timeZone);
 }
 
-export function TasksPage() {
+export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { lang, t } = useI18n();
   const { data, addTask, updateTask, deleteTask, notify } = useWorkspace();
   const [scope, setScope] = useState<'open' | 'finished'>('open');
@@ -155,6 +155,20 @@ export function TasksPage() {
     },
     [data.timezone]
   );
+
+  const handledInitialTaskRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialTaskId) {
+      handledInitialTaskRef.current = null;
+      return;
+    }
+    if (handledInitialTaskRef.current === initialTaskId) return;
+    const target = data.tasks.find((task) => task.id === initialTaskId);
+    if (!target) return;
+    handledInitialTaskRef.current = initialTaskId;
+    setScope(target.status === 'done' ? 'finished' : 'open');
+    openEditModal(target);
+  }, [data.tasks, initialTaskId, openEditModal]);
 
   const handleDueLocalChange = (nextVal: string) => {
     setDueLocal(nextVal);

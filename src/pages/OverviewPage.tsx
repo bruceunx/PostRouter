@@ -34,6 +34,7 @@ export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
   const { lang, t } = useI18n();
   const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
+  const [showAllChannels, setShowAllChannels] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
 
   useEffect(() => {
@@ -141,7 +142,7 @@ export function OverviewPage() {
     [filteredVariants]
   );
 
-  const publishedCount = useMemo(() => {
+  const { publishedCount, extraSyncedPosts } = useMemo(() => {
     const publishedVariants = filteredVariants.filter(
       ({ variant }) => variant.status === 'published'
     );
@@ -157,11 +158,14 @@ export function OverviewPage() {
       if (normUrl && publishedUrls.has(normUrl)) return false;
       return true;
     });
-    return publishedVariants.length + extraSynced.length;
+    return {
+      publishedCount: publishedVariants.length + extraSynced.length,
+      extraSyncedPosts: extraSynced,
+    };
   }, [filteredSyncedPosts, filteredVariants]);
 
   const platformCoverage = useMemo(() => {
-    return PLATFORM_VALUES.map((platform) => {
+    const rows = PLATFORM_VALUES.map((platform) => {
       const spec = PLATFORM_SPECS[platform];
       const platformAccounts = data.accounts.filter((a) => a.platform === platform);
       const account = platformAccounts[0];
@@ -172,12 +176,54 @@ export function OverviewPage() {
           !variant.aiDisclosureConfirmed &&
           !['published', 'skipped'].includes(variant.status)
       ).length;
+      const drafts = variants.filter(({ variant }) => variant.status === 'draft').length;
       const readyOrFilled = variants.filter(({ variant }) =>
         ['ready', 'reminded', 'filled', 'opened'].includes(variant.status)
       ).length;
-      return { platform, spec, account, accountCount: platformAccounts.length, readyOrFilled, needsAi, total: variants.length };
+      const publishedLocal = variants.filter(({ variant }) => variant.status === 'published').length;
+      const publishedExtra = extraSyncedPosts.filter((sp) => sp.platform === platform).length;
+      const published = publishedLocal + publishedExtra;
+      const hasActivity = Boolean(account) || drafts > 0 || readyOrFilled > 0 || published > 0 || needsAi > 0;
+      const targetRoute: '/posts' | '/feed' | '/platforms' =
+        drafts > 0 || readyOrFilled > 0
+          ? '/posts'
+          : published > 0
+            ? '/feed'
+            : '/platforms';
+      return {
+        platform,
+        spec,
+        account,
+        accountCount: platformAccounts.length,
+        drafts,
+        readyOrFilled,
+        published,
+        needsAi,
+        hasActivity,
+        targetRoute,
+      };
     });
-  }, [data.accounts, filteredVariants]);
+    return rows.sort((a, b) => {
+      if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
+      const scoreA = a.readyOrFilled * 3 + a.published * 2 + a.drafts;
+      const scoreB = b.readyOrFilled * 3 + b.published * 2 + b.drafts;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      if (Boolean(a.account) !== Boolean(b.account)) return a.account ? -1 : 1;
+      return 0;
+    });
+  }, [data.accounts, extraSyncedPosts, filteredVariants]);
+
+  const activeChannelCount = useMemo(
+    () => platformCoverage.filter((row) => row.hasActivity).length,
+    [platformCoverage]
+  );
+  const visibleChannels = useMemo(
+    () =>
+      showAllChannels || activeChannelCount === 0
+        ? platformCoverage
+        : platformCoverage.filter((row) => row.hasActivity),
+    [activeChannelCount, platformCoverage, showAllChannels]
+  );
 
 
   const modeHeading = t.overview.headingUnified;
@@ -567,7 +613,7 @@ export function OverviewPage() {
           </Surface>
         </div>
 
-        {/* Right Column: 9-Platform Coverage Matrix */}
+        {/* Right Column: Active Channels Snapshot */}
         <Surface className="flex flex-col xl:col-span-5">
             <div className="flex items-center justify-between border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
               <div>
@@ -575,7 +621,11 @@ export function OverviewPage() {
                   {t.overview.channelReadiness}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                  {t.overview.channelSub}
+                  {activeChannelCount > 0 && activeChannelCount < platformCoverage.length
+                    ? lang === 'zh'
+                      ? `${activeChannelCount} 个活跃平台 · 共 ${platformCoverage.length} 个`
+                      : `${activeChannelCount} active of ${platformCoverage.length} platforms`
+                    : t.overview.channelSub}
                 </p>
               </div>
               <Link
@@ -585,54 +635,96 @@ export function OverviewPage() {
                 {t.overview.capabilities}
               </Link>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto flex-1">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E4E7EC] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:text-[#94A3B8]">
                     <th className="px-5 py-2.5">{t.overview.colPlatform}</th>
-                    <th className="px-3 py-2.5">{t.overview.colMode}</th>
+                    <th className="px-3 py-2.5 text-right">{lang === 'zh' ? '草稿' : 'Drafts'}</th>
                     <th className="px-3 py-2.5 text-right">{t.overview.colQueued}</th>
-                    <th className="px-5 py-2.5 text-right">{t.overview.colAiCheck}</th>
+                    <th className="px-5 py-2.5 text-right">{t.overview.kpiPublished}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
-                  {platformCoverage.map(({ platform, spec, account, accountCount, readyOrFilled, needsAi }) => (
+                  {visibleChannels.map(({ platform, spec, account, accountCount, drafts, readyOrFilled, published, needsAi, targetRoute }) => (
                     <tr
                       key={platform}
-                      className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
+                      className="transition-colors hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
                     >
                       <td className="px-5 py-2.5">
-                        <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
-                          {lang === 'zh' ? spec.nativeName : spec.name}
-                        </div>
-                        <div className="text-xs text-[#667085] dark:text-[#64748B]">
-                          {account
-                            ? accountCount > 1
-                              ? `${account.handle} +${accountCount - 1}`
-                              : account.handle
-                            : t.overview.notLinked}
-                        </div>
+                        <Link
+                          to={targetRoute}
+                          className="group block focus-visible:outline-none focus-visible:underline"
+                        >
+                          <div className="font-medium text-[#101828] group-hover:text-[#1D4ED8] dark:text-[#F1F5F9] dark:group-hover:text-[#60A5FA]">
+                            {lang === 'zh' ? spec.nativeName : spec.name}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-[#667085] dark:text-[#64748B]">
+                            <span>
+                              {account
+                                ? accountCount > 1
+                                  ? `${account.handle} +${accountCount - 1}`
+                                  : account.handle
+                                : t.overview.notLinked}
+                            </span>
+                            {needsAi > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-medium text-[#B45309] dark:text-[#FBBF24]">
+                                  {lang === 'zh'
+                                    ? `${needsAi} 项需确认 AI 标识`
+                                    : `${needsAi} AI label due`}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </Link>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
-                        {account ? t.common.extension : '—'}
+                      <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                        {drafts > 0 ? drafts : '—'}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-[#101828] dark:text-[#E2E8F0]">
-                        {readyOrFilled}
-                      </td>
-                      <td className="px-5 py-2.5 text-right font-mono text-xs tabular-nums">
-                        {needsAi > 0 ? (
-                          <span className="font-medium text-[#B45309] dark:text-[#FBBF24]">
-                            {needsAi} {t.overview.due}
-                          </span>
-                        ) : (
-                          <span className="text-[#667085] dark:text-[#64748B]">{t.overview.clear}</span>
+                      <td
+                        className={cn(
+                          'px-3 py-2.5 text-right font-mono text-xs tabular-nums',
+                          readyOrFilled > 0
+                            ? 'font-medium text-[#1D4ED8] dark:text-[#60A5FA]'
+                            : 'text-[#667085] dark:text-[#64748B]'
                         )}
+                      >
+                        {readyOrFilled > 0 ? readyOrFilled : '—'}
+                      </td>
+                      <td
+                        className={cn(
+                          'px-5 py-2.5 text-right font-mono text-xs tabular-nums',
+                          published > 0
+                            ? 'font-medium text-[#15803D] dark:text-[#4ADE80]'
+                            : 'text-[#667085] dark:text-[#64748B]'
+                        )}
+                      >
+                        {published > 0 ? published : '—'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {activeChannelCount > 0 && activeChannelCount < platformCoverage.length && (
+              <div className="border-t border-[#E4E7EC] px-5 py-2.5 dark:border-[#1E293B]">
+                <button
+                  type="button"
+                  onClick={() => setShowAllChannels((prev) => !prev)}
+                  className="text-xs font-medium text-[#475467] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
+                >
+                  {showAllChannels
+                    ? lang === 'zh'
+                      ? `仅显示活跃平台 (${activeChannelCount})`
+                      : `Show active only (${activeChannelCount})`
+                    : lang === 'zh'
+                      ? `显示全部 ${platformCoverage.length} 个平台`
+                      : `Show all ${platformCoverage.length} platforms`}
+                </button>
+              </div>
+            )}
         </Surface>
       </div>
     </div>

@@ -1320,12 +1320,16 @@ export function PostEditorPage({
                 </div>
 
                 {/* Platform Caveat Notice */}
-                {spec.warningNote && (
-                  <div className="flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>{spec.warningNote}</span>
-                  </div>
-                )}
+                {spec.warningNote &&
+                  (activeVariant.platform !== 'instagram' ||
+                    /(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|org|net|io|co|dev|app|ai|edu|gov|me|info|news|tv|cn)\b)/i.test(
+                      `${activeVariant.title ?? ''}\n${activeVariant.body ?? ''}`
+                    )) && (
+                    <div className="flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/40 dark:text-[#FCD34D]">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{spec.warningNote}</span>
+                    </div>
+                  )}
 
                 {/* DeepSeek AI Auto-Edit & Translation Bar */}
                 <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">

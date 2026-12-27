@@ -29,6 +29,28 @@ import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from './shared/aiCrypt
 import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { runFeedCurationPipeline, validateFeedCurateRequest } from './shared/feedCuration';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
+import {
+  ADMIN_STACK_INFO,
+  ALLOWED_MEDIA_MIME_TYPES,
+  DEMO_EMAIL,
+  DEMO_NAME,
+  MAX_MEDIA_BYTES,
+  getMediaTypeFromMime,
+  isBlockedSignupPath,
+  isDemoEnabled,
+  isSignupDisabled,
+  mapMediaRow,
+  normalizeRole,
+  parseAdminEmails,
+  parseExternalVideoUrl,
+  parseMediaMime,
+  sanitizeFilename,
+  sanitizeVideoTitle,
+  userWorkspaceId,
+  validateAndSanitizeWorkspaceState,
+  validateAvatarImage,
+  type UserRole,
+} from './shared/serverCommon';
 
 function readCliArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -45,250 +67,9 @@ const HOST = readCliArg('--host') || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const APP_URL = process.env.APP_URL?.trim();
 const IS_HTTPS = Boolean(APP_URL && APP_URL.startsWith('https://'));
-function isDemoEnabled(value?: string): boolean {
-  if (value === undefined || value.trim() === '') return true;
-  const normalized = value.trim().toLowerCase();
-  return normalized === 'true' || normalized === '1' || normalized === 'yes';
-}
-const ENV_DEMO_LOGIN_DEFAULT = isDemoEnabled(process.env.DEMO_LOGIN_ENABLED);
-function isSignupDisabled(value?: string): boolean {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === 'true' || normalized === '1' || normalized === 'yes';
-}
-function isBlockedSignupPath(rawPathname: string): boolean {
-  let decoded = rawPathname;
-  try {
-    decoded = decodeURIComponent(rawPathname);
-  } catch {
-    decoded = rawPathname;
-  }
-  const normalized = decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
-  return (
-    normalized === '/api/auth/sign-up' ||
-    normalized.startsWith('/api/auth/sign-up/') ||
-    normalized === '/api/auth/register' ||
-    normalized.startsWith('/api/auth/register/')
-  );
-}
+const ENV_DEMO_LOGIN_DEFAULT = isDemoEnabled(process.env.DEMO_LOGIN_ENABLED, true);
 const ENV_SIGNUP_ENABLED_DEFAULT = !isSignupDisabled(process.env.DISABLE_SIGNUP);
-const DEMO_EMAIL = 'demo@postrouter.app';
-const DEMO_NAME = 'Lin Chen (Demo)';
-const MAX_AVATAR_BYTES = 150 * 1024;
-const MAX_AVATAR_URL_LENGTH = 512;
-const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
-const ALLOWED_MEDIA_MIME_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-  'application/pdf',
-]);
-
-type UserRole = 'user' | 'admin';
-
-function sanitizeFilename(raw: string): string {
-  const base = raw.split(/[\\/]/).pop() || 'upload';
-  const cleaned = base
-    .replace(/[\u0000-\u001f\u007f"<>:|?*]+/g, '')
-    .trim()
-    .replace(/\s+/g, '-')
-    .slice(0, 100);
-  return cleaned || 'upload';
-}
-
-function getMediaTypeFromMime(mime: string): 'image' | 'video' | 'document' {
-  if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
-  return 'document';
-}
-
-function parseMediaMime(raw: string | undefined): string {
-  return (raw || '').split(';')[0].trim().toLowerCase();
-}
-
-function userWorkspaceId(userId: string): string {
-  return `ws_${userId}`;
-}
-
-const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
-const BILIBILI_HOSTS = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
-const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-const BILIBILI_ID_RE = /^(BV[0-9A-Za-z]{10}|av[0-9]+)$/i;
-
-function parseExternalVideoUrl(raw: unknown): {
-  provider: 'youtube' | 'bilibili';
-  videoId: string;
-  canonicalUrl: string;
-  thumbnailUrl: string | null;
-} | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 1000) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-  const host = parsed.hostname.toLowerCase();
-  if (YOUTUBE_HOSTS.has(host)) {
-    let videoId = '';
-    if (host === 'youtu.be') {
-      videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
-    } else if (parsed.pathname === '/watch') {
-      videoId = parsed.searchParams.get('v') || '';
-    } else {
-      const segments = parsed.pathname.split('/').filter(Boolean);
-      if (segments.length >= 2 && (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live')) {
-        videoId = segments[1];
-      }
-    }
-    if (!YOUTUBE_ID_RE.test(videoId)) return null;
-    return {
-      provider: 'youtube',
-      videoId,
-      canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    };
-  }
-  if (BILIBILI_HOSTS.has(host)) {
-    const match = /^\/video\/(BV[0-9A-Za-z]{10}|av[0-9]+)\/?/i.exec(parsed.pathname);
-    if (!match) return null;
-    const rawId = match[1];
-    const videoId = rawId.toLowerCase().startsWith('bv') ? `BV${rawId.slice(2)}` : rawId.toLowerCase();
-    if (!BILIBILI_ID_RE.test(videoId)) return null;
-    return {
-      provider: 'bilibili',
-      videoId,
-      canonicalUrl: `https://www.bilibili.com/video/${videoId}`,
-      thumbnailUrl: null,
-    };
-  }
-  return null;
-}
-
-function sanitizeVideoTitle(raw: unknown, fallback: string): string {
-  if (typeof raw !== 'string') return fallback;
-  const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120);
-  return cleaned || fallback;
-}
-
-function deriveExternalThumbnail(provider: string | null, externalUrl: string | null): string | null {
-  if (provider !== 'youtube' || !externalUrl) return null;
-  const parsed = parseExternalVideoUrl(externalUrl);
-  return parsed?.thumbnailUrl ?? null;
-}
-
-function mapMediaRow(row: {
-  id: string;
-  storage_provider: string;
-  object_key: string;
-  original_filename: string;
-  mime_type: string;
-  media_type: string;
-  byte_size: number;
-  width: number | null;
-  height: number | null;
-  duration_sec?: number | null;
-  sha256: string | null;
-  external_provider?: string | null;
-  external_url?: string | null;
-  deleted_at: string | null;
-  storage_deleted_at: string | null;
-  created_at: string;
-}) {
-  const externalProvider =
-    row.external_provider === 'youtube' || row.external_provider === 'bilibili'
-      ? row.external_provider
-      : null;
-  const externalUrl = row.external_url || null;
-  const isImage = row.media_type === 'image' || parseMediaMime(row.mime_type).startsWith('image/');
-  const previewUrl = row.storage_deleted_at
-    ? null
-    : externalUrl
-      ? deriveExternalThumbnail(externalProvider, externalUrl)
-      : isImage
-        ? `/api/media/${row.id}/file`
-        : null;
-  return {
-    id: row.id,
-    storageProvider: externalProvider || row.storage_provider,
-    objectKey: row.object_key,
-    originalFilename: row.original_filename,
-    mimeType: row.mime_type,
-    mediaType: row.media_type,
-    byteSize: row.byte_size,
-    width: row.width,
-    height: row.height,
-    durationSec: row.duration_sec ?? null,
-    sha256: row.sha256,
-    externalProvider,
-    externalUrl,
-    previewUrl,
-    deletedAt: row.deleted_at,
-    storageDeletedAt: row.storage_deleted_at,
-    createdAt: row.created_at,
-  };
-}
-
-function parseAdminEmails(raw?: string): Set<string> {
-  return new Set(
-    (raw || '')
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean)
-  );
-}
-
 const ADMIN_EMAILS = parseAdminEmails(process.env.ADMIN_EMAILS);
-
-function normalizeRole(raw: unknown): UserRole {
-  return raw === 'admin' ? 'admin' : 'user';
-}
-
-function validateAvatarImage(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
-  if (raw === null || raw === undefined || raw === '') {
-    return { ok: true, value: null };
-  }
-  if (typeof raw !== 'string') {
-    return { ok: false, error: 'Avatar must be a valid image URL or uploaded image.' };
-  }
-  const value = raw.trim();
-  if (!value) {
-    return { ok: true, value: null };
-  }
-  if (value.startsWith('data:')) {
-    const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(value);
-    if (!match) {
-      return { ok: false, error: 'Only PNG, JPEG, WebP, or GIF image uploads are allowed.' };
-    }
-    const base64Len = match[2].length;
-    const approxBytes = Math.floor((base64Len * 3) / 4);
-    if (approxBytes > MAX_AVATAR_BYTES) {
-      return { ok: false, error: 'Avatar image must be 150 KB or smaller.' };
-    }
-    return { ok: true, value };
-  }
-  if (value.length > MAX_AVATAR_URL_LENGTH) {
-    return { ok: false, error: 'Avatar URL is too long.' };
-  }
-  if (value.startsWith('/') && !value.startsWith('//')) {
-    return { ok: true, value };
-  }
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return { ok: true, value: parsed.toString() };
-    }
-  } catch {
-    // fall through to error
-  }
-  return { ok: false, error: 'Avatar URL must start with https://, http://, or /.' };
-}
 
 // Initialize SQLite database via Node 22 built-in node:sqlite (zero native compilation).
 const dataDir = path.resolve(process.cwd(), 'data');
@@ -782,16 +563,35 @@ async function getAuthedContext(req: Request): Promise<AuthedContext | null> {
 }
 
 async function startServer(): Promise<void> {
-  const authReadyPromise = ensureAuthReady().catch((err) => {
-    console.error('Failed to initialize auth database:', err);
-    process.exit(1);
-  });
+  let authReady = false;
+  const authReadyPromise = ensureAuthReady()
+    .then(() => {
+      authReady = true;
+    })
+    .catch((err) => {
+      console.error('Failed to initialize auth database:', err);
+      process.exit(1);
+    });
 
   const app = express();
   app.set('trust proxy', 1);
 
+  // Single early health check so startup probes succeed immediately during auth migrations.
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      app: 'PostRouter',
+      runtime: 'node-express',
+      auth: 'better-auth',
+      initializing: !authReady,
+      ...(authReady
+        ? {
+            demoLoginEnabled: getDemoAccessState().enabled,
+            signupEnabled: getSignupAccessState().enabled,
+          }
+        : {}),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.use('/api', (req, res, next) => {
@@ -871,18 +671,6 @@ async function startServer(): Promise<void> {
 
   app.use(express.json({ limit: '2mb' }));
 
-  // Health endpoint
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      app: 'PostRouter',
-      runtime: 'node-express',
-      auth: 'better-auth',
-      demoLoginEnabled: getDemoAccessState().enabled,
-      signupEnabled: getSignupAccessState().enabled,
-      timestamp: new Date().toISOString(),
-    });
-  });
-
   // Authenticated profile endpoint returning authoritative server-side role.
   app.get('/api/me', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -955,13 +743,7 @@ async function startServer(): Promise<void> {
       res.status(403).json({ error: 'Admin access required.' });
       return;
     }
-    res.json({
-      files: ['wrangler.jsonc', 'db/schema.sql', 'worker/index.ts'],
-      database: { provider: 'Cloudflare D1', binding: 'DB', name: 'postrouter-db' },
-      media: { provider: 'Cloudflare R2', binding: 'MEDIA_BUCKET' },
-      kv: { provider: 'Cloudflare KV', binding: 'SELECTORS_KV' },
-      runtime: { provider: 'Workers + Cron', detail: 'Bun build · daily' },
-    });
+    res.json(ADMIN_STACK_INFO);
   });
 
   // Admin-only demo account access control (read + toggle persisted in app_settings).
@@ -1581,20 +1363,6 @@ async function startServer(): Promise<void> {
   });
 
   // Per-user workspace persistence (strictly isolated by ws_<userId>)
-  const WORKSPACE_ARRAY_KEYS = [
-    'accounts',
-    'media',
-    'posts',
-    'syncedPosts',
-    'tasks',
-    'events',
-    'handoffs',
-    'selectorConfigs',
-    'apiKeys',
-  ] as const;
-  const VALID_WORKSPACE_MODES = new Set(['unified', 'marketing', 'personal']);
-  const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024;
-
   app.get('/api/workspace', async (req, res) => {
     const ctx = await getAuthedContext(req);
     if (!ctx) {
@@ -1631,68 +1399,15 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const rawState = (req.body as { state?: unknown } | undefined)?.state;
-    if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) {
-      res.status(400).json({ error: 'Workspace state must be an object.' });
+    const validated = validateAndSanitizeWorkspaceState(
+      (req.body as { state?: unknown } | undefined)?.state,
+      ctx.user
+    );
+    if (!validated.ok) {
+      res.status(validated.status).json({ error: validated.error });
       return;
     }
-    const input = rawState as Record<string, unknown>;
-    const mode = typeof input.mode === 'string' && VALID_WORKSPACE_MODES.has(input.mode) ? input.mode : 'unified';
-    const sanitized: Record<string, unknown> = {
-      workspaceName: typeof input.workspaceName === 'string' ? input.workspaceName.trim().slice(0, 120) : '',
-      ownerName: typeof input.ownerName === 'string' ? input.ownerName.trim().slice(0, 120) : ctx.user.name,
-      ownerRole: typeof input.ownerRole === 'string' ? input.ownerRole.trim().slice(0, 80) : ctx.user.role === 'admin' ? 'Admin' : 'Member',
-      timezone: typeof input.timezone === 'string' && input.timezone.trim() ? input.timezone.trim().slice(0, 64) : 'UTC',
-      mode,
-    };
-    for (const key of WORKSPACE_ARRAY_KEYS) {
-      if (!Array.isArray(input[key])) {
-        res.status(400).json({ error: `Field "${key}" must be an array.` });
-        return;
-      }
-      sanitized[key] = input[key];
-    }
-    if (input.materials !== undefined && !Array.isArray(input.materials)) {
-      res.status(400).json({ error: 'Field "materials" must be an array.' });
-      return;
-    }
-    sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
-    if (input.feedSubscriptions !== undefined && !Array.isArray(input.feedSubscriptions)) {
-      res.status(400).json({ error: 'Field "feedSubscriptions" must be an array.' });
-      return;
-    }
-    if (Array.isArray(input.feedSubscriptions)) {
-      sanitized.feedSubscriptions = input.feedSubscriptions.slice(0, 50);
-    }
-    if (input.feedItems !== undefined && !Array.isArray(input.feedItems)) {
-      res.status(400).json({ error: 'Field "feedItems" must be an array.' });
-      return;
-    }
-    if (Array.isArray(input.feedItems)) {
-      sanitized.feedItems = input.feedItems.slice(0, 250);
-    }
-    if (input.feedCurationConfig !== undefined && input.feedCurationConfig !== null) {
-      if (typeof input.feedCurationConfig !== 'object' || Array.isArray(input.feedCurationConfig)) {
-        res.status(400).json({ error: 'Field "feedCurationConfig" must be an object.' });
-        return;
-      }
-      sanitized.feedCurationConfig = input.feedCurationConfig;
-    }
-    if (input.feedBriefing !== undefined) {
-      if (
-        input.feedBriefing !== null &&
-        (typeof input.feedBriefing !== 'object' || Array.isArray(input.feedBriefing))
-      ) {
-        res.status(400).json({ error: 'Field "feedBriefing" must be an object or null.' });
-        return;
-      }
-      sanitized.feedBriefing = input.feedBriefing;
-    }
-    const stateJson = JSON.stringify(sanitized);
-    if (stateJson.length > MAX_WORKSPACE_BYTES) {
-      res.status(413).json({ error: 'Workspace data exceeds the 2 MB limit.' });
-      return;
-    }
+    const { sanitized, stateJson } = validated;
     const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
     const now = new Date().toISOString();
     sqlite

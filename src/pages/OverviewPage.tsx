@@ -123,22 +123,42 @@ export function OverviewPage() {
 
   const dueQueue = useMemo(() => dueQueueAll.slice(0, 6), [dueQueueAll]);
 
+  const dueQueuePostCount = useMemo(
+    () => new Set(dueQueueAll.map(({ post }) => post.id)).size,
+    [dueQueueAll]
+  );
+
   const openTasks = useMemo(() => filteredOpenTasks.slice(0, 5), [filteredOpenTasks]);
 
   const pendingAiChecks = useMemo(
     () =>
       filteredVariants.filter(
-        ({ variant }) => variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed
+        ({ variant }) =>
+          variant.aiDisclosureRequired &&
+          !variant.aiDisclosureConfirmed &&
+          !['published', 'skipped'].includes(variant.status)
       ).length,
     [filteredVariants]
   );
 
-  const publishedCount = useMemo(
-    () =>
-      filteredVariants.filter(({ variant }) => variant.status === 'published').length +
-      filteredSyncedPosts.length,
-    [filteredSyncedPosts.length, filteredVariants]
-  );
+  const publishedCount = useMemo(() => {
+    const publishedVariants = filteredVariants.filter(
+      ({ variant }) => variant.status === 'published'
+    );
+    const linkedVariantIds = new Set(publishedVariants.map(({ variant }) => variant.id));
+    const publishedUrls = new Set(
+      publishedVariants
+        .map(({ variant }) => (variant.publishedUrl || '').trim().replace(/\/+$/, '').toLowerCase())
+        .filter(Boolean)
+    );
+    const extraSynced = filteredSyncedPosts.filter((sp) => {
+      if (sp.linkedVariantId && linkedVariantIds.has(sp.linkedVariantId)) return false;
+      const normUrl = (sp.externalUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+      if (normUrl && publishedUrls.has(normUrl)) return false;
+      return true;
+    });
+    return publishedVariants.length + extraSynced.length;
+  }, [filteredSyncedPosts, filteredVariants]);
 
   const platformCoverage = useMemo(() => {
     return PLATFORM_VALUES.map((platform) => {
@@ -147,10 +167,13 @@ export function OverviewPage() {
       const account = platformAccounts[0];
       const variants = filteredVariants.filter(({ variant }) => variant.platform === platform);
       const needsAi = variants.filter(
-        ({ variant }) => variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed
+        ({ variant }) =>
+          variant.aiDisclosureRequired &&
+          !variant.aiDisclosureConfirmed &&
+          !['published', 'skipped'].includes(variant.status)
       ).length;
       const readyOrFilled = variants.filter(({ variant }) =>
-        ['ready', 'reminded', 'filled'].includes(variant.status)
+        ['ready', 'reminded', 'filled', 'opened'].includes(variant.status)
       ).length;
       return { platform, spec, account, accountCount: platformAccounts.length, readyOrFilled, needsAi, total: variants.length };
     });
@@ -243,7 +266,11 @@ export function OverviewPage() {
             {dueQueueAll.length}
           </div>
           <div className="mt-1 text-xs text-[#667085] dark:text-[#64748B]">
-            {t.overview.kpiReadySub}
+            {dueQueueAll.length === 0
+              ? t.overview.kpiReadySub
+              : lang === 'zh'
+                ? `${dueQueuePostCount} 篇内容 · ${dueQueueAll.length} 个平台版本`
+                : `${dueQueuePostCount} ${dueQueuePostCount === 1 ? 'post' : 'posts'} · ${dueQueueAll.length} platform ${dueQueueAll.length === 1 ? 'draft' : 'drafts'}`}
           </div>
         </div>
         <div className="p-5">
@@ -300,7 +327,11 @@ export function OverviewPage() {
                     {t.overview.queueTitle}
                   </h2>
                   <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                    {t.overview.timesIn} {data.timezone}
+                    {dueQueueAll.length > dueQueue.length
+                      ? lang === 'zh'
+                        ? `显示前 ${dueQueue.length} / ${dueQueueAll.length} 项 · ${t.overview.timesIn} ${data.timezone}`
+                        : `Showing ${dueQueue.length} of ${dueQueueAll.length} · ${t.overview.timesIn} ${data.timezone}`
+                      : `${t.overview.timesIn} ${data.timezone}`}
                   </p>
                 </div>
                 <Link

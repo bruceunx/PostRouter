@@ -4,6 +4,7 @@ export type FeedProvider =
   | 'hacker_news'
   | 'google_trends'
   | 'github_trending'
+  | 'horizon'
   | 'custom_rss';
 
 export type FeedCurationProfileId = 'ai_creator' | 'tech_news' | 'finance_news';
@@ -106,6 +107,11 @@ export const FEED_PROVIDER_META: Record<
     nameEn: 'GitHub Trending',
     nameZh: 'GitHub 热门仓库',
     shortName: 'GitHub',
+  },
+  horizon: {
+    nameEn: 'Horizon News',
+    nameZh: 'Horizon 资讯源',
+    shortName: 'Horizon',
   },
   custom_rss: {
     nameEn: 'Custom RSS / Atom',
@@ -378,6 +384,64 @@ export const FEED_SECTION_PRESETS: FeedSectionPreset[] = [
     url: 'https://github.com/trending/javascript?since=daily',
   },
 
+  // Horizon Curated News Sources (from Thysrael/Horizon)
+  {
+    provider: 'horizon',
+    section: 'daily_digest',
+    labelEn: 'Horizon Daily Digest (Curated)',
+    labelZh: 'Horizon 每日精选摘要',
+    url: 'https://thysrael.github.io/Horizon/feed.xml',
+  },
+  {
+    provider: 'horizon',
+    section: 'simon_willison',
+    labelEn: 'Simon Willison (AI Tools)',
+    labelZh: 'Simon Willison (AI 工具博客)',
+    url: 'https://simonwillison.net/atom/everything/',
+  },
+  {
+    provider: 'horizon',
+    section: 'vllm_blog',
+    labelEn: 'vLLM Blog (LLM Inference)',
+    labelZh: 'vLLM 官方博客 (大模型推理)',
+    url: 'https://vllm.ai/blog/rss.xml',
+  },
+  {
+    provider: 'horizon',
+    section: 'sean_goedecke',
+    labelEn: 'Sean Goedecke (Engineering)',
+    labelZh: 'Sean Goedecke (软件工程)',
+    url: 'https://www.seangoedecke.com/rss.xml',
+  },
+  {
+    provider: 'horizon',
+    section: 'nvidia_cuda',
+    labelEn: 'NVIDIA CUDA Technical Blog',
+    labelZh: 'NVIDIA CUDA 技术博客',
+    url: 'https://developer.nvidia.com/blog/tag/cuda/feed/',
+  },
+  {
+    provider: 'horizon',
+    section: 'cnbc_finance',
+    labelEn: 'CNBC Finance',
+    labelZh: 'CNBC 财经新闻',
+    url: 'https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664',
+  },
+  {
+    provider: 'horizon',
+    section: 'github_releases_uv',
+    labelEn: 'GitHub Releases · astral-sh/uv',
+    labelZh: 'GitHub Releases · astral-sh/uv',
+    url: 'https://github.com/astral-sh/uv/releases.atom',
+  },
+  {
+    provider: 'horizon',
+    section: 'telegram_zaihua',
+    labelEn: 'Telegram · Zaihua Tech',
+    labelZh: 'Telegram · 在花科技频道',
+    url: 'https://t.me/s/zaihuapd',
+  },
+
   // Custom RSS / Atom
   {
     provider: 'custom_rss',
@@ -469,6 +533,15 @@ export const DEFAULT_FEED_SUBSCRIPTIONS: FeedSubscriptionConfig[] = [
     lastFetchedAt: null,
     lastError: null,
   },
+  {
+    id: 'sub_horizon_daily',
+    provider: 'horizon',
+    section: 'daily_digest',
+    label: 'Horizon · Daily Digest',
+    enabled: true,
+    lastFetchedAt: null,
+    lastError: null,
+  },
 ];
 
 const VALID_PROVIDERS = new Set<FeedProvider>([
@@ -477,6 +550,7 @@ const VALID_PROVIDERS = new Set<FeedProvider>([
   'hacker_news',
   'google_trends',
   'github_trending',
+  'horizon',
   'custom_rss',
 ]);
 
@@ -487,6 +561,13 @@ const ALLOWED_FEED_HOSTS = new Set<string>([
   'hn.algolia.com',
   'trends.google.com',
   'github.com',
+  'thysrael.github.io',
+  'simonwillison.net',
+  'vllm.ai',
+  'www.seangoedecke.com',
+  'search.cnbc.com',
+  'developer.nvidia.com',
+  't.me',
 ]);
 
 const MAX_FEED_BYTES = 1_500_000;
@@ -904,7 +985,8 @@ export function buildFeedRequestUrl(sub: FeedSubscriptionConfig): string | null 
     sub.provider === 'wsj' ||
     sub.provider === 'bloomberg' ||
     sub.provider === 'google_trends' ||
-    sub.provider === 'github_trending'
+    sub.provider === 'github_trending' ||
+    sub.provider === 'horizon'
   ) {
     const preset = FEED_SECTION_PRESETS.find(
       (p) => p.provider === sub.provider && p.section === sub.section
@@ -1467,13 +1549,13 @@ function parseRssOrAtomItems(
   const isAtom = itemBlocks.length === 0;
   const blocks = isAtom ? extractAllTagBlocks(xml, 'entry') : itemBlocks;
   let feedLevelTitle = '';
-  if (sub.provider === 'custom_rss') {
+  if (sub.provider === 'custom_rss' || sub.provider === 'horizon') {
     const firstItemMarker = xml.toLowerCase().indexOf(isAtom ? '<entry' : '<item');
     const headerSlice = firstItemMarker > 0 ? xml.slice(0, firstItemMarker) : xml.slice(0, 2000);
     feedLevelTitle = htmlToPlainText(extractTagContent(headerSlice, 'title')).slice(0, 80);
   }
   const defaultSource =
-    sub.provider === 'custom_rss'
+    sub.provider === 'custom_rss' || sub.provider === 'horizon'
       ? feedLevelTitle || sub.label || FEED_PROVIDER_META[sub.provider].shortName
       : FEED_PROVIDER_META[sub.provider].shortName;
 
@@ -1768,6 +1850,201 @@ function parseGitHubTrendingItems(
   return items;
 }
 
+function parseHorizonDailyAtomItems(
+  xmlRaw: string,
+  sub: FeedSubscriptionConfig,
+  fetchedAt: string
+): FeedArticleItem[] {
+  const xml = xmlRaw.replace(/<!DOCTYPE[\s\S]*?>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '');
+  const entries = extractAllTagBlocks(xml, 'entry');
+  const items: FeedArticleItem[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const entry of entries.slice(0, 5)) {
+    const publishedRaw =
+      extractTagContent(entry, 'published') || extractTagContent(entry, 'updated');
+    const entryPublishedAt = parseIsoDate(publishedRaw);
+    const digestUrl = sanitizeArticleUrl(decodeXmlEntities(extractAtomArticleLink(entry)).trim());
+    const contentRaw = extractTagContent(entry, 'content') || extractTagContent(entry, 'summary');
+    const html = unwrapCdata(contentRaw);
+    if (!html) continue;
+
+    // Split Horizon daily digest HTML into individual <h3 ...>...</h3> curated story blocks
+    const h3Parts = html.split(/<h3\b[^>]*>/i).slice(1);
+    for (const part of h3Parts) {
+      const endH3Idx = part.toLowerCase().indexOf('</h3>');
+      if (endH3Idx < 0) continue;
+      const headingHtml = part.slice(0, endH3Idx);
+      const bodyHtml = part.slice(endH3Idx + 5);
+
+      const linkMatch = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(headingHtml);
+      const rawUrl = linkMatch ? decodeXmlEntities(linkMatch[1]).trim() : '';
+      const safeUrl = sanitizeArticleUrl(rawUrl) ?? digestUrl;
+      if (!safeUrl) continue;
+
+      const rawTitle = htmlToPlainText(linkMatch ? linkMatch[2] : headingHtml)
+        .replace(/[⭐️★]+\s*\d+(?:\.\d+)?\/10/g, '')
+        .trim();
+      if (!rawTitle) continue;
+
+      const scoreMatch = /(\d+(?:\.\d+)?)\/10/.exec(htmlToPlainText(headingHtml));
+      const parsedScore = scoreMatch ? Number.parseFloat(scoreMatch[1]) : Number.NaN;
+      const score = Number.isFinite(parsedScore)
+        ? Math.round(Math.max(0, Math.min(10, parsedScore)) * 10) / 10
+        : undefined;
+
+      // Extract paragraphs before next <h2> or <hr>
+      const trimmedBody = bodyHtml.split(/<hr\s*\/?>|<h2\b/i)[0] || bodyHtml;
+      const pBlocks = trimmedBody.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) ?? [];
+
+      let summary = '';
+      let sourceAttr = 'Horizon Daily';
+      let discussionUrl: string | undefined;
+      const whyNowParts: string[] = [];
+      let tags: string[] | undefined;
+
+      for (const pHtml of pBlocks) {
+        const plain = htmlToPlainText(pHtml);
+        if (!plain) continue;
+        if (plain.startsWith('「背景」') || /^Background[:：]/i.test(plain)) {
+          whyNowParts.push(plain.replace(/^「背景」\s*|^Background[:：]\s*/i, '').trim());
+          continue;
+        }
+        if (plain.startsWith('「影响」') || /^Impact[:：]/i.test(plain)) {
+          whyNowParts.push(plain.replace(/^「影响」\s*|^Impact[:：]\s*/i, '').trim());
+          continue;
+        }
+        if (plain.startsWith('「社区讨论」') || /^Community[:：]/i.test(plain)) {
+          continue;
+        }
+        if (/^(?:标签|Tags)[:：]/i.test(plain)) {
+          const parsedTags = plain
+            .replace(/^(?:标签|Tags)[:：]\s*/i, '')
+            .split(/[,，]/)
+            .map((tg) => tg.trim().replace(/^#/, ''))
+            .filter(Boolean)
+            .slice(0, 4);
+          if (parsedTags.length > 0) tags = parsedTags;
+          continue;
+        }
+        if (pHtml.includes('·') && (pHtml.includes('社区讨论') || pHtml.includes('Discussion') || pHtml.includes('hackernews') || pHtml.includes('reddit') || pHtml.includes('rss'))) {
+          const parts = plain.split('·').map((s) => s.trim()).filter(Boolean);
+          if (parts[0]) sourceAttr = `Horizon · ${parts[0]}`.slice(0, 120);
+          const hnMatch = /href\s*=\s*["'](https:\/\/news\.ycombinator\.com\/item\?id=\d+)["']/i.exec(pHtml);
+          if (hnMatch) {
+            discussionUrl = sanitizeArticleUrl(hnMatch[1]) ?? undefined;
+          }
+          continue;
+        }
+        if (!summary) {
+          summary = plain;
+        }
+      }
+
+      const externalKey = `horizon:daily:${canonicalizeFeedUrlKey(safeUrl) || safeUrl.slice(0, 300)}`;
+      if (seenKeys.has(externalKey)) continue;
+      seenKeys.add(externalKey);
+
+      items.push({
+        id: makeFeedItemId(externalKey),
+        externalKey,
+        subscriptionId: sub.id,
+        subscriptionLabel: sub.label,
+        provider: 'horizon',
+        title: rawTitle.slice(0, 240),
+        summary: summary.slice(0, 900),
+        url: safeUrl,
+        discussionUrl: discussionUrl ?? (digestUrl !== safeUrl ? digestUrl ?? undefined : undefined),
+        author: '',
+        sourceName: sourceAttr,
+        publishedAt: entryPublishedAt,
+        fetchedAt,
+        score,
+        whyNow: whyNowParts.length > 0 ? whyNowParts.join(' ').slice(0, 600) : undefined,
+        tags,
+        profileId: score !== undefined ? 'ai_creator' : undefined,
+      });
+
+      if (items.length >= MAX_ITEMS_PER_FEED) {
+        return items;
+      }
+    }
+  }
+
+  return items;
+}
+
+function parseTelegramChannelHtml(
+  htmlRaw: string,
+  sub: FeedSubscriptionConfig,
+  fetchedAt: string
+): FeedArticleItem[] {
+  const wraps = htmlRaw.split(/<div class="tgme_widget_message_wrap\b[^>]*>/i).slice(1);
+  const channelTitleRaw = /<div class="tgme_channel_info_header_title"[^>]*>([\s\S]*?)<\/div>/i.exec(htmlRaw);
+  const channelTitle = channelTitleRaw ? htmlToPlainText(channelTitleRaw[1]).slice(0, 80) : 'Telegram';
+  const items: FeedArticleItem[] = [];
+
+  for (const wrap of wraps.reverse()) {
+    const postMatch = /\bdata-post\s*=\s*["']([^"']+)["']/i.exec(wrap);
+    if (!postMatch) continue;
+    const postSlug = postMatch[1].trim(); // e.g. zaihuapd/46030
+    const tgPermalink = sanitizeArticleUrl(`https://t.me/${postSlug}`);
+    if (!tgPermalink) continue;
+
+    const timeMatch = /<time\b[^>]*datetime\s*=\s*["']([^"']+)["']/i.exec(wrap);
+    const publishedAt = parseIsoDate(timeMatch ? timeMatch[1] : '');
+
+    const textBlockMatch = /<div class="tgme_widget_message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(wrap);
+    const msgHtml = textBlockMatch ? textBlockMatch[1] : '';
+    const plain = htmlToPlainText(msgHtml);
+    if (!plain) continue;
+
+    // Extract first external non-Telegram link inside message if present
+    let firstExternalUrl: string | null = null;
+    const linkMatches = msgHtml.matchAll(/<a\b[^>]*href\s*=\s*["'](https?:\/\/[^"']+)["']/gi);
+    for (const lm of linkMatches) {
+      const candidate = sanitizeArticleUrl(decodeXmlEntities(lm[1]));
+      if (!candidate) continue;
+      try {
+        const host = new URL(candidate).hostname.toLowerCase();
+        if (host !== 't.me' && host !== 'telegram.me') {
+          firstExternalUrl = candidate;
+          break;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const lines = plain.split('\n').map((l) => l.trim()).filter(Boolean);
+    const firstLine = (lines[0] || plain).replace(/^#+\s*/, '');
+    const title = firstLine.length > 140 ? `${firstLine.slice(0, 137)}...` : firstLine;
+    const summary = plain.slice(0, 900);
+    const primaryUrl = firstExternalUrl ?? tgPermalink;
+    const externalKey = `horizon:tg:${postSlug}`;
+
+    items.push({
+      id: makeFeedItemId(externalKey),
+      externalKey,
+      subscriptionId: sub.id,
+      subscriptionLabel: sub.label,
+      provider: 'horizon',
+      title: title.slice(0, 240),
+      summary,
+      url: primaryUrl,
+      discussionUrl: firstExternalUrl ? tgPermalink : undefined,
+      author: '',
+      sourceName: (channelTitle || 'Telegram · Zaihua').slice(0, 120),
+      publishedAt,
+      fetchedAt,
+    });
+
+    if (items.length >= MAX_ITEMS_PER_FEED) break;
+  }
+
+  return items;
+}
+
 export interface SingleFeedFetchResult {
   subscriptionId: string;
   provider: FeedProvider;
@@ -1791,7 +2068,10 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
     };
   }
 
-  const expectXml = sub.provider !== 'hacker_news' && sub.provider !== 'github_trending';
+  const expectXml =
+    sub.provider !== 'hacker_news' &&
+    sub.provider !== 'github_trending' &&
+    !(sub.provider === 'horizon' && sub.section === 'telegram_zaihua');
   const res = await fetchFeedBody(targetUrl, expectXml, sub.provider === 'custom_rss');
   if (!res.ok) {
     return {
@@ -1812,7 +2092,11 @@ export async function fetchNewsFeed(sub: FeedSubscriptionConfig): Promise<Single
           ? parseGoogleTrendsItems(res.text, sub, fetchedAt)
           : sub.provider === 'github_trending'
             ? parseGitHubTrendingItems(res.text, sub, fetchedAt)
-            : parseRssOrAtomItems(res.text, sub, fetchedAt);
+            : sub.provider === 'horizon' && sub.section === 'daily_digest'
+              ? parseHorizonDailyAtomItems(res.text, sub, fetchedAt)
+              : sub.provider === 'horizon' && sub.section === 'telegram_zaihua'
+                ? parseTelegramChannelHtml(res.text, sub, fetchedAt)
+                : parseRssOrAtomItems(res.text, sub, fetchedAt);
 
     if (sub.provider === 'bloomberg') {
       await enrichBloombergThumbnails(items);

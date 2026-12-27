@@ -558,7 +558,7 @@ export function TasksPage() {
               {(
                 [
                   { id: 'all', label: t.common.all },
-                  { id: 'content', label: t.taskCategory.Campaign },
+                  { id: 'content', label: t.tasks.filterContent },
                   { id: 'personal', label: t.taskCategory['Personal Focus'] },
                   { id: 'admin', label: t.taskCategory.Admin },
                 ] as const

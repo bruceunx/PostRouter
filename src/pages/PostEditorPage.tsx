@@ -569,6 +569,9 @@ export function PostEditorPage({
                       value={field.state.value}
                       onChange={(e) => field.handleChange(e.target.value)}
                     />
+                    <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                      {t.editor.targetTimeHint}
+                    </p>
                   </div>
                 )}
               </newPostForm.Field>
@@ -1247,6 +1250,9 @@ export function PostEditorPage({
                   updatePost(existingPost.id, { scheduledAt: nextIso });
                 }}
               />
+              <p className="mt-1 text-[11px] leading-snug text-[#667085] dark:text-[#94A3B8]">
+                {t.editor.targetTimeHint}
+              </p>
             </div>
             <label className="flex items-start gap-2.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 cursor-pointer dark:border-[#334155] dark:bg-[#0F172A]">
               <input
@@ -1689,17 +1695,33 @@ export function PostEditorPage({
                       <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
                         {t.editor.variantSchedule}
                       </label>
-                      {activeVariant.scheduledAt && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
-                          }
-                          className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
-                        >
-                          {t.editor.clearTime}
-                        </button>
-                      )}
+                      <div className="flex items-center gap-2.5">
+                        {existingPost.scheduledAt &&
+                          activeVariant.scheduledAt !== existingPost.scheduledAt && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateVariant(existingPost.id, activeVariant.id, {
+                                  scheduledAt: existingPost.scheduledAt,
+                                })
+                              }
+                              className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                            >
+                              {t.editor.syncDefaultTime}
+                            </button>
+                          )}
+                        {activeVariant.scheduledAt && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
+                            }
+                            className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                          >
+                            {t.editor.clearTime}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <Input
                       type="datetime-local"
@@ -1710,6 +1732,13 @@ export function PostEditorPage({
                         updateVariant(existingPost.id, activeVariant.id, { scheduledAt: nextIso });
                       }}
                     />
+                    {existingPost.scheduledAt && (
+                      <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                        {activeVariant.scheduledAt === existingPost.scheduledAt
+                          ? t.editor.variantScheduleDefault
+                          : t.editor.variantScheduleCustom}
+                      </p>
+                    )}
                   </div>
                   {activeVariant.publishedAt && (
                     <div className="flex flex-col justify-end pb-2 text-xs text-[#475467] dark:text-[#94A3B8]">

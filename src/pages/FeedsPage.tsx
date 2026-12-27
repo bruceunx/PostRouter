@@ -43,6 +43,7 @@ import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surfac
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const PROVIDERS: FeedProvider[] = [
+  'horizon',
   'wsj',
   'bloomberg',
   'hacker_news',
@@ -345,6 +346,7 @@ export function FeedsPage() {
   const countsByProvider = useMemo(() => {
     const counts: Record<'all' | FeedProvider, number> = {
       all: feedItems.length,
+      horizon: 0,
       wsj: 0,
       bloomberg: 0,
       hacker_news: 0,
@@ -690,6 +692,42 @@ export function FeedsPage() {
     setNewMinPoints('');
     setNewLabel('');
     void handleSyncSubscriptions([created], created.id);
+  };
+
+  const handleAddHorizonPack = () => {
+    const horizonPresets = FEED_SECTION_PRESETS.filter(
+      (p) => p.provider === 'horizon' && !p.legacy
+    );
+    const existingSections = new Set(
+      subscriptions.filter((s) => s.provider === 'horizon').map((s) => s.section)
+    );
+    const createdSubs: FeedSubscriptionConfig[] = [];
+    for (const preset of horizonPresets) {
+      if (existingSections.has(preset.section)) continue;
+      const sectionText = lang === 'zh' ? preset.labelZh : preset.labelEn;
+      const created = addFeedSubscription({
+        provider: 'horizon',
+        section: preset.section,
+        label:
+          preset.section === 'daily_digest'
+            ? 'Horizon · Daily Digest'
+            : `Horizon · ${sectionText}`.slice(0, 120),
+        enabled: true,
+      });
+      createdSubs.push(created);
+    }
+
+    if (createdSubs.length === 0) {
+      const existingHorizon = subscriptions.filter((s) => s.provider === 'horizon');
+      notify(t.feeds.horizonPackExists, 'neutral');
+      if (existingHorizon.length > 0) {
+        void handleSyncSubscriptions(existingHorizon);
+      }
+      return;
+    }
+
+    notify(`${t.feeds.horizonPackAdded} (+${createdSubs.length})`, 'success');
+    void handleSyncSubscriptions(createdSubs);
   };
 
   const showPaywallNote =
@@ -1620,6 +1658,15 @@ export function FeedsPage() {
                 {t.feeds.activeSubsHeading} ({subscriptions.length})
               </h3>
               <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleAddHorizonPack}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {t.feeds.addHorizonPack}
+                </Button>
                 <Button
                   type="button"
                   variant="secondary"

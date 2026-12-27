@@ -453,11 +453,13 @@ const MAX_FEED_BYTES = 1_500_000;
 const MAX_ITEMS_PER_FEED = 20;
 const MAX_SUBSCRIPTIONS_PER_FETCH = 12;
 const FETCH_TIMEOUT_MS = 10_000;
-const BLOOMBERG_THUMB_TIMEOUT_MS = 4_000;
-const BLOOMBERG_THUMB_MAX_PER_SYNC = 4;
+const BLOOMBERG_THUMB_TIMEOUT_MS = 4_500;
+const BLOOMBERG_THUMB_MAX_PER_SYNC = 12;
+const BLOOMBERG_THUMB_BATCH_SIZE = 4;
 const BLOOMBERG_THUMB_CACHE_MAX = 200;
 const BLOOMBERG_THUMB_HIT_TTL_MS = 24 * 60 * 60 * 1000;
 const BLOOMBERG_THUMB_MISS_TTL_MS = 15 * 60 * 1000;
+const MICROLINK_COOLDOWN_MS = 30 * 60 * 1000;
 
 const ALLOWED_BLOOMBERG_IMAGE_HOSTS = new Set<string>([
   'assets.bwbx.io',
@@ -466,6 +468,7 @@ const ALLOWED_BLOOMBERG_IMAGE_HOSTS = new Set<string>([
 ]);
 
 const bloombergThumbCache = new Map<string, { url: string | null; expiresAt: number }>();
+let microlinkCooldownUntil = 0;
 
 export function isValidFeedProvider(val: unknown): val is FeedProvider {
   return typeof val === 'string' && VALID_PROVIDERS.has(val as FeedProvider);
@@ -919,7 +922,124 @@ function isEligibleBloombergArticleUrl(rawUrl: string): boolean {
   }
 }
 
-async function fetchBloombergHeroThumbnail(articleUrl: string): Promise<string | null> {
+const TITLE_STOP_WORDS = new Set<string>([
+  'the', 'and', 'for', 'with', 'from', 'into', 'over', 'amid', 'after', 'before',
+  'says', 'said', 'will', 'that', 'this', 'more', 'than', 'about', 'near', 'plan',
+  'plans', 'new', 'how', 'why', 'what', 'when', 'where', 'its', 'his', 'her', 'our',
+  'your', 'their', 'are', 'was', 'were', 'has', 'have', 'had', 'not', 'but', 'off',
+  'out', 'all', 'top', 'key', 'may', 'can', 'could', 'would', 'should', 'under',
+]);
+
+function tokenizeTitle(raw: string): Set<string> {
+  const normalized = raw
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’]s\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const tokens = new Set<string>();
+  for (const part of normalized.split(' ')) {
+    if (part.length < 3 || TITLE_STOP_WORDS.has(part)) continue;
+    const stem = part.length > 4 && part.endsWith('s') && !part.endsWith('ss') ? part.slice(0, -1) : part;
+    tokens.add(stem);
+  }
+  return tokens;
+}
+
+function scoreTitleMatch(sourceTitle: string, candidateTitle: string): number {
+  const srcTokens = tokenizeTitle(sourceTitle);
+  const candTokens = tokenizeTitle(candidateTitle);
+  if (srcTokens.size === 0 || candTokens.size === 0) return 0;
+  let shared = 0;
+  for (const tok of srcTokens) {
+    if (candTokens.has(tok)) shared++;
+  }
+  const minShared = Math.min(2, srcTokens.size);
+  if (shared < minShared) return 0;
+  return shared / srcTokens.size;
+}
+
+function sanitizeBingNewsImageUrl(raw: string): string | null {
+  const upgraded = decodeXmlEntities(raw).trim().replace(/^http:\/\//i, 'https://');
+  const safe = sanitizeImageUrl(upgraded);
+  if (!safe) return null;
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'www.bing.com' && host !== 'th.bing.com' && !host.endsWith('.bing.com')) {
+      return null;
+    }
+    if (!parsed.searchParams.has('w')) {
+      parsed.searchParams.set('w', '480');
+      parsed.searchParams.set('h', '320');
+      parsed.searchParams.set('c', '14');
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function queryBingNewsThumbnail(
+  title: string,
+  queryText: string,
+  useDefaultMarket = false
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BLOOMBERG_THUMB_TIMEOUT_MS);
+  try {
+    const marketParams = useDefaultMarket ? '' : '&mkt=en-US&setlang=en';
+    const apiUrl = `https://www.bing.com/news/search?q=${encodeURIComponent(queryText)}&format=rss${marketParams}`;
+    const res = await fetch(apiUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+        'User-Agent': FEED_USER_AGENTS[0],
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    if (!res.ok) return null;
+    const xml = await readResponseWithLimit(res, 250_000);
+    const blocks = extractAllTagBlocks(xml, 'item');
+    let bestScore = 0;
+    let bestImg: string | null = null;
+    for (const block of blocks.slice(0, 8)) {
+      const rawImg = extractTagContent(block, 'News:Image');
+      if (!rawImg) continue;
+      const candTitle = htmlToPlainText(extractTagContent(block, 'title'));
+      const score = scoreTitleMatch(title, candTitle);
+      if (score >= 0.4 && score > bestScore) {
+        const cleanImg = sanitizeBingNewsImageUrl(rawImg);
+        if (cleanImg) {
+          bestScore = score;
+          bestImg = cleanImg;
+        }
+      }
+    }
+    return bestImg;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchBloombergHeroThumbnailFromBing(title: string): Promise<string | null> {
+  const cleanTitle = title.replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return null;
+  // Try en-US with "bloomberg" first, then default market (which includes images for some syndicated stories)
+  const first = await queryBingNewsThumbnail(cleanTitle, `${cleanTitle} bloomberg`, false);
+  if (first) return first;
+  const second = await queryBingNewsThumbnail(cleanTitle, `${cleanTitle} bloomberg`, true);
+  if (second) return second;
+  return queryBingNewsThumbnail(cleanTitle, cleanTitle, true);
+}
+
+async function fetchBloombergHeroThumbnailFromMicrolink(articleUrl: string): Promise<string | null> {
+  if (Date.now() < microlinkCooldownUntil) return null;
+  if (!isEligibleBloombergArticleUrl(articleUrl)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BLOOMBERG_THUMB_TIMEOUT_MS);
   try {
@@ -932,6 +1052,10 @@ async function fetchBloombergHeroThumbnail(articleUrl: string): Promise<string |
         'User-Agent': FEED_USER_AGENTS[0],
       },
     });
+    if (res.status === 429) {
+      microlinkCooldownUntil = Date.now() + MICROLINK_COOLDOWN_MS;
+      return null;
+    }
     if (!res.ok) return null;
     const payload = (await res.json()) as { data?: { image?: { url?: unknown } } };
     return isAllowedBloombergImageUrl(payload?.data?.image?.url) ?? null;
@@ -940,6 +1064,12 @@ async function fetchBloombergHeroThumbnail(articleUrl: string): Promise<string |
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function resolveBloombergThumbnail(item: FeedArticleItem): Promise<string | null> {
+  const fromBing = await fetchBloombergHeroThumbnailFromBing(item.title);
+  if (fromBing) return fromBing;
+  return fetchBloombergHeroThumbnailFromMicrolink(item.url);
 }
 
 async function enrichBloombergThumbnails(items: FeedArticleItem[]): Promise<void> {
@@ -951,21 +1081,24 @@ async function enrichBloombergThumbnails(items: FeedArticleItem[]): Promise<void
       if (cached.url) item.thumbnailUrl = cached.url;
       continue;
     }
-    if (isEligibleBloombergArticleUrl(item.url) && toFetch.length < BLOOMBERG_THUMB_MAX_PER_SYNC) {
+    if (toFetch.length < BLOOMBERG_THUMB_MAX_PER_SYNC) {
       toFetch.push(item);
     }
   }
   if (toFetch.length === 0) return;
 
-  await Promise.allSettled(
-    toFetch.map(async (item) => {
-      const thumb = await fetchBloombergHeroThumbnail(item.url);
-      setCachedBloombergThumb(item.url, thumb);
-      if (thumb) {
-        item.thumbnailUrl = thumb;
-      }
-    })
-  );
+  for (let i = 0; i < toFetch.length; i += BLOOMBERG_THUMB_BATCH_SIZE) {
+    const batch = toFetch.slice(i, i + BLOOMBERG_THUMB_BATCH_SIZE);
+    await Promise.allSettled(
+      batch.map(async (item) => {
+        const thumb = await resolveBloombergThumbnail(item);
+        setCachedBloombergThumb(item.url, thumb);
+        if (thumb) {
+          item.thumbnailUrl = thumb;
+        }
+      })
+    );
+  }
 }
 
 function parseRssOrAtomItems(

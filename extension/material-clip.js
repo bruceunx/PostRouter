@@ -588,17 +588,30 @@
       return null;
     };
 
+    const isSvgUrl = (url) => /\.svg(?:[?#]|$)/i.test(url || '');
+
     const isLikelyAvatarOrIcon = (url, imgEl) => {
       if (!url) return true;
-      if (/profile_images|avatar|emoji|twemoji|abs-0\.twimg|favicon|icon|badge|pixel|spacer|1x1|\.svg(?:[?#]|$)/i.test(url)) {
+      if (/profile_images|avatar|emoji|twemoji|abs-0\.twimg|favicon|icon|badge|pixel|spacer|1x1/i.test(url)) {
+        return true;
+      }
+      const svgCandidate = isSvgUrl(url);
+      if (svgCandidate && /(?:^|[/_.-])(logo|brand|wordmark|spinner|loader|arrow|chevron|social|share)(?:[/_.-]|$)/i.test(url)) {
         return true;
       }
       if (imgEl) {
         const rect = imgEl.getBoundingClientRect?.();
         const nw = imgEl.naturalWidth || 0;
         const nh = imgEl.naturalHeight || 0;
-        if ((nw > 0 && nw < 64) || (nh > 0 && nh < 64)) return true;
-        if (rect && ((rect.width > 0 && rect.width < 48) || (rect.height > 0 && rect.height < 48))) return true;
+        const minW = svgCandidate ? 120 : 64;
+        const minH = svgCandidate ? 80 : 64;
+        const minRectW = svgCandidate ? 120 : 48;
+        const minRectH = svgCandidate ? 80 : 48;
+        if ((nw > 0 && nw < minW) || (nh > 0 && nh < minH)) return true;
+        if (rect && ((rect.width > 0 && rect.width < minRectW) || (rect.height > 0 && rect.height < minRectH))) return true;
+        if (svgCandidate && nw === 0 && nh === 0 && (!rect || rect.width < minRectW || rect.height < minRectH)) {
+          return true;
+        }
       }
       return false;
     };
@@ -624,6 +637,46 @@
         }
       }
       return '';
+    };
+
+    const collectInlineSvgsFromRoots = (roots, maxCount = 3, maxBytesEach = 12000) => {
+      const seen = new Set();
+      const out = [];
+      for (const rootEl of roots) {
+        if (!rootEl || !rootEl.querySelectorAll) continue;
+        const svgs = rootEl.querySelectorAll('svg');
+        for (const svg of svgs) {
+          if (svg.closest('nav, header, footer, aside, button, [role="button"], .icon, .logo, .avatar')) continue;
+          const rect = svg.getBoundingClientRect?.();
+          if (!rect || rect.width < 200 || rect.height < 120) continue;
+          if (!svg.querySelector('path, rect, circle, ellipse, line, polyline, polygon, text')) continue;
+
+          const clone = svg.cloneNode(true);
+          clone.querySelectorAll('script, foreignObject, iframe, object, embed, style, link, animate, animateTransform, set').forEach((n) => n.remove());
+          for (const el of [clone, ...clone.querySelectorAll('*')]) {
+            for (const attr of Array.from(el.attributes || [])) {
+              const lower = attr.name.toLowerCase();
+              if (/^on/i.test(lower) || lower === 'style') {
+                el.removeAttribute(attr.name);
+              } else if ((lower === 'href' || lower === 'xlink:href') && !/^#[A-Za-z0-9_.:-]+$/.test((attr.value || '').trim())) {
+                el.removeAttribute(attr.name);
+              }
+            }
+          }
+          if (!clone.getAttribute('xmlns')) {
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+          }
+          if (!clone.getAttribute('viewBox') && !clone.getAttribute('width')) {
+            clone.setAttribute('viewBox', `0 0 ${Math.round(rect.width)} ${Math.round(rect.height)}`);
+          }
+          const serialized = clone.outerHTML || '';
+          if (!serialized || serialized.length > maxBytesEach || seen.has(serialized)) continue;
+          seen.add(serialized);
+          out.push(serialized);
+          if (out.length >= maxCount) return out;
+        }
+      }
+      return out;
     };
 
     const collectImagesFromRoots = (roots, maxCount = 9) => {
@@ -1426,17 +1479,25 @@
       if (ytId) collectedImages.push(`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
     }
 
+    const inlineSvgs = collectInlineSvgsFromRoots(mediaRoots, 3, 12000);
     const imageUrls = collectedImages.slice(0, 9);
     const thumbnailUrl = videoInfo.posterUrl || imageUrls[0] || metaImage || undefined;
     const mediaType =
       finalVideoUrl || finalEmbedUrl || videoInfo.hasVideoElement
         ? 'video'
-        : imageUrls.length > 0 || thumbnailUrl
+        : imageUrls.length > 0 || thumbnailUrl || inlineSvgs.length > 0
           ? 'image'
           : 'text';
 
-    // Prefer explicit user highlight when substantial
-    const finalContent = (selectionText.length >= 20 ? selectionText : extractedBody || metaDesc).slice(0, 30000);
+    // Prefer explicit user highlight when substantial; append captured inline SVG diagrams within the 30k limit
+    let bodyText = (selectionText.length >= 20 ? selectionText : extractedBody || metaDesc).slice(0, 30000);
+    for (const svgMarkup of inlineSvgs) {
+      const block = `\n\n\`\`\`svg\n${svgMarkup}\n\`\`\``;
+      if (bodyText.length + block.length <= 30000) {
+        bodyText += block;
+      }
+    }
+    const finalContent = bodyText;
     const docTitle = cleanInlineText(document.title || '');
     const stripSiteSuffix = (rawT) => {
       if (!rawT) return '';

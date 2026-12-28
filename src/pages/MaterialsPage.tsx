@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   Bookmark,
   ClipboardCopy,
+  Download,
   ExternalLink,
   Eye,
   FilePlus2,
@@ -21,6 +22,7 @@ import {
 import { PLATFORM_SPECS, type Platform, type SavedMaterial } from '@/src/lib/schemas';
 import { requestAiAssist, TARGET_LANGUAGES } from '@/src/lib/aiApi';
 import { useI18n } from '@/src/lib/i18n';
+import { extractSvgFromText, isSvgImageUrl } from '@/src/lib/safeSvg';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
@@ -56,18 +58,74 @@ function safeMediaUrl(raw?: string | null): string | null {
   }
 }
 
-function getMaterialImages(item: SavedMaterial): string[] {
+interface MaterialVisualItem {
+  src: string;
+  isSvg: boolean;
+  isInlineSvg: boolean;
+  rawSanitizedSvg?: string;
+}
+
+function getMaterialMedia(item: SavedMaterial): {
+  images: MaterialVisualItem[];
+  cleanedContent: string;
+  cleanedPreviewText: string;
+} {
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: MaterialVisualItem[] = [];
   const rawList = [...(item.imageUrls ?? []), ...(item.thumbnailUrl ? [item.thumbnailUrl] : [])];
   for (const raw of rawList) {
     const safe = safeMediaUrl(raw);
     if (safe && !seen.has(safe)) {
       seen.add(safe);
-      out.push(safe);
+      out.push({
+        src: safe,
+        isSvg: isSvgImageUrl(safe),
+        isInlineSvg: false,
+      });
     }
   }
-  return out;
+
+  const rawBody = item.content || item.excerpt || '';
+  const bodyExtracted = extractSvgFromText(rawBody);
+  const previewRaw = item.excerpt || item.content || '';
+  const previewExtracted =
+    previewRaw === rawBody ? bodyExtracted : extractSvgFromText(previewRaw);
+
+  for (const svg of bodyExtracted.svgs) {
+    if (!seen.has(svg.dataUrl) && out.length < 12) {
+      seen.add(svg.dataUrl);
+      out.push({
+        src: svg.dataUrl,
+        isSvg: true,
+        isInlineSvg: true,
+        rawSanitizedSvg: svg.rawSanitized,
+      });
+    }
+  }
+
+  return {
+    images: out,
+    cleanedContent: bodyExtracted.cleanedText,
+    cleanedPreviewText: previewExtracted.cleanedText,
+  };
+}
+
+function downloadSanitizedSvg(rawSvg: string, title: string, index: number) {
+  const blob = new Blob([rawSvg], { type: 'image/svg+xml;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(blob);
+  const safeBase =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'material-graphic';
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `${safeBase}-${index + 1}.svg`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 function detectPlatformFromUrl(rawUrl: string): { platform?: Platform; siteName: string } {
@@ -440,6 +498,12 @@ export function MaterialsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [pendingDeleteMaterial, setPendingDeleteMaterial] = useState<SavedMaterial | null>(null);
+  const [lightboxSvg, setLightboxSvg] = useState<{
+    src: string;
+    rawSanitizedSvg: string;
+    title: string;
+    index: number;
+  } | null>(null);
 
   const [translateLang, setTranslateLang] = useState(() =>
     lang === 'zh' ? 'Simplified Chinese (简体中文)' : 'English'
@@ -535,7 +599,9 @@ export function MaterialsPage() {
 
   const handleTranslateSelectedMaterial = async () => {
     if (!selectedMaterial || translatingMaterial) return;
-    const sourceText = (selectedMaterial.content || selectedMaterial.excerpt || '').trim();
+    const sourceText = extractSvgFromText(
+      (selectedMaterial.content || selectedMaterial.excerpt || '').trim()
+    ).cleanedText.trim();
     if (!sourceText && !selectedMaterial.title.trim()) {
       notify(t.ai.needInputNotice, 'warning');
       return;
@@ -615,6 +681,7 @@ export function MaterialsPage() {
     const finalThumb = safeThumb ?? derivedEmbed.posterUrl ?? undefined;
     const detected = detectPlatformFromUrl(cleanUrl);
     const cleanContent = newContent.trim().slice(0, 30000);
+    const hasInlineSvg = extractSvgFromText(cleanContent).svgs.length > 0;
     const tags = newTagsText
       .split(',')
       .map((tag) => tag.trim().replace(/^#/, '').slice(0, 40))
@@ -634,7 +701,7 @@ export function MaterialsPage() {
       imageUrls: finalThumb ? [finalThumb] : undefined,
       videoUrl: safeVideo ?? undefined,
       embedUrl: derivedEmbed.embedUrl ?? undefined,
-      mediaType: safeVideo || derivedEmbed.embedUrl ? 'video' : finalThumb ? 'image' : 'text',
+      mediaType: safeVideo || derivedEmbed.embedUrl ? 'video' : finalThumb || hasInlineSvg ? 'image' : 'text',
       tags,
       notes: newNotes.trim().slice(0, 2000),
     });
@@ -695,7 +762,9 @@ export function MaterialsPage() {
     );
   };
 
-  const selectedImages = selectedMaterial ? getMaterialImages(selectedMaterial) : [];
+  const selectedMedia = selectedMaterial ? getMaterialMedia(selectedMaterial) : null;
+  const selectedImages = selectedMedia?.images ?? [];
+  const selectedCleanedContent = selectedMedia?.cleanedContent ?? '';
   const selectedVideoUrl = selectedMaterial ? safeMediaUrl(selectedMaterial.videoUrl) : null;
   const selectedEmbedUrl = selectedMaterial ? resolveMaterialEmbedUrl(selectedMaterial, theme) : null;
   const activeTranslation =
@@ -827,11 +896,11 @@ export function MaterialsPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {pagedMaterials.map((item) => {
             const href = safeExternalUrl(item.sourceUrl);
-            const previewText = item.excerpt || item.content;
-            const images = getMaterialImages(item);
+            const { images, cleanedPreviewText } = getMaterialMedia(item);
+            const previewText = cleanedPreviewText;
             const videoUrl = safeMediaUrl(item.videoUrl);
             const embedUrl = resolveMaterialEmbedUrl(item, theme);
-            const posterUrl = images[0] || safeMediaUrl(item.thumbnailUrl);
+            const posterUrl = images[0]?.src || safeMediaUrl(item.thumbnailUrl);
             const isVideoPost = Boolean(videoUrl || embedUrl || item.mediaType === 'video');
             const isSelected = selectedInViewSet.has(item.id);
 
@@ -913,12 +982,18 @@ export function MaterialsPage() {
                     <button
                       type="button"
                       onClick={() => openDetailModal(item)}
-                      className="relative block w-full overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]"
+                      className={cn(
+                        'relative block w-full overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]',
+                        images[0].isSvg && 'bg-white dark:bg-[#0F172A]'
+                      )}
                     >
                       <SafeImage
-                        src={images[0]}
+                        src={images[0].src}
                         alt={item.title}
-                        className="h-48 w-full object-cover"
+                        className={cn(
+                          'h-48 w-full',
+                          images[0].isSvg ? 'object-contain p-2' : 'object-cover'
+                        )}
                       />
                       {isVideoPost && (
                         <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 py-2 text-xs font-medium text-white">
@@ -934,19 +1009,25 @@ export function MaterialsPage() {
                         images.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
                       )}
                     >
-                      {images.slice(0, 3).map((imgUrl, idx) => {
+                      {images.slice(0, 3).map((mediaItem, idx) => {
                         const extraCount = idx === 2 && images.length > 3 ? images.length - 3 : 0;
                         return (
                           <button
-                            key={imgUrl}
+                            key={`${mediaItem.src.slice(0, 64)}-${idx}`}
                             type="button"
                             onClick={() => openDetailModal(item)}
-                            className="relative overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]"
+                            className={cn(
+                              'relative overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]',
+                              mediaItem.isSvg && 'bg-white dark:bg-[#0F172A]'
+                            )}
                           >
                             <SafeImage
-                              src={imgUrl}
+                              src={mediaItem.src}
                               alt={`${item.title} (${idx + 1})`}
-                              className="h-32 w-full object-cover"
+                              className={cn(
+                                'h-32 w-full',
+                                mediaItem.isSvg ? 'object-contain p-1.5' : 'object-cover'
+                              )}
                             />
                             {extraCount > 0 && (
                               <div className="absolute inset-0 flex items-center justify-center bg-black/55 font-mono text-sm font-semibold text-white tabular-nums">
@@ -1078,7 +1159,7 @@ export function MaterialsPage() {
                 key={selectedMaterial.id}
                 videoUrl={selectedVideoUrl}
                 embedUrl={selectedEmbedUrl}
-                posterUrl={selectedImages[0] || safeMediaUrl(selectedMaterial.thumbnailUrl)}
+                posterUrl={selectedImages[0]?.src || safeMediaUrl(selectedMaterial.thumbnailUrl)}
                 title={selectedMaterial.title}
                 sourceHref={safeExternalUrl(selectedMaterial.sourceUrl)}
                 videoNotice={t.materials.videoNotice}
@@ -1096,28 +1177,57 @@ export function MaterialsPage() {
                   selectedImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'
                 )}
               >
-                {selectedImages.map((imgUrl, idx) => (
-                  <a
-                    key={imgUrl}
-                    href={imgUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
-                  >
-                    <SafeImage
-                      src={imgUrl}
-                      alt={`${selectedMaterial.title} (${idx + 1})`}
+                {selectedImages.map((mediaItem, idx) =>
+                  mediaItem.isInlineSvg && mediaItem.rawSanitizedSvg ? (
+                    <button
+                      key={`${mediaItem.src.slice(0, 64)}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        setLightboxSvg({
+                          src: mediaItem.src,
+                          rawSanitizedSvg: mediaItem.rawSanitizedSvg!,
+                          title: selectedMaterial.title,
+                          index: idx,
+                        })
+                      }
+                      className="block overflow-hidden rounded-lg border border-[#E4E7EC] bg-white cursor-pointer transition-colors hover:border-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:hover:border-[#60A5FA]"
+                    >
+                      <SafeImage
+                        src={mediaItem.src}
+                        alt={`${selectedMaterial.title} (SVG ${idx + 1})`}
+                        className={cn(
+                          'w-full object-contain p-2',
+                          selectedImages.length === 1 ? 'max-h-72' : 'h-36'
+                        )}
+                      />
+                    </button>
+                  ) : (
+                    <a
+                      key={`${mediaItem.src.slice(0, 64)}-${idx}`}
+                      href={mediaItem.src}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className={cn(
-                        'w-full object-cover',
-                        selectedImages.length === 1 ? 'max-h-72' : 'h-36'
+                        'block overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]',
+                        mediaItem.isSvg && 'bg-white dark:bg-[#0F172A]'
                       )}
-                    />
-                  </a>
-                ))}
+                    >
+                      <SafeImage
+                        src={mediaItem.src}
+                        alt={`${selectedMaterial.title} (${idx + 1})`}
+                        className={cn(
+                          'w-full',
+                          mediaItem.isSvg ? 'object-contain p-2' : 'object-cover',
+                          selectedImages.length === 1 ? 'max-h-72' : 'h-36'
+                        )}
+                      />
+                    </a>
+                  )
+                )}
               </div>
             )}
 
-            {(selectedMaterial.content || selectedMaterial.excerpt) && (
+            {selectedCleanedContent && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1211,7 +1321,7 @@ export function MaterialsPage() {
                       <FormattedMaterialContent content={activeTranslation.body} />
                     </>
                   ) : (
-                    <FormattedMaterialContent content={selectedMaterial.content || selectedMaterial.excerpt} />
+                    <FormattedMaterialContent content={selectedCleanedContent} />
                   )}
                 </div>
               </div>
@@ -1337,7 +1447,7 @@ export function MaterialsPage() {
                 type="url"
                 value={newImageUrl}
                 onChange={(e) => setNewImageUrl(e.target.value)}
-                placeholder="https://..."
+                placeholder="https://... (.png, .jpg, .svg)"
               />
             </div>
             <div>
@@ -1360,7 +1470,11 @@ export function MaterialsPage() {
               rows={4}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
-              placeholder={lang === 'zh' ? '粘贴核心段落、观点或摘要...' : 'Paste key quote, excerpt, or article text...'}
+              placeholder={
+                lang === 'zh'
+                  ? '粘贴核心段落、观点、摘要或内联 <svg> 图形...'
+                  : 'Paste key quote, excerpt, article text, or inline <svg>...'
+              }
             />
           </div>
           <div>
@@ -1469,6 +1583,50 @@ export function MaterialsPage() {
         confirmLabel={t.common.delete}
         cancelLabel={t.common.cancel}
       />
+
+      <Modal
+        open={Boolean(lightboxSvg)}
+        onClose={() => setLightboxSvg(null)}
+        title={lightboxSvg ? `${lightboxSvg.title} (SVG ${lightboxSvg.index + 1})` : ''}
+        wide
+      >
+        {lightboxSvg && (
+          <div className="space-y-4">
+            <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-lg border border-[#E4E7EC] bg-white p-4 dark:border-[#334155] dark:bg-[#0F172A]">
+              <SafeImage
+                src={lightboxSvg.src}
+                alt={`${lightboxSvg.title} (SVG ${lightboxSvg.index + 1})`}
+                className="max-h-[58vh] w-auto max-w-full object-contain"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  downloadSanitizedSvg(
+                    lightboxSvg.rawSanitizedSvg,
+                    lightboxSvg.title,
+                    lightboxSvg.index
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" />
+                {lang === 'zh' ? '下载 SVG' : 'Download SVG'}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setLightboxSvg(null)}
+              >
+                {lang === 'zh' ? '关闭' : 'Close'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

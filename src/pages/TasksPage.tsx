@@ -37,6 +37,7 @@ import {
   type TimeframeValue,
 } from '@/src/lib/timeframe';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
+import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
@@ -892,10 +893,10 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
                 {t.tasks.dueDateTime}
               </label>
-              <Input
-                type="datetime-local"
+              <DateTimePicker
                 value={dueLocal}
-                onChange={(e) => handleDueLocalChange(e.target.value)}
+                onChange={handleDueLocalChange}
+                ariaLabel={t.tasks.dueDateTime}
               />
             </div>
             <div>

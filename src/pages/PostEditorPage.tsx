@@ -44,6 +44,7 @@ import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
+import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
 function isoToLocalInput(iso?: string | null): string {
@@ -567,10 +568,10 @@ export function PostEditorPage({
                     <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
                       {t.editor.targetTime}
                     </label>
-                    <Input
-                      type="datetime-local"
+                    <DateTimePicker
                       value={field.state.value}
-                      onChange={(e) => field.handleChange(e.target.value)}
+                      onChange={(next) => field.handleChange(next)}
+                      ariaLabel={t.editor.targetTime}
                     />
                     <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
                       {t.editor.targetTimeHint}
@@ -1241,14 +1242,13 @@ export function PostEditorPage({
                   </button>
                 )}
               </div>
-              <Input
-                type="datetime-local"
+              <DateTimePicker
                 value={isoToLocalInput(existingPost.scheduledAt)}
-                onChange={(e) => {
-                  const raw = e.target.value;
+                onChange={(raw) => {
                   const nextIso = raw ? new Date(raw).toISOString() : null;
                   updatePost(existingPost.id, { scheduledAt: nextIso });
                 }}
+                ariaLabel={t.editor.targetTime}
               />
               <p className="mt-1 text-[11px] leading-snug text-[#667085] dark:text-[#94A3B8]">
                 {t.editor.targetTimeHint}
@@ -1724,14 +1724,13 @@ export function PostEditorPage({
                         )}
                       </div>
                     </div>
-                    <Input
-                      type="datetime-local"
+                    <DateTimePicker
                       value={isoToLocalInput(activeVariant.scheduledAt)}
-                      onChange={(e) => {
-                        const raw = e.target.value;
+                      onChange={(raw) => {
                         const nextIso = raw ? new Date(raw).toISOString() : null;
                         updateVariant(existingPost.id, activeVariant.id, { scheduledAt: nextIso });
                       }}
+                      ariaLabel={t.editor.targetTime}
                     />
                     {existingPost.scheduledAt && (
                       <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">

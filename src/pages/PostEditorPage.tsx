@@ -30,6 +30,7 @@ import {
   CHINA_PLATFORMS,
   countChars,
   formatWeChatHtml,
+  getVariantBodyMetrics,
   GLOBAL_PLATFORMS,
   PLATFORM_SPECS,
   type HandoffTokenRecord,
@@ -824,7 +825,8 @@ export function PostEditorPage({
   }
 
   const spec = activeVariant ? PLATFORM_SPECS[activeVariant.platform] : null;
-  const bodyLen = activeVariant ? countChars(activeVariant.body) : 0;
+  const bodyMetrics = activeVariant ? getVariantBodyMetrics(activeVariant) : null;
+  const bodyLen = bodyMetrics ? bodyMetrics.totalCount : 0;
   const titleLen = activeVariant ? countChars(activeVariant.title) : 0;
   const titleOver = Boolean(spec?.titleLimit && titleLen > spec.titleLimit);
   const bodyOver = Boolean(spec && bodyLen > spec.bodyLimit);
@@ -1077,7 +1079,10 @@ export function PostEditorPage({
       targetLanguage: action === 'translate' ? aiTargetLang : '',
       platform: activeVariant.platform,
       titleLimit: spec.titleLimit,
-      bodyLimit: spec.bodyLimit,
+      bodyLimit:
+        bodyMetrics && bodyMetrics.extrasOverhead > 0
+          ? Math.max(40, spec.bodyLimit - bodyMetrics.extrasOverhead)
+          : spec.bodyLimit,
       hashtags:
         activeVariant.hashtags.length > 0 ? activeVariant.hashtags : existingPost.tags,
     });
@@ -1633,12 +1638,41 @@ export function PostEditorPage({
                         </button>
                       )}
                       <span
+                        title={
+                          bodyMetrics && (bodyMetrics.hasLinkAdded || bodyMetrics.hasHashtagsAdded)
+                            ? [
+                                `${t.editor.countBodyLabel} ${bodyMetrics.bodyCount}`,
+                                bodyMetrics.hasLinkAdded
+                                  ? `${t.editor.countLinkLabel} ${bodyMetrics.linkCount}${bodyMetrics.usesXCounting ? ' (t.co)' : ''}`
+                                  : null,
+                                bodyMetrics.hasHashtagsAdded
+                                  ? `${t.editor.countTagsLabel} ${bodyMetrics.hashtagCount}`
+                                  : null,
+                                bodyMetrics.spacingCount > 0
+                                  ? `${t.editor.countSpacingLabel} ${bodyMetrics.spacingCount}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' + ')
+                            : undefined
+                        }
                         className={cn(
-                          'font-mono tabular-nums',
+                          'inline-flex items-center gap-1.5 font-mono tabular-nums',
                           bodyOver ? 'font-semibold text-[#B91C1C] dark:text-[#F87171]' : 'text-[#667085] dark:text-[#64748B]'
                         )}
                       >
-                        {bodyLen}/{spec.bodyLimit}
+                        {bodyMetrics && (bodyMetrics.hasLinkAdded || bodyMetrics.hasHashtagsAdded) && (
+                          <span className="font-sans text-[11px] font-normal text-[#98A2B3] dark:text-[#64748B]">
+                            {bodyMetrics.hasLinkAdded && bodyMetrics.hasHashtagsAdded
+                              ? t.editor.countInclLinkTags
+                              : bodyMetrics.hasLinkAdded
+                                ? t.editor.countInclLink
+                                : t.editor.countInclTags}
+                          </span>
+                        )}
+                        <span>
+                          {bodyLen}/{spec.bodyLimit}
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -2446,7 +2480,7 @@ export function PostEditorPage({
                     variantId: activeVariant.id,
                     platform: activeVariant.platform,
                     title: activeVariant.title || undefined,
-                    bodyLength: countChars(activeVariant.body),
+                    bodyLength: bodyMetrics ? bodyMetrics.totalCount : countChars(activeVariant.body),
                     hashtags: activeVariant.hashtags,
                     mediaCount: transferableMediaCount,
                     selectedMediaIds: activeVariant.mediaAssetIds.length,

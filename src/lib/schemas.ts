@@ -679,8 +679,154 @@ export function formatWeChatHtml(variant: PostVariant): string {
   return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:15px;">\n${titleHtml}${paragraphs}\n${disclaimer}\n</section>`;
 }
 
+export const X_TCO_URL_LENGTH = 23;
+
+const PLATFORMS_COMBINING_EXTRAS = new Set<Platform>([
+  'x',
+  'linkedin',
+  'facebook',
+  'instagram',
+  'tiktok',
+  'xiaohongshu',
+  'douyin',
+]);
+
+const URL_TOKEN_REGEX = /https?:\/\/[^\s)）\]】>"'，。！？；：、]+/gi;
+
+export function shouldCountExtrasInBody(platform: Platform): boolean {
+  return PLATFORMS_COMBINING_EXTRAS.has(platform);
+}
+
+export function formatHashtagsLine(hashtags: string[]): string {
+  const tags = hashtags
+    .map((t) => String(t).replace(/^#/, '').trim())
+    .filter(Boolean)
+    .map((t) => `#${t}`);
+  return tags.join(' ');
+}
+
 export function countChars(text: string): number {
   return Array.from(text).length;
+}
+
+function getXCodePointWeight(codePoint: number): number {
+  // X (twitter-text v3 default config) weights:
+  // Latin / basic punctuation ranges = 1; CJK, emoji, full-width, etc. = 2.
+  if (
+    (codePoint >= 0x0000 && codePoint <= 0x10ff) ||
+    (codePoint >= 0x2000 && codePoint <= 0x200d) ||
+    (codePoint >= 0x2010 && codePoint <= 0x201f) ||
+    (codePoint >= 0x2032 && codePoint <= 0x2037)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+export function countXWeightedChars(text: string): number {
+  if (!text) return 0;
+  let total = 0;
+  let lastIndex = 0;
+  URL_TOKEN_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = URL_TOKEN_REGEX.exec(text)) !== null) {
+    const before = text.slice(lastIndex, match.index);
+    for (const ch of before) {
+      total += getXCodePointWeight(ch.codePointAt(0) ?? 0);
+    }
+    total += X_TCO_URL_LENGTH;
+    lastIndex = match.index + match[0].length;
+  }
+  const rest = text.slice(lastIndex);
+  for (const ch of rest) {
+    total += getXCodePointWeight(ch.codePointAt(0) ?? 0);
+  }
+  return total;
+}
+
+export interface VariantBodyMetrics {
+  totalCount: number;
+  bodyCount: number;
+  linkCount: number;
+  hashtagCount: number;
+  spacingCount: number;
+  extrasOverhead: number;
+  includesExtras: boolean;
+  hasLinkAdded: boolean;
+  hasHashtagsAdded: boolean;
+  usesXCounting: boolean;
+}
+
+export function getVariantBodyMetrics(
+  variant: Pick<PostVariant, 'platform' | 'body' | 'hashtags' | 'targetUrl'>
+): VariantBodyMetrics {
+  const usesXCounting = variant.platform === 'x';
+  const countFn = usesXCounting ? countXWeightedChars : countChars;
+  const includesExtras = shouldCountExtrasInBody(variant.platform);
+
+  if (!includesExtras) {
+    const bodyCount = countFn(variant.body);
+    return {
+      totalCount: bodyCount,
+      bodyCount,
+      linkCount: 0,
+      hashtagCount: 0,
+      spacingCount: 0,
+      extrasOverhead: 0,
+      includesExtras: false,
+      hasLinkAdded: false,
+      hasHashtagsAdded: false,
+      usesXCounting,
+    };
+  }
+
+  const trimmedUrl = variant.targetUrl.trim();
+  const hasLinkAdded = Boolean(trimmedUrl && !variant.body.includes(trimmedUrl));
+  const hashtagLine = formatHashtagsLine(variant.hashtags);
+  const hasHashtagsAdded = Boolean(hashtagLine);
+
+  if (!hasLinkAdded && !hasHashtagsAdded) {
+    const bodyCount = countFn(variant.body);
+    return {
+      totalCount: bodyCount,
+      bodyCount,
+      linkCount: 0,
+      hashtagCount: 0,
+      spacingCount: 0,
+      extrasOverhead: 0,
+      includesExtras: true,
+      hasLinkAdded: false,
+      hasHashtagsAdded: false,
+      usesXCounting,
+    };
+  }
+
+  const trimmedBody = variant.body.trim();
+  const parts: string[] = [];
+  if (trimmedBody) parts.push(trimmedBody);
+  if (hasLinkAdded) parts.push(trimmedUrl);
+  if (hasHashtagsAdded) parts.push(hashtagLine);
+  const combined = parts.join('\n\n');
+
+  const bodyCount = countFn(trimmedBody);
+  const linkCount = hasLinkAdded ? (usesXCounting ? X_TCO_URL_LENGTH : countChars(trimmedUrl)) : 0;
+  const hashtagCount = hasHashtagsAdded ? countFn(hashtagLine) : 0;
+  const totalCount = countFn(combined);
+  const spacingCount = Math.max(0, totalCount - bodyCount - linkCount - hashtagCount);
+  const extrasOverhead = Math.max(0, totalCount - bodyCount);
+
+  return {
+    totalCount,
+    bodyCount,
+    linkCount,
+    hashtagCount,
+    spacingCount,
+    extrasOverhead,
+    includesExtras: true,
+    hasLinkAdded,
+    hasHashtagsAdded,
+    usesXCounting,
+  };
 }
 
 export const VARIANT_STATUS_LABEL: Record<VariantStatus, string> = {

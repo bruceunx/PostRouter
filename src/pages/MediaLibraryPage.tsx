@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ClipboardCopy, ExternalLink, Link2, RotateCcw, Trash2, Upload, Video } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { ClipboardCopy, ExternalLink, Link2, Loader2, RotateCcw, Trash2, Upload, Video } from 'lucide-react';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import {
@@ -19,6 +19,29 @@ import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination } from '@/src/components/Pagination';
 
 const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024;
+const ACCEPTED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+]);
+const ACCEPTED_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov', 'pdf']);
+const ACCEPTED_INPUT_ATTR = Array.from(ACCEPTED_MIME_TYPES).join(',');
+
+function isSupportedMediaFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime && ACCEPTED_MIME_TYPES.has(mime)) return true;
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return Boolean(ext && ACCEPTED_EXTENSIONS.has(ext));
+}
+
+function hasDraggedFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
 
 export function MediaLibraryPage() {
   const { lang, t } = useI18n();
@@ -46,7 +69,22 @@ export function MediaLibraryPage() {
   const [savingLink, setSavingLink] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const resetDragState = () => {
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+    };
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('drop', resetDragState);
+    return () => {
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('drop', resetDragState);
+    };
+  }, []);
 
   const loadAssets = useCallback(
     async (targetTab: 'active' | 'trash' = tab, targetPage: number = page, targetSize: number = pageSize) => {
@@ -87,18 +125,30 @@ export function MediaLibraryPage() {
   const linkedVideoCount = summary.linkedVideoCount;
   const detectedVideo = parseExternalVideoUrl(videoUrlInput);
 
-  const handleFileSelected = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleFileSelected = async (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
     const files = Array.from(fileList);
+    if (files.length === 0) return;
     if (fileInputRef.current) fileInputRef.current.value = '';
+
+    const validFiles: File[] = [];
+    for (const file of files) {
+      if (!isSupportedMediaFile(file)) {
+        notify(`${file.name}: ${t.media.unsupportedFileType}`, 'warning');
+        continue;
+      }
+      validFiles.push(file);
+    }
+    if (validFiles.length === 0) return;
+
     setUploading(true);
     try {
       let uploadedCount = 0;
       let openedLinkPrompt = false;
       const newAssets: ServerMediaAsset[] = [];
-      for (const file of files) {
+      for (const file of validFiles) {
         if (file.size > MAX_DIRECT_UPLOAD_BYTES) {
-          const isVideo = file.type.startsWith('video/');
+          const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
           notify(
             `${file.name}: ${isVideo ? t.media.fileTooLargeVideo : t.media.fileTooLarge}`,
             'warning'
@@ -137,6 +187,59 @@ export function MediaLibraryPage() {
       }
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = uploading ? 'none' : 'copy';
+    }
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    if (uploading) return;
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      void handleFileSelected(e.dataTransfer.files);
+    }
+  };
+
+  const handleDropzoneClick = () => {
+    if (uploading) return;
+    fileInputRef.current?.click();
+  };
+
+  const handleDropzoneKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (uploading) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileInputRef.current?.click();
     }
   };
 
@@ -239,7 +342,32 @@ export function MediaLibraryPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div
+      className="relative space-y-6"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragging && !uploading && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/25 p-6 backdrop-blur-[2px] dark:bg-[#020617]/55"
+        >
+          <div className="flex w-full max-w-md flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2563EB] bg-white/95 px-8 py-12 text-center shadow-2xl dark:border-[#60A5FA] dark:bg-[#0F172A]/95">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]">
+              <Upload className="h-7 w-7" />
+            </div>
+            <p className="mt-4 text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              {t.media.dropzoneActiveTitle}
+            </p>
+            <p className="mt-1 text-xs text-[#475467] dark:text-[#94A3B8]">
+              {t.media.dropzoneActiveHint}
+            </p>
+          </div>
+        </div>
+      )}
+
       <PageHeader
         title={t.media.title}
         description={`${summaryParts.join(' · ')}.`}
@@ -249,7 +377,7 @@ export function MediaLibraryPage() {
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,application/pdf"
+              accept={ACCEPTED_INPUT_ATTR}
               className="hidden"
               onChange={(e) => void handleFileSelected(e.target.files)}
             />
@@ -351,18 +479,99 @@ export function MediaLibraryPage() {
         </button>
       </div>
 
+      {tab === 'active' && (shown.length > 0 || loading) && (
+        <div
+          role="button"
+          tabIndex={uploading ? -1 : 0}
+          aria-disabled={uploading}
+          onClick={handleDropzoneClick}
+          onKeyDown={handleDropzoneKeyDown}
+          className={cn(
+            'group flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-5 text-center transition-colors sm:flex-row sm:justify-between sm:text-left',
+            uploading
+              ? 'cursor-wait border-[#93C5FD] bg-[#EFF6FF]/60 dark:border-[#1E40AF] dark:bg-[#1E3A8A]/20'
+              : isDragging
+                ? 'cursor-copy border-[#2563EB] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E3A8A]/30'
+                : 'cursor-pointer border-[#D0D5DD] bg-white hover:border-[#1D4ED8] hover:bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#111827] dark:hover:border-[#60A5FA] dark:hover:bg-[#1E293B]/60'
+          )}
+        >
+          <div className="flex flex-col items-center gap-2.5 sm:flex-row sm:gap-3">
+            <div
+              className={cn(
+                'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors',
+                uploading || isDragging
+                  ? 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#1E3A8A]/50 dark:text-[#93C5FD]'
+                  : 'bg-[#F2F4F7] text-[#475467] group-hover:bg-[#EFF6FF] group-hover:text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#94A3B8] dark:group-hover:bg-[#1E3A8A]/40 dark:group-hover:text-[#93C5FD]'
+              )}
+            >
+              {uploading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <Upload className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <div className="text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                {uploading ? t.media.dropzoneUploading : t.media.dropzoneTitle}
+              </div>
+              <div className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+                {t.media.dropzoneHint}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
           {t.login.submitting}
         </Surface>
       ) : shown.length === 0 ? (
-        <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
-          {tab === 'active'
-            ? t.media.emptyActive
-            : isAdmin
-              ? t.media.emptyTrash
-              : t.media.emptyTrashMember}
-        </Surface>
+        tab === 'active' ? (
+          <div
+            role="button"
+            tabIndex={uploading ? -1 : 0}
+            aria-disabled={uploading}
+            onClick={handleDropzoneClick}
+            onKeyDown={handleDropzoneKeyDown}
+            className={cn(
+              'group flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-14 text-center transition-colors',
+              uploading
+                ? 'cursor-wait border-[#93C5FD] bg-[#EFF6FF]/60 dark:border-[#1E40AF] dark:bg-[#1E3A8A]/20'
+                : isDragging
+                  ? 'cursor-copy border-[#2563EB] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E3A8A]/30'
+                  : 'cursor-pointer border-[#D0D5DD] bg-white hover:border-[#1D4ED8] hover:bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#111827] dark:hover:border-[#60A5FA] dark:hover:bg-[#1E293B]/60'
+            )}
+          >
+            <div
+              className={cn(
+                'flex h-12 w-12 items-center justify-center rounded-xl transition-colors',
+                uploading || isDragging
+                  ? 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#1E3A8A]/50 dark:text-[#93C5FD]'
+                  : 'bg-[#F2F4F7] text-[#475467] group-hover:bg-[#EFF6FF] group-hover:text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#94A3B8] dark:group-hover:bg-[#1E3A8A]/40 dark:group-hover:text-[#93C5FD]'
+              )}
+            >
+              {uploading ? (
+                <Loader2 className="h-6 w-6 animate-spin" />
+              ) : (
+                <Upload className="h-6 w-6" />
+              )}
+            </div>
+            <p className="mt-4 text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+              {uploading ? t.media.dropzoneUploading : t.media.dropzoneTitle}
+            </p>
+            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+              {t.media.dropzoneHint}
+            </p>
+            <p className="mt-3 text-xs text-[#98A2B3] dark:text-[#64748B]">
+              {t.media.emptyActive}
+            </p>
+          </div>
+        ) : (
+          <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+            {isAdmin ? t.media.emptyTrash : t.media.emptyTrashMember}
+          </Surface>
+        )
       ) : (
         <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -18,7 +18,7 @@ export const AI_PROVIDER_PRESETS: Record<
     label: 'DeepSeek',
     defaultModel: 'deepseek-flash',
     endpointUrl: 'https://api.deepseek.com/chat/completions',
-    suggestedModels: ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner'],
+    suggestedModels: ['deepseek-flash', 'deepseek-chat'],
   },
   openai: {
     label: 'OpenAI',
@@ -438,6 +438,106 @@ function resolveEndpointUrl(provider?: AiProviderId, baseUrl?: string): string {
   return DEFAULT_AI_ENDPOINT_URL;
 }
 
+const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 524]);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sanitizeUpstreamError(raw: string, apiKey: string): string {
+  let msg = raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (apiKey) {
+    msg = msg.split(apiKey).join('[redacted]');
+  }
+  msg = msg
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [redacted]')
+    .replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, '[redacted]');
+  return msg.slice(0, 260);
+}
+
+function extractOpenAiContent(choice: { message?: { content?: unknown } } | undefined): string {
+  const content = choice?.message?.content;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && 'text' in part && typeof (part as { text?: unknown }).text === 'string') {
+          return (part as { text: string }).text;
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
+function parseRetryAfterMs(headerVal: string | null): number | null {
+  if (!headerVal) return null;
+  const trimmed = headerVal.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(4_000, Math.round(seconds * 1_000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) return Math.min(4_000, diff);
+  }
+  return null;
+}
+
+function isRetryableNetworkError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === 'AbortError') return true;
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('network') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('socket') ||
+    msg.includes('und_err') ||
+    msg.includes('connection')
+  );
+}
+
+interface ParsedProviderPayload {
+  choices?: Array<{ message?: { content?: unknown; reasoning_content?: string }; finish_reason?: string }>;
+  content?: Array<{ type?: string; text?: string }>;
+  error?: { message?: string; type?: string; code?: string };
+  message?: string;
+  model?: string;
+}
+
+async function readProviderResponse(response: Response, apiKey: string): Promise<{
+  payload: ParsedProviderPayload;
+  rawText: string;
+}> {
+  const rawText = await response.text().catch(() => '');
+  let payload: ParsedProviderPayload = {};
+  if (rawText) {
+    try {
+      const parsed = JSON.parse(rawText) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        payload = parsed as ParsedProviderPayload;
+      }
+    } catch {
+      // Non-JSON response body (e.g. gateway HTML or plain text error)
+    }
+  }
+  if (!payload.error?.message && !response.ok && rawText) {
+    const snippet = sanitizeUpstreamError(rawText, apiKey);
+    if (snippet) {
+      payload.error = { message: snippet };
+    }
+  }
+  return { payload, rawText };
+}
+
 export async function completeWithConfiguredAi(params: {
   apiKey?: string;
   model?: string;
@@ -449,6 +549,7 @@ export async function completeWithConfiguredAi(params: {
   maxTokens?: number;
   timeoutMs?: number;
   jsonMode?: boolean;
+  maxRetries?: number;
 }): Promise<
   | { ok: true; text: string; model: string }
   | { ok: false; status: number; error: string }
@@ -465,131 +566,243 @@ export async function completeWithConfiguredAi(params: {
   const provider = params.provider ?? DEFAULT_AI_PROVIDER;
   const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
   const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
-  const temperature = params.temperature ?? 0.3;
-  const maxTokens = params.maxTokens ?? 2048;
-  const timeoutMs = params.timeoutMs ?? 25_000;
-  const wantJson = params.jsonMode !== false;
+  const baseTemperature = params.temperature ?? 0.3;
+  const timeoutMs = params.timeoutMs ?? 45_000;
+  const maxRetries = Math.max(0, Math.min(3, params.maxRetries ?? 2));
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const lowerModel = model.toLowerCase();
+  const isDeepSeekTarget =
+    provider === 'deepseek' ||
+    (provider === 'custom' &&
+      (endpointUrl.toLowerCase().includes('deepseek') || lowerModel.includes('deepseek')));
+  let includeDisableThinking = isDeepSeekTarget && !lowerModel.includes('reasoner');
+  let includeReasoningEffortNone = provider === 'gemini' && lowerModel.includes('gemini-2.5-flash');
+  let includeResponseFormat = params.jsonMode !== false && provider !== 'claude';
+  let includeTemperature = true;
+  let useMaxCompletionTokens = false;
+  let currentMaxTokens = params.maxTokens ?? 4096;
+  let paramFallbackAttempts = 0;
 
-  const invokeCompletion = async (includeResponseFormat: boolean) => {
-    if (provider === 'claude') {
-      return fetch(endpointUrl, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
+  const sendSingleRequest = async (): Promise<{
+    response: Response;
+    payload: ParsedProviderPayload;
+    rawText: string;
+  }> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let response: Response;
+      if (provider === 'claude') {
+        const claudeBody: Record<string, unknown> = {
           model,
-          max_tokens: maxTokens,
-          temperature,
+          max_tokens: currentMaxTokens,
           system: params.system,
           messages: [{ role: 'user', content: params.user }],
-        }),
-      });
+        };
+        if (includeTemperature) {
+          claudeBody.temperature = baseTemperature;
+        }
+        response = await fetch(endpointUrl, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify(claudeBody),
+        });
+      } else {
+        const bodyPayload: Record<string, unknown> = {
+          model,
+          messages: [
+            { role: 'system', content: params.system },
+            { role: 'user', content: params.user },
+          ],
+        };
+        if (useMaxCompletionTokens) {
+          bodyPayload.max_completion_tokens = currentMaxTokens;
+        } else {
+          bodyPayload.max_tokens = currentMaxTokens;
+        }
+        if (includeTemperature) {
+          bodyPayload.temperature = baseTemperature;
+        }
+        if (includeResponseFormat) {
+          bodyPayload.response_format = { type: 'json_object' };
+        }
+        if (includeDisableThinking) {
+          bodyPayload.thinking = { type: 'disabled' };
+        } else if (includeReasoningEffortNone) {
+          bodyPayload.reasoning_effort = 'none';
+        }
+
+        response = await fetch(endpointUrl, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(bodyPayload),
+        });
+      }
+
+      const { payload, rawText } = await readProviderResponse(response, apiKey);
+      return { response, payload, rawText };
+    } finally {
+      clearTimeout(timeoutId);
     }
-    const bodyPayload: Record<string, unknown> = {
-      model,
-      temperature,
-      max_tokens: maxTokens,
-      messages: [
-        { role: 'system', content: params.system },
-        { role: 'user', content: params.user },
-      ],
-    };
-    if (includeResponseFormat) {
-      bodyPayload.response_format = { type: 'json_object' };
-    }
-    return fetch(endpointUrl, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(bodyPayload),
-    });
   };
 
-  try {
-    let response = await invokeCompletion(wantJson);
+  let retryAttempt = 0;
+  let emptyLengthRetried = false;
 
-    if (wantJson && provider !== 'claude' && response.status === 400) {
-      const errPreview = (await response.clone().text().catch(() => '')).toLowerCase();
-      if (errPreview.includes('response_format') || errPreview.includes('json_object')) {
-        response = await invokeCompletion(false);
+  while (true) {
+    try {
+      const { response, payload } = await sendSingleRequest();
+
+      if (response.status === 401 || response.status === 403) {
+        return {
+          ok: false,
+          status: 502,
+          error: 'AI provider rejected the configured API key. Check your key in Settings → AI Model Setup.',
+        };
       }
-    }
 
-    if (response.status === 429) {
+      // Handle parameter incompatibilities (e.g. response_format, thinking, reasoning_effort, max_tokens vs max_completion_tokens, temperature)
+      if ((response.status === 400 || response.status === 422) && paramFallbackAttempts < 4) {
+        const errLower = String(payload?.error?.message || payload?.message || '').toLowerCase();
+        let adjusted = false;
+        if (
+          includeDisableThinking &&
+          (errLower.includes('thinking') || errLower.includes('unknown field') || errLower.includes('unrecognized'))
+        ) {
+          includeDisableThinking = false;
+          adjusted = true;
+        } else if (
+          includeReasoningEffortNone &&
+          (errLower.includes('reasoning_effort') || errLower.includes('reasoning') || errLower.includes('unknown field'))
+        ) {
+          includeReasoningEffortNone = false;
+          adjusted = true;
+        } else if (
+          includeResponseFormat &&
+          (errLower.includes('response_format') ||
+            errLower.includes('json_object') ||
+            errLower.includes('json mode') ||
+            errLower.includes('structured output'))
+        ) {
+          includeResponseFormat = false;
+          adjusted = true;
+        } else if (
+          provider !== 'claude' &&
+          !useMaxCompletionTokens &&
+          errLower.includes('max_completion_tokens')
+        ) {
+          useMaxCompletionTokens = true;
+          adjusted = true;
+        } else if (
+          includeTemperature &&
+          errLower.includes('temperature') &&
+          (errLower.includes('unsupported') ||
+            errLower.includes('not support') ||
+            errLower.includes('only the default') ||
+            errLower.includes('invalid'))
+        ) {
+          includeTemperature = false;
+          adjusted = true;
+        }
+        if (adjusted) {
+          paramFallbackAttempts += 1;
+          continue;
+        }
+      }
+
+      if (TRANSIENT_HTTP_STATUSES.has(response.status) && retryAttempt < maxRetries) {
+        const retryAfter = parseRetryAfterMs(response.headers.get('retry-after'));
+        const delayMs = retryAfter ?? Math.round(700 * Math.pow(2, retryAttempt) + Math.random() * 250);
+        retryAttempt += 1;
+        await sleep(delayMs);
+        continue;
+      }
+
+      if (response.status === 429) {
+        return {
+          ok: false,
+          status: 429,
+          error: 'AI provider rate limit reached. Please wait a few seconds and try again.',
+        };
+      }
+
+      if (!response.ok) {
+        const detail = sanitizeUpstreamError(
+          payload?.error?.message || payload?.message || `AI provider request failed (${response.status}).`,
+          apiKey
+        );
+        return {
+          ok: false,
+          status: response.status >= 400 && response.status < 600 ? response.status : 502,
+          error: detail || `AI provider request failed (${response.status}).`,
+        };
+      }
+
+      const rawText =
+        provider === 'claude'
+          ? Array.isArray(payload?.content)
+            ? payload.content
+                .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+                .map((block) => block.text)
+                .join('')
+            : ''
+          : extractOpenAiContent(payload?.choices?.[0]);
+
+      if (typeof rawText !== 'string' || !rawText.trim()) {
+        const finishReason = payload?.choices?.[0]?.finish_reason;
+        if (finishReason === 'length' && !emptyLengthRetried && currentMaxTokens < 8192) {
+          emptyLengthRetried = true;
+          currentMaxTokens = Math.min(8192, currentMaxTokens * 2);
+          continue;
+        }
+        if (retryAttempt < maxRetries) {
+          retryAttempt += 1;
+          await sleep(600);
+          continue;
+        }
+        return {
+          ok: false,
+          status: 502,
+          error:
+            finishReason === 'length'
+              ? 'AI model ran out of output tokens (often caused by thinking mode). Try a shorter prompt or switch to a non-reasoning model.'
+              : 'AI provider returned an empty response. Please try again.',
+        };
+      }
+
+      return {
+        ok: true,
+        text: rawText,
+        model: payload.model || model,
+      };
+    } catch (err) {
+      if (retryAttempt < maxRetries && isRetryableNetworkError(err)) {
+        const delayMs = Math.round(700 * Math.pow(2, retryAttempt) + Math.random() * 250);
+        retryAttempt += 1;
+        await sleep(delayMs);
+        continue;
+      }
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const detail = err instanceof Error ? sanitizeUpstreamError(err.message, apiKey) : '';
       return {
         ok: false,
-        status: 429,
-        error: 'AI provider rate limit reached. Please wait a few seconds and try again.',
+        status: isAbort ? 504 : 502,
+        error: isAbort
+          ? `AI request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`
+          : detail
+            ? `Unable to reach AI provider from server (${detail}).`
+            : 'Unable to reach AI provider from server.',
       };
     }
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'AI provider rejected the configured API key. Check your key in Settings → AI Model Setup.',
-      };
-    }
-
-    const payload = (await response.json().catch(() => ({}))) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      content?: Array<{ type?: string; text?: string }>;
-      error?: { message?: string };
-      model?: string;
-    };
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status >= 400 && response.status < 600 ? response.status : 502,
-        error: payload?.error?.message || `AI provider request failed (${response.status}).`,
-      };
-    }
-
-    const rawText =
-      provider === 'claude'
-        ? Array.isArray(payload?.content)
-          ? payload.content
-              .filter((block) => block?.type === 'text' && typeof block.text === 'string')
-              .map((block) => block.text)
-              .join('')
-          : ''
-        : payload?.choices?.[0]?.message?.content;
-
-    if (typeof rawText !== 'string' || !rawText.trim()) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'AI provider returned an empty response.',
-      };
-    }
-
-    return {
-      ok: true,
-      text: rawText,
-      model: payload.model || model,
-    };
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    return {
-      ok: false,
-      status: isAbort ? 504 : 502,
-      error: isAbort
-        ? 'AI request timed out. Please try again.'
-        : 'Unable to reach AI provider from server.',
-    };
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -612,9 +825,10 @@ export async function runDeepSeekAiAssist(params: {
     system,
     user,
     temperature: params.input.action === 'translate' ? 0.2 : 0.6,
-    maxTokens: 2048,
-    timeoutMs: 25_000,
+    maxTokens: 4096,
+    timeoutMs: 45_000,
     jsonMode: true,
+    maxRetries: 2,
   });
 
   if (!completed.ok) {
@@ -656,91 +870,21 @@ export async function testAiModelConnection(params: {
       error: 'Enter an API key (or save one first) before testing the connection.',
     };
   }
-  const provider = params.provider ?? DEFAULT_AI_PROVIDER;
-  const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
-  const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15_000);
-
-  try {
-    const response =
-      provider === 'claude'
-        ? await fetch(endpointUrl, {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': apiKey,
-              'anthropic-version': '2023-06-01',
-            },
-            body: JSON.stringify({
-              model,
-              max_tokens: 16,
-              messages: [{ role: 'user', content: 'Reply with OK.' }],
-            }),
-          })
-        : await fetch(endpointUrl, {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model,
-              max_tokens: 16,
-              messages: [{ role: 'user', content: 'Reply with OK.' }],
-            }),
-          });
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'Authentication failed: the provider rejected this API key.',
-      };
-    }
-
-    const payload = (await response.json().catch(() => ({}))) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      content?: Array<{ type?: string; text?: string }>;
-      error?: { message?: string };
-      model?: string;
-    };
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status >= 400 && response.status < 600 ? response.status : 502,
-        error: payload?.error?.message || `Connection test failed (${response.status}).`,
-      };
-    }
-
-    const hasValidContent =
-      provider === 'claude'
-        ? Array.isArray(payload?.content)
-        : typeof payload?.choices?.[0]?.message?.content === 'string';
-
-    if (!hasValidContent) {
-      return {
-        ok: false,
-        status: 502,
-        error: 'Unexpected response format from endpoint.',
-      };
-    }
-
-    return { ok: true, model: payload.model || model };
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    return {
-      ok: false,
-      status: isAbort ? 504 : 502,
-      error: isAbort
-        ? 'Connection test timed out.'
-        : 'Unable to reach the configured AI endpoint from the server.',
-    };
-  } finally {
-    clearTimeout(timeoutId);
+  const completed = await completeWithConfiguredAi({
+    apiKey,
+    provider: params.provider,
+    baseUrl: params.baseUrl,
+    model: params.model,
+    system: 'Reply briefly.',
+    user: 'Reply with OK.',
+    temperature: 0,
+    maxTokens: 64,
+    timeoutMs: 25_000,
+    jsonMode: false,
+    maxRetries: 1,
+  });
+  if (!completed.ok) {
+    return completed;
   }
+  return { ok: true, model: completed.model };
 }

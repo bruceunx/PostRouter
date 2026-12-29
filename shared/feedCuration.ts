@@ -720,8 +720,18 @@ export async function runFeedCurationPipeline(params: {
     chunks.push({ startOffset: i, batch: items.slice(i, i + PASS1_BATCH_SIZE) });
   }
 
-  const chunkResults = await Promise.all(
-    chunks.map(async ({ startOffset, batch }) => {
+  const chunkResults: Array<
+    | { ok: true; startOffset: number; scoredMap: Map<number, Pass1ScoredItem>; model: string }
+    | { ok: false; error: string; status: number }
+  > = new Array(chunks.length);
+
+  // Cap concurrent AI calls at 2 so large feeds don't trigger provider 429 rate limits
+  const PASS1_CONCURRENCY = 2;
+  let nextChunkIdx = 0;
+  const runPass1Worker = async () => {
+    while (nextChunkIdx < chunks.length) {
+      const currentIdx = nextChunkIdx++;
+      const { startOffset, batch } = chunks[currentIdx];
       const { system, user } = buildPass1Prompts(batch, profile, language, focusKeywords);
       const completion = await completeWithConfiguredAi({
         apiKey: params.apiKey,
@@ -731,16 +741,21 @@ export async function runFeedCurationPipeline(params: {
         system,
         user,
         temperature: 0.2,
-        maxTokens: 2800,
-        timeoutMs: 25_000,
+        maxTokens: 4096,
+        timeoutMs: 45_000,
         jsonMode: true,
+        maxRetries: 2,
       });
       if (!completion.ok) {
-        return { ok: false as const, error: completion.error, status: completion.status };
+        chunkResults[currentIdx] = { ok: false, error: completion.error, status: completion.status };
+      } else {
+        const scoredMap = parsePass1BatchResponse(completion.text, batch.length);
+        chunkResults[currentIdx] = { ok: true, startOffset, scoredMap, model: completion.model };
       }
-      const scoredMap = parsePass1BatchResponse(completion.text, batch.length);
-      return { ok: true as const, startOffset, scoredMap, model: completion.model };
-    })
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(PASS1_CONCURRENCY, chunks.length) }, () => runPass1Worker())
   );
 
   // Propagate fatal auth / key / rate-limit errors if all chunks failed or key missing
@@ -827,9 +842,10 @@ export async function runFeedCurationPipeline(params: {
       system: pass2Prompts.system,
       user: pass2Prompts.user,
       temperature: 0.25,
-      maxTokens: 3200,
-      timeoutMs: 25_000,
+      maxTokens: 4096,
+      timeoutMs: 45_000,
       jsonMode: true,
+      maxRetries: 2,
     });
 
     const parsedPass2 = pass2Res.ok ? parsePass2Response(pass2Res.text, shortlist.length) : null;

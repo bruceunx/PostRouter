@@ -208,9 +208,9 @@ export function DateTimePicker({
     <div ref={triggerRef} className={cn('relative w-full', className)}>
       <div
         className={cn(
-          'flex h-9 w-full items-center justify-between rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-sm transition-colors dark:border-[#334155] dark:bg-[#0F172A]',
-          open && 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20 dark:border-[#60A5FA] dark:ring-[#60A5FA]/20',
-          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[#98A2B3] dark:hover:border-[#475569]'
+          'flex h-9 w-full items-center justify-between rounded-lg border border-[#D8D5CF] bg-white px-2.5 text-sm transition-colors dark:border-[#3F3F46] dark:bg-[#121215]',
+          open && 'border-[#C94B26] ring-2 ring-[#C94B26]/20 dark:border-[#F07C56] dark:ring-[#F07C56]/20',
+          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[#A1A1AA] dark:hover:border-[#475569]'
         )}
       >
         <button
@@ -221,13 +221,13 @@ export function DateTimePicker({
           onClick={() => setOpen((prev) => !prev)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer disabled:cursor-not-allowed"
         >
-          <Calendar className="h-3.5 w-3.5 shrink-0 text-[#667085] dark:text-[#94A3B8]" />
+          <Calendar className="h-3.5 w-3.5 shrink-0 text-[#71717A] dark:text-[#A1A1AA]" />
           {formattedDisplay ? (
-            <span className="truncate font-mono text-xs tabular-nums text-[#101828] dark:text-[#F1F5F9]">
+            <span className="truncate font-mono text-xs tabular-nums text-[#18181B] dark:text-[#F4F4F5]">
               {formattedDisplay}
             </span>
           ) : (
-            <span className="truncate text-xs text-[#98A2B3] dark:text-[#64748B]">
+            <span className="truncate text-xs text-[#A1A1AA] dark:text-[#71717A]">
               {displayPlaceholder}
             </span>
           )}
@@ -241,7 +241,7 @@ export function DateTimePicker({
               onChange('');
             }}
             aria-label={lang === 'zh' ? '清除时间' : 'Clear date and time'}
-            className="ml-1 rounded p-0.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+            className="ml-1 rounded p-0.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -258,18 +258,18 @@ export function DateTimePicker({
                 ? { top: popoverPos.top, left: popoverPos.left }
                 : { top: 0, left: 0, opacity: 0 }
             }
-            className="fixed z-[70] w-[min(340px,calc(100vw-24px))] rounded-xl border border-[#E4E7EC] bg-white p-3.5 shadow-xl dark:border-[#334155] dark:bg-[#0F172A]"
+            className="fixed z-[70] w-[min(340px,calc(100vw-24px))] rounded-xl border border-[#E6E4E0] bg-white p-3.5 shadow-xl dark:border-[#3F3F46] dark:bg-[#121215]"
             role="dialog"
             aria-label={displayPlaceholder}
           >
             {/* Quick Date+Time Presets */}
-            <div className="mb-3 flex flex-wrap gap-1.5 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+            <div className="mb-3 flex flex-wrap gap-1.5 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
               {presets.map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
                   onClick={preset.onClick}
-                  className="rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-[11px] font-medium text-[#344054] transition-colors hover:border-[#1D4ED8]/40 hover:bg-[#EFF6FF] hover:text-[#1D4ED8] cursor-pointer dark:border-[#334155] dark:bg-[#1E293B]/60 dark:text-[#CBD5E1] dark:hover:border-[#60A5FA]/40 dark:hover:bg-[#1E3A8A]/40 dark:hover:text-[#93C5FD]"
+                  className="rounded-md border border-[#E6E4E0] bg-[#FAF9F7] px-2 py-1 text-[12px] font-medium text-[#3F3F46] transition-colors hover:border-[#C94B26]/40 hover:bg-[#FDF1EC] hover:text-[#B03E1E] cursor-pointer dark:border-[#3F3F46] dark:bg-[#27272A]/60 dark:text-[#D4D4D8] dark:hover:border-[#F07C56]/40 dark:hover:bg-[#431A0F]/40 dark:hover:text-[#F6A082]"
                 >
                   {preset.label}
                 </button>
@@ -281,13 +281,13 @@ export function DateTimePicker({
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E4E7EC] text-[#475467] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E4E0] text-[#52525B] hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
                 aria-label={lang === 'zh' ? '上个月' : 'Previous month'}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                <span className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                   {formatMonthLabel(viewYear, viewMonth, lang)}
                 </span>
                 <button
@@ -297,7 +297,7 @@ export function DateTimePicker({
                     setViewYear(now.getFullYear());
                     setViewMonth(now.getMonth());
                   }}
-                  className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
+                  className="rounded px-1.5 py-0.5 text-[12px] font-medium text-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer dark:text-[#F07C56] dark:hover:bg-[#431A0F]/30"
                 >
                   {t.common.today}
                 </button>
@@ -305,7 +305,7 @@ export function DateTimePicker({
               <button
                 type="button"
                 onClick={() => shiftMonth(1)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E4E7EC] text-[#475467] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E4E0] text-[#52525B] hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
                 aria-label={lang === 'zh' ? '下个月' : 'Next month'}
               >
                 <ChevronRight className="h-4 w-4" />
@@ -313,7 +313,7 @@ export function DateTimePicker({
             </div>
 
             {/* Weekday Labels */}
-            <div className="grid grid-cols-7 gap-0.5 text-center text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+            <div className="grid grid-cols-7 gap-0.5 text-center text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
               {weekdays.map((wd) => (
                 <div key={wd} className="py-1">
                   {wd}
@@ -336,9 +336,9 @@ export function DateTimePicker({
                     className={cn(
                       'h-8 w-full rounded-md font-mono text-xs tabular-nums transition-colors cursor-pointer',
                       isSelected
-                        ? 'bg-[#1D4ED8] font-semibold text-white'
-                        : 'text-[#344054] hover:bg-[#F2F4F7] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]',
-                      isToday && !isSelected && 'font-semibold ring-1 ring-inset ring-[#1D4ED8]/50 dark:ring-[#60A5FA]/60'
+                        ? 'bg-[#C94B26] font-semibold text-white'
+                        : 'text-[#3F3F46] hover:bg-[#F0EEEA] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]',
+                      isToday && !isSelected && 'font-semibold ring-1 ring-inset ring-[#C94B26]/50 dark:ring-[#F07C56]/60'
                     )}
                   >
                     {cell.day}
@@ -348,9 +348,9 @@ export function DateTimePicker({
             </div>
 
             {/* Time Controls */}
-            <div className="mt-3 space-y-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <div className="mt-3 space-y-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   <Clock className="h-3.5 w-3.5" />
                   {lang === 'zh' ? '时间' : 'Time'}
                 </span>
@@ -359,7 +359,7 @@ export function DateTimePicker({
                     aria-label={lang === 'zh' ? '小时' : 'Hour'}
                     value={activeHour}
                     onChange={(e) => handleTimeSelect(Number(e.target.value), activeMinute)}
-                    className="h-8 rounded-md border border-[#D0D5DD] bg-white px-2 font-mono text-xs tabular-nums text-[#101828] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+                    className="h-8 rounded-md border border-[#D8D5CF] bg-white px-2 font-mono text-xs tabular-nums text-[#18181B] focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/20 dark:border-[#3F3F46] dark:bg-[#0F0F12] dark:text-[#F4F4F5]"
                   >
                     {HOURS.map((h) => (
                       <option key={h} value={h}>
@@ -367,14 +367,14 @@ export function DateTimePicker({
                       </option>
                     ))}
                   </select>
-                  <span className="font-mono text-xs font-semibold text-[#667085] dark:text-[#94A3B8]">
+                  <span className="font-mono text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
                     :
                   </span>
                   <select
                     aria-label={lang === 'zh' ? '分钟' : 'Minute'}
                     value={activeMinute}
                     onChange={(e) => handleTimeSelect(activeHour, Number(e.target.value))}
-                    className="h-8 rounded-md border border-[#D0D5DD] bg-white px-2 font-mono text-xs tabular-nums text-[#101828] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+                    className="h-8 rounded-md border border-[#D8D5CF] bg-white px-2 font-mono text-xs tabular-nums text-[#18181B] focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/20 dark:border-[#3F3F46] dark:bg-[#0F0F12] dark:text-[#F4F4F5]"
                   >
                     {minuteOptions.map((m) => (
                       <option key={m} value={m}>
@@ -398,10 +398,10 @@ export function DateTimePicker({
                       type="button"
                       onClick={() => handleTimeSelect(slot.hour, slot.minute)}
                       className={cn(
-                        'rounded-md py-1 font-mono text-[11px] tabular-nums transition-colors cursor-pointer',
+                        'rounded-md py-1 font-mono text-[12px] tabular-nums transition-colors cursor-pointer',
                         isSlotActive
-                          ? 'bg-[#1D4ED8] font-semibold text-white'
-                          : 'bg-[#F2F4F7] text-[#475467] hover:bg-[#E4E7EC] hover:text-[#101828] dark:bg-[#1E293B] dark:text-[#CBD5E1] dark:hover:bg-[#334155]'
+                          ? 'bg-[#C94B26] font-semibold text-white'
+                          : 'bg-[#F0EEEA] text-[#52525B] hover:bg-[#E6E4E0] hover:text-[#18181B] dark:bg-[#27272A] dark:text-[#D4D4D8] dark:hover:bg-[#3F3F46]'
                       )}
                     >
                       {label}
@@ -412,7 +412,7 @@ export function DateTimePicker({
             </div>
 
             {/* Footer */}
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
               {allowClear && value ? (
                 <button
                   type="button"
@@ -420,12 +420,12 @@ export function DateTimePicker({
                     onChange('');
                     setOpen(false);
                   }}
-                  className="text-xs font-medium text-[#667085] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:text-[#F87171]"
+                  className="text-xs font-medium text-[#71717A] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:text-[#F87171]"
                 >
                   {lang === 'zh' ? '清除' : 'Clear'}
                 </button>
               ) : (
-                <span className="truncate font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                <span className="truncate font-mono text-[12px] tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
                   {formattedDisplay || (lang === 'zh' ? '未选择时间' : 'No time set')}
                 </span>
               )}

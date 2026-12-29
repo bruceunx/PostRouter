@@ -113,7 +113,7 @@ function FeedArticleThumbnail({
         href={href || '#'}
         target="_blank"
         rel="noopener noreferrer"
-        className="hidden sm:block shrink-0 overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]"
+        className="hidden sm:block shrink-0 overflow-hidden rounded-lg border border-[#E6E4E0] dark:border-[#3F3F46]"
       >
         {usesDirectFallbackImg ? (
           <img
@@ -146,12 +146,12 @@ function FeedArticleThumbnail({
         target="_blank"
         rel="noopener noreferrer"
         aria-label={item.title}
-        className="hidden sm:flex h-20 w-28 shrink-0 flex-col items-center justify-center rounded-lg border border-[#1E293B] bg-[#0B0F17] px-2 text-center text-white transition-colors hover:bg-[#111827]"
+        className="hidden sm:flex h-20 w-28 shrink-0 flex-col items-center justify-center rounded-lg border border-[#27272A] bg-[#0C0C0E] px-2 text-center text-white transition-colors hover:bg-[#161619]"
       >
         <span className="font-display text-sm font-bold tracking-tight text-white">
           Bloomberg
         </span>
-        <span className="mt-0.5 text-[11px] font-medium text-[#94A3B8] truncate max-w-full">
+        <span className="mt-0.5 text-[12px] font-medium text-[#A1A1AA] truncate max-w-full">
           {getBloombergSectionName(item.subscriptionLabel)}
         </span>
       </a>
@@ -170,7 +170,7 @@ function FeedArticleThumbnail({
         <span className="font-display text-sm font-semibold tracking-tight text-white">
           GitHub
         </span>
-        <span className="mt-0.5 text-[11px] font-medium text-[#8B949E] truncate max-w-full">
+        <span className="mt-0.5 text-[12px] font-medium text-[#8B949E] truncate max-w-full">
           {item.title.split('/')[1] || 'Repo'}
         </span>
       </a>
@@ -752,7 +752,7 @@ export function FeedsPage() {
             <Button variant="secondary" onClick={() => setManageOpen(true)}>
               <SlidersHorizontal className="h-4 w-4" />
               {t.feeds.manageFeeds}
-              <span className="font-mono text-xs text-[#667085] tabular-nums dark:text-[#94A3B8]">
+              <span className="font-mono text-xs text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
                 ({subscriptions.filter((s) => s.enabled).length})
               </span>
             </Button>
@@ -792,7 +792,7 @@ export function FeedsPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.profileLabel}
                 </label>
                 <Select
@@ -813,7 +813,7 @@ export function FeedsPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.minScoreLabel}
                 </label>
                 <Select
@@ -832,7 +832,7 @@ export function FeedsPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.briefingLangLabel}
                 </label>
                 <Select
@@ -850,7 +850,7 @@ export function FeedsPage() {
               </div>
 
               <div className="sm:col-span-2 lg:w-64">
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.focusLabel}
                 </label>
                 <Input
@@ -862,7 +862,7 @@ export function FeedsPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {!aiSettingsLoading && !aiSettings.hasApiKey ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span>{t.feeds.noAiKeyHint}</span>
@@ -886,7 +886,7 @@ export function FeedsPage() {
           </div>
 
           {curating && (
-            <div className="mt-3 flex items-center gap-2 border-t border-[#E4E7EC] pt-3 text-xs text-[#1D4ED8] dark:border-[#1E293B] dark:text-[#60A5FA]">
+            <div className="mt-3 flex items-center gap-2 border-t border-[#E6E4E0] pt-3 text-xs text-[#C94B26] dark:border-[#27272A] dark:text-[#F07C56]">
               <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
               <span>
                 {curationStage === 'score'
@@ -913,34 +913,34 @@ export function FeedsPage() {
         <Surface className="p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                   {lang === 'zh'
                     ? FEED_CURATION_PROFILES[briefing.profileId].nameZh
                     : FEED_CURATION_PROFILES[briefing.profileId].nameEn}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-[12px] tabular-nums">
                   {formatDateTimeInTz(briefing.generatedAt, data.timezone)}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-[12px] tabular-nums">
                   {briefing.totalScanned} {t.feeds.scannedLabel}
                 </span>
                 {briefing.mergedDuplicates > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono text-[11px] tabular-nums">
+                    <span className="font-mono text-[12px] tabular-nums">
                       {briefing.mergedDuplicates} {t.feeds.mergedDupLabel}
                     </span>
                   </>
                 )}
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-[12px] tabular-nums">
                   {briefing.highlights.length} {t.feeds.selectedPicksLabel}
                 </span>
               </div>
-              <h2 className="font-display text-lg font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h2 className="font-display text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {t.feeds.briefingTitle}
               </h2>
             </div>
@@ -969,12 +969,12 @@ export function FeedsPage() {
 
           {!briefingCollapsed && (
             <div className="mt-3 space-y-4">
-              <p className="text-sm leading-relaxed text-[#344054] dark:text-[#CBD5E1]">
+              <p className="text-sm leading-relaxed text-[#3F3F46] dark:text-[#D4D4D8]">
                 {briefing.overview}
               </p>
 
               {briefing.highlights.length > 0 && (
-                <div className="divide-y divide-[#E4E7EC] border-t border-[#E4E7EC] dark:divide-[#1E293B] dark:border-[#1E293B]">
+                <div className="divide-y divide-[#E6E4E0] border-t border-[#E6E4E0] dark:divide-[#27272A] dark:border-[#27272A]">
                   {briefing.highlights.map((h, idx) => {
                     const matchedItem = itemById.get(h.itemId);
                     const href = safeExternalUrl(h.url);
@@ -985,7 +985,7 @@ export function FeedsPage() {
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                            <span className="font-mono text-xs font-semibold text-[#1D4ED8] tabular-nums dark:text-[#60A5FA]">
+                            <span className="font-mono text-xs font-semibold text-[#C94B26] tabular-nums dark:text-[#F07C56]">
                               {String(idx + 1).padStart(2, '0')}.
                             </span>
                             {href ? (
@@ -993,19 +993,19 @@ export function FeedsPage() {
                                 href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-sm font-semibold text-[#101828] hover:text-[#1D4ED8] dark:text-[#F8FAFC] dark:hover:text-[#60A5FA]"
+                                className="text-sm font-semibold text-[#18181B] hover:text-[#C94B26] dark:text-[#FAFAFA] dark:hover:text-[#F07C56]"
                               >
                                 {h.headline}
                               </a>
                             ) : (
-                              <span className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                              <span className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                                 {h.headline}
                               </span>
                             )}
-                            <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                            <span className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                               {h.sourceName}
                             </span>
-                            <span aria-hidden="true" className="text-xs text-[#98A2B3]">
+                            <span aria-hidden="true" className="text-xs text-[#A1A1AA]">
                               ·
                             </span>
                             <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums dark:text-[#4ADE80]">
@@ -1013,13 +1013,13 @@ export function FeedsPage() {
                             </span>
                           </div>
                           {h.takeaway && (
-                            <p className="text-xs leading-relaxed text-[#475467] dark:text-[#94A3B8]">
+                            <p className="text-xs leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
                               {h.takeaway}
                             </p>
                           )}
                           {h.contentAngle && (
-                            <p className="text-xs text-[#344054] dark:text-[#CBD5E1]">
-                              <span className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                            <p className="text-xs text-[#3F3F46] dark:text-[#D4D4D8]">
+                              <span className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
                                 {t.feeds.contentAngleLabel}:{' '}
                               </span>
                               {h.contentAngle}
@@ -1053,7 +1053,7 @@ export function FeedsPage() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F0EEEA] p-1 dark:bg-[#27272A]/60">
               <button
                 type="button"
                 onClick={() => {
@@ -1063,8 +1063,8 @@ export function FeedsPage() {
                 className={cn(
                   'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   viewMode === 'ranked'
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {t.feeds.viewRanked}
@@ -1078,27 +1078,27 @@ export function FeedsPage() {
                 className={cn(
                   'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   viewMode === 'chronological'
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {t.feeds.viewChronological}
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F0EEEA] p-1 dark:bg-[#27272A]/60">
               <button
                 type="button"
                 onClick={() => setProviderFilter('all')}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   providerFilter === 'all'
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {t.feeds.allSources}
-                <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                <span className="font-mono text-[12px] opacity-65 tabular-nums">
                   {countsByProvider.all}
                 </span>
               </button>
@@ -1110,12 +1110,12 @@ export function FeedsPage() {
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                     providerFilter === p
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                   )}
                 >
                   {FEED_PROVIDER_META[p].shortName}
-                  <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                  <span className="font-mono text-[12px] opacity-65 tabular-nums">
                     {countsByProvider[p]}
                   </span>
                 </button>
@@ -1124,7 +1124,7 @@ export function FeedsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-1 dark:bg-[#1E293B]/60">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#F0EEEA] p-1 dark:bg-[#27272A]/60">
               {(['all', 'unsaved', 'saved'] as const).map((st) => (
                 <button
                   key={st}
@@ -1133,8 +1133,8 @@ export function FeedsPage() {
                   className={cn(
                     'rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                     statusFilter === st
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                   )}
                 >
                   {st === 'all'
@@ -1163,7 +1163,7 @@ export function FeedsPage() {
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085] dark:text-[#64748B]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A] dark:text-[#71717A]" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -1175,14 +1175,14 @@ export function FeedsPage() {
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#101828] cursor-pointer dark:text-[#64748B] dark:hover:text-[#F1F5F9]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#18181B] cursor-pointer dark:text-[#71717A] dark:hover:text-[#F4F4F5]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
           {showPaywallNote && (
-            <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.feeds.paywallReminder}
             </p>
           )}
@@ -1241,7 +1241,7 @@ export function FeedsPage() {
         )
       ) : (
         <Surface className="overflow-hidden">
-          <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+          <div className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
           {pagedItems.map((item) => {
             const href = safeExternalUrl(item.url);
             const discussionHref = safeExternalUrl(item.discussionUrl);
@@ -1262,13 +1262,13 @@ export function FeedsPage() {
             return (
               <article
                 key={item.id}
-                className="flex flex-col gap-3 p-4 sm:p-5 transition-colors hover:bg-[#F9FAFB]/70 dark:hover:bg-[#1E293B]/30"
+                className="flex flex-col gap-3 p-4 sm:p-5 transition-colors hover:bg-[#FAF9F7]/70 dark:hover:bg-[#27272A]/30"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1 space-y-1.5">
                     {/* Quiet inline metadata kicker */}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
-                      <span className="font-semibold text-[#101828] dark:text-[#E2E8F0]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                      <span className="font-semibold text-[#18181B] dark:text-[#E4E4E7]">
                         {currentShort}
                       </span>
                       {item.sourceName && item.sourceName !== currentShort && (
@@ -1280,7 +1280,7 @@ export function FeedsPage() {
                       {otherMerged.length > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#475467] dark:text-[#CBD5E1]">
+                          <span className="text-[#52525B] dark:text-[#D4D4D8]">
                             {t.feeds.mergedSourcesPrefix} {otherMerged.join(', ')}
                           </span>
                         </>
@@ -1292,13 +1292,13 @@ export function FeedsPage() {
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[11px] tabular-nums">
+                      <span className="font-mono text-[12px] tabular-nums">
                         {formatDateTimeInTz(item.publishedAt, data.timezone)}
                       </span>
                       {typeof item.points === 'number' && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono text-[11px] tabular-nums">
+                          <span className="font-mono text-[12px] tabular-nums">
                             {item.points.toLocaleString()}{' '}
                             {item.provider === 'github_trending'
                               ? t.feeds.starsLabel
@@ -1309,7 +1309,7 @@ export function FeedsPage() {
                       {typeof item.commentsCount === 'number' && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono text-[11px] tabular-nums">
+                          <span className="font-mono text-[12px] tabular-nums">
                             {item.commentsCount} {t.feeds.commentsLabel}
                           </span>
                         </>
@@ -1319,12 +1319,12 @@ export function FeedsPage() {
                           <span aria-hidden="true">·</span>
                           <span
                             className={cn(
-                              'font-mono text-[11px] font-semibold tabular-nums',
+                              'font-mono text-[12px] font-semibold tabular-nums',
                               item.score >= 8
                                 ? 'text-[#15803D] dark:text-[#4ADE80]'
                                 : item.score >= 6.5
-                                  ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
-                                  : 'text-[#667085] dark:text-[#94A3B8]'
+                                  ? 'text-[#C94B26] dark:text-[#F07C56]'
+                                  : 'text-[#71717A] dark:text-[#A1A1AA]'
                             )}
                           >
                             {t.feeds.scoreLabel} {item.score.toFixed(1)}/10
@@ -1334,7 +1334,7 @@ export function FeedsPage() {
                       {showingTranslated && tr && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                          <span className="font-medium text-[#C94B26] dark:text-[#F07C56]">
                             {tr.lang}
                           </span>
                         </>
@@ -1342,13 +1342,13 @@ export function FeedsPage() {
                     </div>
 
                     {/* Headline */}
-                    <h2 className="font-display text-base font-semibold leading-snug text-[#101828] dark:text-[#F8FAFC]">
+                    <h2 className="font-display text-base font-semibold leading-snug text-[#18181B] dark:text-[#FAFAFA]">
                       {href ? (
                         <a
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="hover:text-[#1D4ED8] dark:hover:text-[#60A5FA]"
+                          className="hover:text-[#C94B26] dark:hover:text-[#F07C56]"
                         >
                           {displayTitle}
                         </a>
@@ -1359,20 +1359,20 @@ export function FeedsPage() {
 
                     {/* Plain-text or curated summary */}
                     {displaySummary && (
-                      <p className="line-clamp-3 text-sm leading-relaxed text-[#475467] dark:text-[#94A3B8]">
+                      <p className="line-clamp-3 text-sm leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
                         {displaySummary}
                       </p>
                     )}
 
                     {/* Curated Why Now / Content Angle / Rubric Rationale */}
                     {(item.whyNow || item.contentAngle || item.scoreReason) && (
-                      <div className="mt-2 space-y-1 rounded-lg bg-[#F8FAFC] px-3 py-2.5 text-xs text-[#344054] dark:bg-[#0F172A]/70 dark:text-[#CBD5E1]">
+                      <div className="mt-2 space-y-1 rounded-lg bg-[#FAFAFA] px-3 py-2.5 text-xs text-[#3F3F46] dark:bg-[#121215]/70 dark:text-[#D4D4D8]">
                         {item.scoreReason && !item.whyNow && (
-                          <p className="text-[#475467] dark:text-[#94A3B8]">{item.scoreReason}</p>
+                          <p className="text-[#52525B] dark:text-[#A1A1AA]">{item.scoreReason}</p>
                         )}
                         {item.whyNow && (
                           <p>
-                            <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                            <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                               {t.feeds.whyNowLabel}:{' '}
                             </span>
                             {item.whyNow}
@@ -1380,7 +1380,7 @@ export function FeedsPage() {
                         )}
                         {item.contentAngle && (
                           <p>
-                            <span className="font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                            <span className="font-semibold text-[#C94B26] dark:text-[#F07C56]">
                               {t.feeds.contentAngleLabel}:{' '}
                             </span>
                             {item.contentAngle}
@@ -1391,12 +1391,12 @@ export function FeedsPage() {
 
                     {/* Quiet inline tags & related duplicate coverage links */}
                     {(item.tags?.length || item.relatedUrls?.length) ? (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                         {item.tags && item.tags.length > 0 && (
                           <span>
                             {item.tags.map((tag, idx) => (
                               <span key={tag}>
-                                {idx > 0 && <span className="mx-1.5 text-[#CBD5E1] dark:text-[#475569]">·</span>}
+                                {idx > 0 && <span className="mx-1.5 text-[#D4D4D8] dark:text-[#475569]">·</span>}
                                 #{tag}
                               </span>
                             ))}
@@ -1413,7 +1413,7 @@ export function FeedsPage() {
                                   href={safeRel}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="underline decoration-[#D0D5DD] underline-offset-2 hover:text-[#1D4ED8] dark:decoration-[#334155] dark:hover:text-[#60A5FA]"
+                                  className="underline decoration-[#D8D5CF] underline-offset-2 hover:text-[#C94B26] dark:decoration-[#3F3F46] dark:hover:text-[#F07C56]"
                                 >
                                   {rel.source}
                                 </a>
@@ -1487,7 +1487,7 @@ export function FeedsPage() {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#344054] whitespace-nowrap hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-2.5 text-xs font-medium text-[#3F3F46] whitespace-nowrap hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         {t.feeds.openArticle}
@@ -1499,7 +1499,7 @@ export function FeedsPage() {
                         href={discussionHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#344054] whitespace-nowrap hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-2.5 text-xs font-medium text-[#3F3F46] whitespace-nowrap hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                       >
                         <MessageSquare className="h-3.5 w-3.5" />
                         {item.provider === 'google_trends'
@@ -1514,7 +1514,7 @@ export function FeedsPage() {
                     onClick={() => dismissFeedItem(item.id)}
                     aria-label={t.feeds.dismiss}
                     title={t.feeds.dismiss}
-                    className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40"
+                    className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#450A0A]/40"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -1546,14 +1546,14 @@ export function FeedsPage() {
           {/* Add Subscription Form */}
           <form
             onSubmit={handleAddSubscription}
-            className="space-y-4 rounded-xl border border-[#E4E7EC] bg-[#F8FAFC] p-4 dark:border-[#1E293B] dark:bg-[#0F172A]/70"
+            className="space-y-4 rounded-xl border border-[#E6E4E0] bg-[#FAFAFA] p-4 dark:border-[#27272A] dark:bg-[#121215]/70"
           >
-            <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h3 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.feeds.addFeedHeading}
             </h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.providerLabel}
                 </label>
                 <Select
@@ -1575,7 +1575,7 @@ export function FeedsPage() {
               </div>
               {newProvider === 'custom_rss' ? (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                     {t.feeds.customUrlLabel}
                   </label>
                   <Input
@@ -1588,7 +1588,7 @@ export function FeedsPage() {
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                     {t.feeds.sectionLabel}
                   </label>
                   <Select
@@ -1609,7 +1609,7 @@ export function FeedsPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {selectedPreset?.supportsQuery && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                     {t.feeds.queryLabel}
                   </label>
                   <Input
@@ -1622,7 +1622,7 @@ export function FeedsPage() {
               )}
               {newProvider === 'hacker_news' && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                  <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                     {t.feeds.minPointsLabel}
                   </label>
                   <Input
@@ -1636,7 +1636,7 @@ export function FeedsPage() {
                 </div>
               )}
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.feeds.customLabel}
                 </label>
                 <Input
@@ -1658,7 +1658,7 @@ export function FeedsPage() {
           {/* Current Subscriptions List */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h3 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {t.feeds.activeSubsHeading} ({subscriptions.length})
               </h3>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1694,9 +1694,9 @@ export function FeedsPage() {
             </div>
 
             {subscriptions.length === 0 ? (
-              <p className="text-sm text-[#667085] dark:text-[#94A3B8]">{t.feeds.noSubs}</p>
+              <p className="text-sm text-[#71717A] dark:text-[#A1A1AA]">{t.feeds.noSubs}</p>
             ) : (
-              <div className="divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] dark:divide-[#1E293B] dark:border-[#334155]">
+              <div className="divide-y divide-[#E6E4E0] rounded-xl border border-[#E6E4E0] dark:divide-[#27272A] dark:border-[#3F3F46]">
                 {subscriptions.map((sub) => {
                   const isRowSyncing = syncingSubId === sub.id;
                   return (
@@ -1711,13 +1711,13 @@ export function FeedsPage() {
                           onChange={(e) =>
                             updateFeedSubscription(sub.id, { enabled: e.target.checked })
                           }
-                          className="mt-1 h-4 w-4 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                          className="mt-1 h-4 w-4 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26]"
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                          <div className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                             {sub.label}
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                             <span>{FEED_PROVIDER_META[sub.provider].shortName}</span>
                             {sub.feedUrl && (
                               <>
@@ -1732,7 +1732,7 @@ export function FeedsPage() {
                               </>
                             )}
                             <span aria-hidden="true">·</span>
-                            <span className="font-mono text-[11px] tabular-nums">
+                            <span className="font-mono text-[12px] tabular-nums">
                               {sub.lastFetchedAt
                                 ? `${t.feeds.lastSynced} ${formatDateTimeInTz(sub.lastFetchedAt, data.timezone)}`
                                 : t.feeds.neverSynced}
@@ -1766,7 +1766,7 @@ export function FeedsPage() {
                           onClick={() => setPendingDeleteSub(sub)}
                           aria-label={t.common.delete}
                           title={t.common.delete}
-                          className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40"
+                          className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#450A0A]/40"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

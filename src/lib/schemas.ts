@@ -927,9 +927,9 @@ export const VARIANT_STATUS_LABEL: Record<VariantStatus, string> = {
 
 export const VARIANT_STATUS_TONE: Record<VariantStatus, string> = {
   draft: 'text-slate-600 dark:text-slate-400',
-  ready: 'text-[#1D4ED8] dark:text-[#60A5FA]',
+  ready: 'text-[#C94B26] dark:text-[#F07C56]',
   reminded: 'text-[#B45309] dark:text-[#FBBF24]',
-  opened: 'text-[#1D4ED8] dark:text-[#93C5FD]',
+  opened: 'text-[#C94B26] dark:text-[#F6A082]',
   filled: 'text-[#B45309] dark:text-[#FCD34D]',
   published: 'text-[#15803D] dark:text-[#4ADE80]',
   failed: 'text-[#B91C1C] dark:text-[#F87171]',

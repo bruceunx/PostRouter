@@ -20,16 +20,16 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 dark:focus-visible:ring-[#60A5FA]/50',
+        'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C94B26]/40 dark:focus-visible:ring-[#F07C56]/50',
         size === 'sm' ? 'px-3 py-1.5 text-xs min-h-[32px]' : 'px-4 py-2 text-sm min-h-[38px]',
         variant === 'primary' &&
-          'bg-[#1D4ED8] text-white hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]',
+          'bg-[#C94B26] text-white hover:bg-[#B03E1E] dark:bg-[#C94B26] dark:hover:bg-[#B03E1E]',
         variant === 'secondary' &&
-          'bg-white text-[#101828] border border-[#D0D5DD] hover:bg-[#F9FAFB] dark:bg-[#111827] dark:text-[#F1F5F9] dark:border-[#334155] dark:hover:bg-[#1E293B]',
+          'bg-white text-[#18181B] border border-[#D8D5CF] hover:bg-[#FAF9F7] dark:bg-[#161619] dark:text-[#F4F4F5] dark:border-[#3F3F46] dark:hover:bg-[#27272A]',
         variant === 'ghost' &&
-          'text-[#475467] hover:text-[#101828] hover:bg-[#F2F4F7] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9] dark:hover:bg-[#1E293B]',
+          'text-[#52525B] hover:text-[#18181B] hover:bg-[#F0EEEA] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] dark:hover:bg-[#27272A]',
         variant === 'danger' &&
-          'bg-white text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] dark:bg-[#111827] dark:text-[#F87171] dark:border-[#7F1D1D] dark:hover:bg-[#450A0A]/40',
+          'bg-white text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] dark:bg-[#161619] dark:text-[#F87171] dark:border-[#7F1D1D] dark:hover:bg-[#450A0A]/40',
         className
       )}
       {...props}
@@ -41,7 +41,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        'w-full rounded-lg border border-[#D0D5DD] bg-white px-3 py-2 text-sm text-[#101828] placeholder:text-[#98A2B3] transition-colors focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15 dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:placeholder:text-[#64748B] dark:focus:border-[#60A5FA] dark:focus:ring-[#60A5FA]/20',
+        'w-full rounded-lg border border-[#D8D5CF] bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#A1A1AA] transition-colors focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/15 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5] dark:placeholder:text-[#71717A] dark:focus:border-[#F07C56] dark:focus:ring-[#F07C56]/20',
         className
       )}
       {...props}
@@ -53,7 +53,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        'w-full rounded-lg border border-[#D0D5DD] bg-white px-3 py-2.5 text-sm leading-relaxed text-[#101828] placeholder:text-[#98A2B3] transition-colors focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15 dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:placeholder:text-[#64748B] dark:focus:border-[#60A5FA] dark:focus:ring-[#60A5FA]/20',
+        'w-full rounded-lg border border-[#D8D5CF] bg-white px-3 py-2.5 text-sm leading-relaxed text-[#18181B] placeholder:text-[#A1A1AA] transition-colors focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/15 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5] dark:placeholder:text-[#71717A] dark:focus:border-[#F07C56] dark:focus:ring-[#F07C56]/20',
         className
       )}
       {...props}
@@ -69,7 +69,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'rounded-lg border border-[#D0D5DD] bg-white px-3 py-2 text-sm text-[#101828] transition-colors focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15 dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:focus:border-[#60A5FA]',
+        'rounded-lg border border-[#D8D5CF] bg-white px-3 py-2 text-sm text-[#18181B] transition-colors focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/15 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5] dark:focus:border-[#F07C56]',
         className
       )}
       {...props}
@@ -89,7 +89,7 @@ export function Surface({
   return (
     <div
       className={cn(
-        'rounded-xl border border-[#E4E7EC] bg-white dark:border-[#1E293B] dark:bg-[#111827]',
+        'rounded-xl border border-[#E6E4E0] bg-white dark:border-[#27272A] dark:bg-[#161619]',
         className
       )}
     >
@@ -302,7 +302,7 @@ export function SafeImage({
     return (
       <div
         className={cn(
-          'animate-pulse bg-gradient-to-br from-[#F1F5F9] to-[#E2E8F0] dark:from-[#1E293B] dark:to-[#0F172A]',
+          'animate-pulse bg-gradient-to-br from-[#F4F4F5] to-[#E4E4E7] dark:from-[#27272A] dark:to-[#121215]',
           className
         )}
         aria-busy="true"
@@ -317,7 +317,7 @@ export function SafeImage({
     return (
       <div
         className={cn(
-          'flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#F1F5F9] to-[#E2E8F0] text-[#64748B] dark:from-[#1E293B] dark:to-[#0F172A] dark:text-[#94A3B8]',
+          'flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#F4F4F5] to-[#E4E4E7] text-[#71717A] dark:from-[#27272A] dark:to-[#121215] dark:text-[#A1A1AA]',
           className
         )}
       >
@@ -372,7 +372,7 @@ export function Modal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#121215]/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -392,26 +392,26 @@ export function Modal({
     >
       <div
         className={cn(
-          'max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#E4E7EC] bg-white p-6 shadow-xl dark:border-[#334155] dark:bg-[#111827]',
+          'max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#E6E4E0] bg-white p-6 shadow-xl dark:border-[#3F3F46] dark:bg-[#161619]',
           wide ? 'max-w-3xl' : 'max-w-lg'
         )}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-5 flex items-start justify-between gap-4 border-b border-[#E4E7EC] pb-4 dark:border-[#1E293B]">
+        <div className="mb-5 flex items-start justify-between gap-4 border-b border-[#E6E4E0] pb-4 dark:border-[#27272A]">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-lg font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {title}
             </h2>
             {description && (
-              <p className="mt-1 text-sm text-[#475467] dark:text-[#94A3B8]">{description}</p>
+              <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A1AA]">{description}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9] cursor-pointer"
+            className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -438,13 +438,13 @@ export function PageHeader({
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h1
-          className="font-display text-2xl font-semibold tracking-tight text-[#101828] dark:text-[#F8FAFC]"
+          className="font-display text-2xl font-semibold tracking-tight text-[#18181B] dark:text-[#FAFAFA]"
           style={{ textWrap: 'balance' }}
         >
           {title}
         </h1>
         {description && (
-          <p className="mt-1 text-sm text-[#475467] dark:text-[#94A3B8] max-w-2xl">{description}</p>
+          <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A1AA] max-w-2xl">{description}</p>
         )}
       </div>
       {actions && <div className="flex items-center gap-2 shrink-0 flex-wrap">{actions}</div>}
@@ -462,11 +462,11 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D0D5DD] px-6 py-12 text-center dark:border-[#334155]">
-      <h3 className="font-display text-base font-semibold text-[#101828] dark:text-[#F1F5F9]">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D8D5CF] px-6 py-12 text-center dark:border-[#3F3F46]">
+      <h3 className="font-display text-base font-semibold text-[#18181B] dark:text-[#F4F4F5]">
         {title}
       </h3>
-      <p className="mt-1.5 max-w-sm text-sm text-[#667085] dark:text-[#94A3B8]">{description}</p>
+      <p className="mt-1.5 max-w-sm text-sm text-[#71717A] dark:text-[#A1A1AA]">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

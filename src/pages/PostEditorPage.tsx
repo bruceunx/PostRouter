@@ -506,7 +506,7 @@ export function PostEditorPage({
         <div className="flex items-center gap-3">
           <Link
             to="/posts"
-            className="inline-flex items-center gap-1.5 text-sm text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]"
+            className="inline-flex items-center gap-1.5 text-sm text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]"
           >
             <ArrowLeft className="h-4 w-4" />
             {t.editor.backToPosts}
@@ -514,27 +514,27 @@ export function PostEditorPage({
         </div>
 
         <div>
-          <h1 className="font-display text-2xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h1 className="font-display text-2xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.editor.newTitle}
           </h1>
-          <p className="mt-1 text-sm text-[#475467] dark:text-[#94A3B8]">
+          <p className="mt-1 text-sm text-[#52525B] dark:text-[#A1A1AA]">
             {t.editor.newDesc}
           </p>
         </div>
 
         {sourceMaterial && (
-          <Surface className="flex flex-wrap items-center justify-between gap-2 border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
+          <Surface className="flex flex-wrap items-center justify-between gap-2 border-[#F4C8B8] bg-[#FDF1EC]/60 px-4 py-3 text-xs dark:border-[#431A0F] dark:bg-[#172554]/40">
             <div className="min-w-0">
-              <span className="font-medium text-[#1D4ED8] dark:text-[#93C5FD]">
+              <span className="font-medium text-[#C94B26] dark:text-[#F6A082]">
                 {lang === 'zh' ? '基于灵感素材创建：' : 'Drafting from Material: '}
               </span>
-              <span className="font-medium text-[#101828] dark:text-[#F8FAFC]">
+              <span className="font-medium text-[#18181B] dark:text-[#FAFAFA]">
                 {sourceMaterial.title}
               </span>
             </div>
             <Link
               to="/materials"
-              className="shrink-0 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+              className="shrink-0 font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
             >
               {t.materials.title}
             </Link>
@@ -553,7 +553,7 @@ export function PostEditorPage({
             <newPostForm.Field name="title">
               {(field) => (
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                     {t.editor.masterTitle}
                   </label>
                   <Input
@@ -570,7 +570,7 @@ export function PostEditorPage({
               <newPostForm.Field name="campaign">
                 {(field) => (
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                       {t.editor.campaign}
                     </label>
                     <Input
@@ -584,7 +584,7 @@ export function PostEditorPage({
               <newPostForm.Field name="scheduledLocal">
                 {(field) => (
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                       {t.editor.targetTime}
                     </label>
                     <DateTimePicker
@@ -592,7 +592,7 @@ export function PostEditorPage({
                       onChange={(next) => field.handleChange(next)}
                       ariaLabel={t.editor.targetTime}
                     />
-                    <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                       {t.editor.targetTimeHint}
                     </p>
                   </div>
@@ -600,18 +600,18 @@ export function PostEditorPage({
               </newPostForm.Field>
             </div>
 
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+            <div className="rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] p-3.5 space-y-2.5 dark:border-[#27272A] dark:bg-[#121215]/70">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                  <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
-                  <span className="text-[#667085] dark:text-[#94A3B8]">
+                  <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
+                  <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">{t.ai.title}</span>
+                  <span className="text-[#71717A] dark:text-[#A1A1AA]">
                     {aiSettings.configured ? `${t.ai.subtitle} · ${aiSettings.model}` : t.ai.subtitle}
                   </span>
                   {!aiSettings.configured && (
                     <Link
                       to="/settings"
-                      className="font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                      className="font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
                     >
                       {t.ai.configureInSettings} →
                     </Link>
@@ -706,7 +706,7 @@ export function PostEditorPage({
             <newPostForm.Field name="body">
               {(field) => (
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                     {t.editor.coreCopy}
                   </label>
                   <Textarea
@@ -727,7 +727,7 @@ export function PostEditorPage({
               <newPostForm.Field name="primaryUrl">
                 {(field) => (
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                       {t.editor.primaryUrl}
                     </label>
                     <Input
@@ -742,7 +742,7 @@ export function PostEditorPage({
               <newPostForm.Field name="tagsText">
                 {(field) => (
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                    <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                       {t.editor.hashtags}
                     </label>
                     <Input
@@ -757,7 +757,7 @@ export function PostEditorPage({
 
             {/* Target Platform Selection */}
             <div>
-              <div className="mb-2 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <div className="mb-2 text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 {t.editor.initialPlatforms}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -778,12 +778,12 @@ export function PostEditorPage({
                       className={cn(
                         'flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer',
                         checked
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] dark:border-[#60A5FA] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]'
-                          : 'border-[#E4E7EC] bg-white text-[#475467] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]'
+                          ? 'border-[#C94B26] bg-[#FDF1EC] text-[#B03E1E] dark:border-[#F07C56] dark:bg-[#431A0F]/35 dark:text-[#F6A082]'
+                          : 'border-[#E6E4E0] bg-white text-[#52525B] hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]'
                       )}
                     >
                       <span>{lang === 'zh' ? spec.nativeName : spec.name}</span>
-                      <span className="text-[11px] opacity-70">{t.common[spec.region]}</span>
+                      <span className="text-[12px] opacity-70">{t.common[spec.region]}</span>
                     </button>
                   );
                 })}
@@ -793,19 +793,19 @@ export function PostEditorPage({
             {/* AI Disclosure Toggle */}
             <newPostForm.Field name="aiGenerated">
               {(field) => (
-                <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-4 dark:border-[#334155] dark:bg-[#0F172A]">
+                <div className="rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-4 dark:border-[#3F3F46] dark:bg-[#121215]">
                   <label className="flex items-start gap-3 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={field.state.value}
                       onChange={(e) => field.handleChange(e.target.checked)}
-                      className="mt-1 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                      className="mt-1 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26]"
                     />
                     <div>
-                      <div className="text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                      <div className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                         {t.editor.aiContains}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+                      <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                         {t.editor.aiContainsDesc}
                       </p>
                     </div>
@@ -814,7 +814,7 @@ export function PostEditorPage({
               )}
             </newPostForm.Field>
 
-            <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+            <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-4 dark:border-[#27272A]">
               <Link to="/posts">
                 <Button variant="secondary">{t.common.cancel}</Button>
               </Link>
@@ -1139,23 +1139,23 @@ export function PostEditorPage({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to="/posts"
-            className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-sm text-[#475467] hover:bg-[#E4E7EC]/60 hover:text-[#101828] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+            className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-sm text-[#52525B] hover:bg-[#E6E4E0]/60 hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
             aria-label="Back to posts"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div className="min-w-0">
-            <h1 className="truncate font-display text-xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h1 className="truncate font-display text-xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {existingPost.title}
             </h1>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               <span>{existingPost.campaign || 'General'}</span>
               <span aria-hidden="true">·</span>
               <span>{existingPost.variants.length} {t.editor.variantsCount}</span>
               {existingPost.status === 'archived' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="font-medium text-[#667085] dark:text-[#94A3B8]">
+                  <span className="font-medium text-[#71717A] dark:text-[#A1A1AA]">
                     {t.common.archived}
                   </span>
                 </>
@@ -1218,11 +1218,11 @@ export function PostEditorPage({
         {/* Left: Master Post Metadata */}
         <div className="space-y-6 xl:col-span-4">
           <Surface className="p-5 space-y-4">
-            <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.editor.masterSection}
             </h2>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.editor.titleLabel}
               </label>
               <Input
@@ -1231,7 +1231,7 @@ export function PostEditorPage({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.editor.coreCopy}
               </label>
               <Textarea
@@ -1241,7 +1241,7 @@ export function PostEditorPage({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.editor.primaryUrl}
               </label>
               <Input
@@ -1252,14 +1252,14 @@ export function PostEditorPage({
             </div>
             <div>
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.editor.targetTime}
                 </label>
                 {existingPost.scheduledAt && (
                   <button
                     type="button"
                     onClick={() => updatePost(existingPost.id, { scheduledAt: null })}
-                    className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                    className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                   >
                     {t.editor.clearTime}
                   </button>
@@ -1273,22 +1273,22 @@ export function PostEditorPage({
                 }}
                 ariaLabel={t.editor.targetTime}
               />
-              <p className="mt-1 text-[11px] leading-snug text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 text-[12px] leading-snug text-[#71717A] dark:text-[#A1A1AA]">
                 {t.editor.targetTimeHint}
               </p>
             </div>
-            <label className="flex items-start gap-2.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 cursor-pointer dark:border-[#334155] dark:bg-[#0F172A]">
+            <label className="flex items-start gap-2.5 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215]">
               <input
                 type="checkbox"
                 checked={existingPost.aiGenerated}
                 onChange={(e) => updatePost(existingPost.id, { aiGenerated: e.target.checked })}
-                className="mt-0.5 rounded border-[#D0D5DD] text-[#1D4ED8]"
+                className="mt-0.5 rounded border-[#D8D5CF] text-[#C94B26]"
               />
               <div>
-                <div className="text-xs font-medium text-[#101828] dark:text-[#F1F5F9]">
+                <div className="text-xs font-medium text-[#18181B] dark:text-[#F4F4F5]">
                   {t.editor.aiToggleShort}
                 </div>
-                <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <div className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                   {t.editor.aiToggleShortDesc}
                 </div>
               </div>
@@ -1297,26 +1297,26 @@ export function PostEditorPage({
 
           {/* Audit Trail */}
           <Surface className="p-5">
-            <h2 className="mb-3 font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="mb-3 font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.editor.eventLog}
             </h2>
             {variantEvents.length === 0 ? (
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+              <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 {t.editor.noEvents}
               </p>
             ) : (
               <ul className="space-y-2.5 text-xs">
                 {variantEvents.map((ev) => (
-                  <li key={ev.id} className="border-b border-[#E4E7EC] pb-2 last:border-0 last:pb-0 dark:border-[#1E293B]">
+                  <li key={ev.id} className="border-b border-[#E6E4E0] pb-2 last:border-0 last:pb-0 dark:border-[#27272A]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#101828] dark:text-[#E2E8F0]">
+                      <span className="font-medium text-[#18181B] dark:text-[#E4E4E7]">
                         {ev.eventType.replace(/_/g, ' ')}
                       </span>
-                      <span className="font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#64748B]">
+                      <span className="font-mono text-[12px] tabular-nums text-[#71717A] dark:text-[#71717A]">
                         {formatDateTimeInTz(ev.createdAt, data.timezone)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[#667085] dark:text-[#94A3B8]">{ev.note}</p>
+                    <p className="mt-0.5 text-[#71717A] dark:text-[#A1A1AA]">{ev.note}</p>
                   </li>
                 ))}
               </ul>
@@ -1327,7 +1327,7 @@ export function PostEditorPage({
         {/* Right: 9-Platform Variant Studio + 3-Tier Safe Publish */}
         <div className="space-y-4 xl:col-span-8">
           {/* Variant Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
             {existingPost.variants.map((v) => {
               const pSpec = PLATFORM_SPECS[v.platform];
               const isActive = v.platform === activePlatform;
@@ -1343,8 +1343,8 @@ export function PostEditorPage({
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                     isActive
-                      ? 'bg-[#1D4ED8] text-white dark:bg-[#2563EB]'
-                      : 'bg-white text-[#475467] border border-[#E4E7EC] hover:bg-[#F9FAFB] dark:bg-[#111827] dark:border-[#334155] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]'
+                      ? 'bg-[#C94B26] text-white dark:bg-[#D95833]'
+                      : 'bg-white text-[#52525B] border border-[#E6E4E0] hover:bg-[#FAF9F7] dark:bg-[#161619] dark:border-[#3F3F46] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]'
                   )}
                 >
                   <span>{pSpec.shortName}</span>
@@ -1366,7 +1366,7 @@ export function PostEditorPage({
               <button
                 type="button"
                 onClick={() => setAddVariantOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#D0D5DD] px-2.5 py-1.5 text-xs font-medium text-[#475467] hover:border-[#1D4ED8] hover:text-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:text-[#94A3B8]"
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#D8D5CF] px-2.5 py-1.5 text-xs font-medium text-[#52525B] hover:border-[#C94B26] hover:text-[#C94B26] cursor-pointer dark:border-[#475569] dark:text-[#A1A1AA]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t.editor.addChannel}
@@ -1377,16 +1377,16 @@ export function PostEditorPage({
           {activeVariant && spec ? (
             <>
               <Surface className="p-5 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-display font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    <span className="font-display font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                       {lang === 'zh' ? spec.nativeName : spec.name}
                     </span>
-                    <span className="text-[#D0D5DD] dark:text-[#334155]" aria-hidden="true">·</span>
-                    <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <span className="text-[#D8D5CF] dark:text-[#3F3F46]" aria-hidden="true">·</span>
+                    <span className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                       {t.common[spec.region]}
                     </span>
-                    <span className="text-[#D0D5DD] dark:text-[#334155]" aria-hidden="true">·</span>
+                    <span className="text-[#D8D5CF] dark:text-[#3F3F46]" aria-hidden="true">·</span>
                     <span className={cn('text-xs font-medium', VARIANT_STATUS_TONE[activeVariant.status])}>
                       {t.variantStatus[activeVariant.status]}
                     </span>
@@ -1422,7 +1422,7 @@ export function PostEditorPage({
                     <button
                       type="button"
                       onClick={() => setPendingDeleteVariantId(activeVariant.id)}
-                      className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
+                      className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
                       title={lang === 'zh' ? '移除此平台版本' : 'Remove variant'}
                       aria-label={lang === 'zh' ? '移除此平台版本' : 'Remove variant'}
                     >
@@ -1444,18 +1444,18 @@ export function PostEditorPage({
                   )}
 
                 {/* AI Auto-Edit & Translation Bar */}
-                <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3.5 space-y-2.5 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+                <div className="rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] p-3.5 space-y-2.5 dark:border-[#27272A] dark:bg-[#121215]/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                      <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">{t.ai.title}</span>
-                      <span className="text-[#667085] dark:text-[#94A3B8]">
+                      <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
+                      <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">{t.ai.title}</span>
+                      <span className="text-[#71717A] dark:text-[#A1A1AA]">
                         {aiSettings.configured ? `${t.ai.subtitle} · ${aiSettings.model}` : t.ai.subtitle}
                       </span>
                       {!aiSettings.configured && (
                         <Link
                           to="/settings"
-                          className="font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                          className="font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
                         >
                           {t.ai.configureInSettings} →
                         </Link>
@@ -1581,14 +1581,14 @@ export function PostEditorPage({
                 {(spec.titleLimit !== null || activeVariant.platform === 'linkedin') && (
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
-                      <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                      <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         {activeVariant.platform === 'xiaohongshu' ? t.editor.noteTitleMax : t.editor.titleLabel}
                       </label>
                       {spec.titleLimit !== null && (
                         <span
                           className={cn(
                             'font-mono tabular-nums',
-                            titleOver ? 'font-semibold text-[#B91C1C] dark:text-[#F87171]' : 'text-[#667085] dark:text-[#64748B]'
+                            titleOver ? 'font-semibold text-[#B91C1C] dark:text-[#F87171]' : 'text-[#71717A] dark:text-[#71717A]'
                           )}
                         >
                           {titleLen}/{spec.titleLimit}
@@ -1613,7 +1613,7 @@ export function PostEditorPage({
                 {activeVariant.platform === 'reddit' && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         {t.editor.subreddit}
                       </label>
                       <Input
@@ -1624,14 +1624,14 @@ export function PostEditorPage({
                         placeholder="e.g. SaaS, r/marketing, or u/username"
                       />
                     </div>
-                    <label className="mt-5 flex items-center gap-2 text-xs font-medium text-[#344054] cursor-pointer dark:text-[#CBD5E1]">
+                    <label className="mt-5 flex items-center gap-2 text-xs font-medium text-[#3F3F46] cursor-pointer dark:text-[#D4D4D8]">
                       <input
                         type="checkbox"
                         checked={Boolean(activeVariant.useOldReddit)}
                         onChange={(e) =>
                           updateVariant(existingPost.id, activeVariant.id, { useOldReddit: e.target.checked })
                         }
-                        className="rounded border-[#D0D5DD] text-[#1D4ED8]"
+                        className="rounded border-[#D8D5CF] text-[#C94B26]"
                       />
                       {t.editor.oldReddit}
                     </label>
@@ -1641,7 +1641,7 @@ export function PostEditorPage({
                 {/* Body Copy */}
                 <div>
                   <div className="mb-1 flex items-center justify-between text-xs">
-                    <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                    <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       {t.editor.adaptedCopy}
                     </label>
                     <div className="flex items-center gap-3">
@@ -1649,7 +1649,7 @@ export function PostEditorPage({
                         <button
                           type="button"
                           onClick={() => setShowHtmlPreview((v) => !v)}
-                          className="inline-flex items-center gap-1 text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                          className="inline-flex items-center gap-1 text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                         >
                           <Code2 className="h-3 w-3" />
                           {showHtmlPreview ? t.editor.editPlain : t.editor.previewHtml}
@@ -1676,11 +1676,11 @@ export function PostEditorPage({
                         }
                         className={cn(
                           'inline-flex items-center gap-1.5 font-mono tabular-nums',
-                          bodyOver ? 'font-semibold text-[#B91C1C] dark:text-[#F87171]' : 'text-[#667085] dark:text-[#64748B]'
+                          bodyOver ? 'font-semibold text-[#B91C1C] dark:text-[#F87171]' : 'text-[#71717A] dark:text-[#71717A]'
                         )}
                       >
                         {bodyMetrics && (bodyMetrics.hasLinkAdded || bodyMetrics.hasHashtagsAdded) && (
-                          <span className="font-sans text-[11px] font-normal text-[#98A2B3] dark:text-[#64748B]">
+                          <span className="font-sans text-[12px] font-normal text-[#A1A1AA] dark:text-[#71717A]">
                             {bodyMetrics.hasLinkAdded && bodyMetrics.hasHashtagsAdded
                               ? t.editor.countInclLinkTags
                               : bodyMetrics.hasLinkAdded
@@ -1695,7 +1695,7 @@ export function PostEditorPage({
                     </div>
                   </div>
                   {showHtmlPreview && activeVariant.platform === 'wechat_mp' ? (
-                    <pre className="max-h-60 overflow-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 font-mono text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+                    <pre className="max-h-60 overflow-auto rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 font-mono text-xs text-[#3F3F46] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
                       {formatWeChatHtml(activeVariant)}
                     </pre>
                   ) : (
@@ -1712,7 +1712,7 @@ export function PostEditorPage({
                 {/* Hashtags & URL */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       {t.editor.hashtags}
                     </label>
                     <Input
@@ -1728,7 +1728,7 @@ export function PostEditorPage({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                    <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                       {t.editor.targetUrl}
                     </label>
                     <Input
@@ -1745,7 +1745,7 @@ export function PostEditorPage({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                      <label className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                      <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         {t.editor.variantSchedule}
                       </label>
                       <div className="flex items-center gap-2.5">
@@ -1758,7 +1758,7 @@ export function PostEditorPage({
                                   scheduledAt: existingPost.scheduledAt,
                                 })
                               }
-                              className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                              className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                             >
                               {t.editor.syncDefaultTime}
                             </button>
@@ -1769,7 +1769,7 @@ export function PostEditorPage({
                             onClick={() =>
                               updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
                             }
-                            className="text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                            className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                           >
                             {t.editor.clearTime}
                           </button>
@@ -1785,7 +1785,7 @@ export function PostEditorPage({
                       ariaLabel={t.editor.targetTime}
                     />
                     {existingPost.scheduledAt && (
-                      <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                      <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                         {activeVariant.scheduledAt === existingPost.scheduledAt
                           ? t.editor.variantScheduleDefault
                           : t.editor.variantScheduleCustom}
@@ -1793,7 +1793,7 @@ export function PostEditorPage({
                     )}
                   </div>
                   {activeVariant.publishedAt && (
-                    <div className="flex flex-col justify-end pb-2 text-xs text-[#475467] dark:text-[#94A3B8]">
+                    <div className="flex flex-col justify-end pb-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
                       <span>{t.editor.publishedDate}</span>
                       <span className="mt-0.5 font-mono tabular-nums text-[#15803D] dark:text-[#4ADE80]">
                         {formatDateTimeInTz(activeVariant.publishedAt, data.timezone)}
@@ -1806,11 +1806,11 @@ export function PostEditorPage({
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[#475467] dark:text-[#94A3B8]">
+                      <span className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         {t.editor.mediaAttachments} ({attachedMediaAssets.length} {t.editor.selected})
                       </span>
                       {requiresMediaForFill && transferableMediaCount === 0 && (
-                        <span className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
+                        <span className="text-[12px] font-medium text-[#B45309] dark:text-[#FBBF24]">
                           {activeVariant.platform === 'tiktok'
                             ? lang === 'zh'
                               ? '需要至少 1 个真实视频或图片文件'
@@ -1878,7 +1878,7 @@ export function PostEditorPage({
                   />
 
                   {attachedMediaAssets.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#D0D5DD] bg-[#F8FAFC] px-3.5 py-3 text-xs text-[#667085] dark:border-[#334155] dark:bg-[#0F172A]/60 dark:text-[#94A3B8]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#D8D5CF] bg-[#FAFAFA] px-3.5 py-3 text-xs text-[#71717A] dark:border-[#3F3F46] dark:bg-[#121215]/60 dark:text-[#A1A1AA]">
                       <span>
                         {lang === 'zh'
                           ? '当前未关联任何图片或视频素材'
@@ -1890,7 +1890,7 @@ export function PostEditorPage({
                           setMediaPickerType('all');
                           setMediaPickerOpen(true);
                         }}
-                        className="font-medium text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                        className="font-medium text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                       >
                         {lang === 'zh' ? '从素材库选择' : 'Browse media library'}
                       </button>
@@ -1911,7 +1911,7 @@ export function PostEditorPage({
                         return (
                           <div
                             key={asset.id}
-                            className="group relative overflow-hidden rounded-lg border border-[#E4E7EC] bg-white dark:border-[#334155] dark:bg-[#0F172A]"
+                            className="group relative overflow-hidden rounded-lg border border-[#E6E4E0] bg-white dark:border-[#3F3F46] dark:bg-[#121215]"
                           >
                             <div className="relative h-20 w-full overflow-hidden">
                               <SafeImage
@@ -1929,7 +1929,7 @@ export function PostEditorPage({
                               {isExternal && (
                                 <span
                                   className={cn(
-                                    'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
+                                    'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[11.5px] font-semibold text-white',
                                     asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
                                   )}
                                 >
@@ -1937,12 +1937,12 @@ export function PostEditorPage({
                                 </span>
                               )}
                               {!isExternal && !isMediaTransferable(asset.id) && (
-                                <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
                                   {lang === 'zh' ? '无文件' : 'No file'}
                                 </span>
                               )}
                               {isMainReddit && (
-                                <span className="absolute left-1 top-1 rounded bg-[#1D4ED8] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                <span className="absolute left-1 top-1 rounded bg-[#C94B26] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
                                   {lang === 'zh' ? '主图' : 'Main'}
                                 </span>
                               )}
@@ -1960,12 +1960,12 @@ export function PostEditorPage({
                                         : activeVariant.coverAssetId,
                                   });
                                 }}
-                                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#0F172A]/75 text-white hover:bg-[#B91C1C] cursor-pointer"
+                                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#121215]/75 text-white hover:bg-[#B91C1C] cursor-pointer"
                               >
                                 <X className="h-3 w-3" />
                               </button>
                             </div>
-                            <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
+                            <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[12px] font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                               <span className="truncate">{asset.originalFilename}</span>
                               {isExternal && asset.externalUrl && (
                                 <button
@@ -1989,7 +1989,7 @@ export function PostEditorPage({
                                     });
                                     notify(t.editor.videoLinkInserted, 'success');
                                   }}
-                                  className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                                  className="shrink-0 text-[11.5px] font-semibold text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                                 >
                                   {alreadyInBody
                                     ? '✓'
@@ -2008,7 +2008,7 @@ export function PostEditorPage({
                                         coverAssetId: asset.id,
                                       })
                                     }
-                                    className="shrink-0 text-[10px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#60A5FA]"
+                                    className="shrink-0 text-[11.5px] font-semibold text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                                   >
                                     {lang === 'zh' ? '设主图' : 'Set main'}
                                   </button>
@@ -2054,10 +2054,10 @@ export function PostEditorPage({
               <Surface className="p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    <h2 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                       {t.editor.safeAssistTitle}
                     </h2>
-                    <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                       {spec.extensionFillNote}
                     </p>
                   </div>
@@ -2082,7 +2082,7 @@ export function PostEditorPage({
                 </div>
 
                 {/* Mark Published Confirmation Row */}
-                <div className="mt-4 flex flex-col gap-2 border-t border-[#E4E7EC] pt-4 sm:flex-row sm:items-center dark:border-[#1E293B]">
+                <div className="mt-4 flex flex-col gap-2 border-t border-[#E6E4E0] pt-4 sm:flex-row sm:items-center dark:border-[#27272A]">
                   <Input
                     value={publishUrlInput}
                     onChange={(e) => setPublishUrlInput(e.target.value)}
@@ -2098,7 +2098,7 @@ export function PostEditorPage({
                   (activeVariant.platform === 'xiaohongshu' ||
                     activeVariant.platform === 'douyin' ||
                     activeVariant.platform === 'wechat_mp') && (
-                    <p className="mt-1.5 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                    <p className="mt-1.5 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                       {t.editor.reviewLinkHint}
                     </p>
                   )}
@@ -2146,7 +2146,7 @@ export function PostEditorPage({
           <div className="space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085] dark:text-[#64748B]" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A] dark:text-[#71717A]" />
                 <Input
                   value={mediaPickerSearch}
                   onChange={(e) => setMediaPickerSearch(e.target.value)}
@@ -2158,7 +2158,7 @@ export function PostEditorPage({
                     type="button"
                     onClick={() => setMediaPickerSearch('')}
                     aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667085] hover:text-[#101828] cursor-pointer dark:text-[#64748B] dark:hover:text-[#F1F5F9]"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#18181B] cursor-pointer dark:text-[#71717A] dark:hover:text-[#F4F4F5]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -2166,7 +2166,7 @@ export function PostEditorPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
+                <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#F0EEEA] p-0.5 dark:bg-[#27272A]">
                   {(['all', 'image', 'video'] as const).map((kind) => (
                     <button
                       key={kind}
@@ -2175,8 +2175,8 @@ export function PostEditorPage({
                       className={cn(
                         'rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors',
                         mediaPickerType === kind
-                          ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                          : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                          ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                          : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                       )}
                     >
                       {kind === 'all'
@@ -2212,14 +2212,14 @@ export function PostEditorPage({
             </div>
 
             {filteredPickerMedia.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#D0D5DD] px-4 py-8 text-center text-xs text-[#667085] dark:border-[#334155] dark:text-[#94A3B8]">
+              <div className="rounded-lg border border-dashed border-[#D8D5CF] px-4 py-8 text-center text-xs text-[#71717A] dark:border-[#3F3F46] dark:text-[#A1A1AA]">
                 {activeMediaLibrary.length === 0 ? (
                   <div className="space-y-2">
                     <p>{lang === 'zh' ? '素材库暂无可用文件。' : 'No media files in your library yet.'}</p>
                     <Link
                       to="/media"
                       onClick={() => setMediaPickerOpen(false)}
-                      className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                      className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
                     >
                       <Link2 className="h-3.5 w-3.5" />
                       {lang === 'zh' ? '前往素材库管理' : 'Open Media Library'}
@@ -2254,8 +2254,8 @@ export function PostEditorPage({
                         className={cn(
                           'group relative overflow-hidden rounded-lg border text-left transition-all cursor-pointer',
                           selected
-                            ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20 dark:border-[#60A5FA]'
-                            : 'border-[#E4E7EC] hover:border-[#98A2B3] dark:border-[#334155]'
+                            ? 'border-[#C94B26] ring-2 ring-[#C94B26]/20 dark:border-[#F07C56]'
+                            : 'border-[#E6E4E0] hover:border-[#A1A1AA] dark:border-[#3F3F46]'
                         )}
                       >
                         <div className="relative h-24 w-full overflow-hidden">
@@ -2274,7 +2274,7 @@ export function PostEditorPage({
                           {isExternal && (
                             <span
                               className={cn(
-                                'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white',
+                                'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[11.5px] font-semibold text-white',
                                 asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
                               )}
                             >
@@ -2282,16 +2282,16 @@ export function PostEditorPage({
                             </span>
                           )}
                           {!isExternal && !isMediaTransferable(asset.id) && (
-                            <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
                               {lang === 'zh' ? '无文件' : 'No file'}
                             </span>
                           )}
                         </div>
-                        <div className="px-2 py-1.5 text-[11px] font-medium text-[#344054] dark:text-[#CBD5E1]">
+                        <div className="px-2 py-1.5 text-[12px] font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                           <div className="truncate">{asset.originalFilename}</div>
                         </div>
                         {selected && (
-                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#C94B26] text-white">
                             <Check className="h-3 w-3" />
                           </span>
                         )}
@@ -2313,8 +2313,8 @@ export function PostEditorPage({
               </>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
-              <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
+              <span className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 {activeVariant.mediaAssetIds.length} {t.editor.selected}
               </span>
               <div className="flex items-center gap-2">
@@ -2371,10 +2371,10 @@ export function PostEditorPage({
                   setActivePlatform(platform);
                   setAddVariantOpen(false);
                 }}
-                className="flex items-center justify-between rounded-lg border border-[#E4E7EC] px-3 py-2.5 text-left text-sm font-medium text-[#101828] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:border-[#334155] dark:text-[#F1F5F9] dark:hover:bg-[#1E3A8A]/30"
+                className="flex items-center justify-between rounded-lg border border-[#E6E4E0] px-3 py-2.5 text-left text-sm font-medium text-[#18181B] hover:border-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer dark:border-[#3F3F46] dark:text-[#F4F4F5] dark:hover:bg-[#431A0F]/30"
               >
                 <span>{lang === 'zh' ? pSpec.nativeName : pSpec.name}</span>
-                <span className="text-xs text-[#667085]">{t.common[pSpec.region]}</span>
+                <span className="text-xs text-[#71717A]">{t.common[pSpec.region]}</span>
               </button>
             );
           })}
@@ -2391,22 +2391,22 @@ export function PostEditorPage({
       >
         {activeHandoff && activeVariant && spec && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 text-xs sm:grid-cols-3 dark:border-[#334155] dark:bg-[#0F172A]">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 text-xs sm:grid-cols-3 dark:border-[#3F3F46] dark:bg-[#121215]">
               <div>
-                <div className="text-[#667085]">{lang === 'zh' ? '令牌预览' : 'Token Preview'}</div>
-                <div className="mt-0.5 font-mono text-[#101828] dark:text-[#F1F5F9]">
+                <div className="text-[#71717A]">{lang === 'zh' ? '令牌预览' : 'Token Preview'}</div>
+                <div className="mt-0.5 font-mono text-[#18181B] dark:text-[#F4F4F5]">
                   {activeHandoff.tokenPreview}
                 </div>
               </div>
               <div>
-                <div className="text-[#667085]">{lang === 'zh' ? '过期时间' : 'Expires'}</div>
-                <div className="mt-0.5 font-mono tabular-nums text-[#101828] dark:text-[#F1F5F9]">
+                <div className="text-[#71717A]">{lang === 'zh' ? '过期时间' : 'Expires'}</div>
+                <div className="mt-0.5 font-mono tabular-nums text-[#18181B] dark:text-[#F4F4F5]">
                   {formatDateTimeInTz(activeHandoff.expiresAt, data.timezone)}
                 </div>
               </div>
               <div>
-                <div className="text-[#667085]">{lang === 'zh' ? 'SHA-256 前缀' : 'SHA-256 Prefix'}</div>
-                <div className="mt-0.5 font-mono text-[#101828] dark:text-[#F1F5F9]">
+                <div className="text-[#71717A]">{lang === 'zh' ? 'SHA-256 前缀' : 'SHA-256 Prefix'}</div>
+                <div className="mt-0.5 font-mono text-[#18181B] dark:text-[#F4F4F5]">
                   {activeHandoff.tokenHash.slice(0, 14)}...
                 </div>
               </div>
@@ -2440,14 +2440,14 @@ export function PostEditorPage({
                 )}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] p-3 text-xs text-[#3F3F46] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
                 <div>
-                  <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <div className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
                     {lang === 'zh'
                       ? '安装 Chrome 扩展即可自动上传真实图片/视频'
                       : 'Install the Chrome extension to auto-attach real images & videos'}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  <div className="mt-0.5 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                     {lang === 'zh'
                       ? '解压后在 chrome://extensions 开启开发者模式 → 加载已解压扩展。'
                       : 'Unzip, open chrome://extensions, enable Developer mode, and click Load unpacked.'}
@@ -2456,7 +2456,7 @@ export function PostEditorPage({
                 <a
                   href="/api/extension/download"
                   download="postrouter-extension.zip"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#C94B26] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#B03E1E]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   {lang === 'zh' ? '下载扩展' : 'Download .zip'}
@@ -2465,12 +2465,12 @@ export function PostEditorPage({
             )}
 
             {activeRawToken && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs dark:border-[#3F3F46] dark:bg-[#121215]">
                 <div className="min-w-0">
-                  <div className="text-[11px] text-[#667085]">
+                  <div className="text-[12px] text-[#71717A]">
                     {lang === 'zh' ? '一次性交接令牌（手动粘贴至扩展弹窗备用）' : 'One-time token (optional manual paste into extension popup)'}
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-[#101828] dark:text-[#F1F5F9]">
+                  <div className="mt-0.5 truncate font-mono text-[12px] text-[#18181B] dark:text-[#F4F4F5]">
                     {activeRawToken}
                   </div>
                 </div>
@@ -2495,12 +2495,12 @@ export function PostEditorPage({
             )}
 
             <div>
-              <div className="mb-1.5 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <div className="mb-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {lang === 'zh'
                   ? '发送至扩展的 FillPayload（声明式，零 Cookie）'
                   : 'FillPayload Sent to Extension (Declarative, Zero Cookies)'}
               </div>
-              <pre className="max-h-48 overflow-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 font-mono text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+              <pre className="max-h-48 overflow-auto rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 font-mono text-xs text-[#3F3F46] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
                 {JSON.stringify(
                   {
                     variantId: activeVariant.id,
@@ -2520,8 +2520,8 @@ export function PostEditorPage({
               </pre>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
-              <div className="text-xs text-[#667085] dark:text-[#94A3B8]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
+              <div className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 {fillStep === 'filled'
                   ? lang === 'zh'
                     ? '扩展已返回填充成功状态。'

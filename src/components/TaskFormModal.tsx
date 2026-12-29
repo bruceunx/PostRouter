@@ -252,7 +252,7 @@ export function TaskFormModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+          <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             {t.tasks.taskTitle}
           </label>
           <Input
@@ -265,7 +265,7 @@ export function TaskFormModal({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.colCategory}
             </label>
             <Select
@@ -281,7 +281,7 @@ export function TaskFormModal({
             </Select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.colPriority}
             </label>
             <Select
@@ -298,7 +298,7 @@ export function TaskFormModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.dueDateTime}
             </label>
             <DateTimePicker
@@ -308,7 +308,7 @@ export function TaskFormModal({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.linkToPost}
             </label>
             <Select
@@ -328,7 +328,7 @@ export function TaskFormModal({
 
         {projects.length > 0 && (
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {lang === 'zh' ? '所属项目' : 'Project'}
             </label>
             <Select
@@ -347,9 +347,9 @@ export function TaskFormModal({
         )}
 
         {/* Repeat Schedule */}
-        <div className="space-y-3 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]">
+        <div className="space-y-3 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 dark:border-[#27272A] dark:bg-[#121215]">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.repeatLabel}
             </label>
             <Select
@@ -366,7 +366,7 @@ export function TaskFormModal({
 
           {repeatFrequency === 'weekly' && (
             <div>
-              <div className="mb-1.5 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <div className="mb-1.5 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.tasks.repeatWeekdaysLabel}
               </div>
               <div className="grid grid-cols-7 gap-1.5">
@@ -381,8 +381,8 @@ export function TaskFormModal({
                       className={cn(
                         'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
                         active
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-[#D0D5DD] bg-white text-[#475467] hover:bg-[#F2F4F7] dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]'
+                          ? 'border-[#C94B26] bg-[#C94B26] text-white'
+                          : 'border-[#D8D5CF] bg-white text-[#52525B] hover:bg-[#F0EEEA] dark:border-[#3F3F46] dark:bg-[#161619] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]'
                       )}
                     >
                       {lang === 'zh' ? WEEKDAY_BTN_ZH[wd] : WEEKDAY_BTN_EN[wd]}
@@ -395,7 +395,7 @@ export function TaskFormModal({
 
           {repeatFrequency === 'monthly' && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.tasks.repeatMonthDayLabel}
               </label>
               <Select
@@ -413,7 +413,7 @@ export function TaskFormModal({
                 ))}
               </Select>
               {repeatMonthDay >= 29 && (
-                <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                   {t.tasks.repeatMonthDayHint}
                 </p>
               )}
@@ -423,7 +423,7 @@ export function TaskFormModal({
           {repeatFrequency === 'yearly' && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.tasks.repeatYearMonthLabel}
                 </label>
                 <Select
@@ -442,7 +442,7 @@ export function TaskFormModal({
                 </Select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.tasks.repeatYearDayLabel}
                 </label>
                 <Select
@@ -464,14 +464,14 @@ export function TaskFormModal({
           )}
 
           {repeatFrequency !== 'none' && (
-            <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+            <p className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
               {t.tasks.repeatAutoHint}
             </p>
           )}
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+          <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             {t.tasks.notes}
           </label>
           <Textarea

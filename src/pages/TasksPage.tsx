@@ -198,7 +198,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                 'flex h-4.5 w-4.5 items-center justify-center rounded border cursor-pointer transition-colors',
                 isDone
                   ? 'border-[#15803D] bg-[#15803D] text-white'
-                  : 'border-[#98A2B3] text-transparent hover:border-[#1D4ED8]'
+                  : 'border-[#A1A1AA] text-transparent hover:border-[#C94B26]'
               )}
             >
               <Check className="h-3 w-3" />
@@ -218,7 +218,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
             <div className="min-w-[240px]">
               <div
                 className={cn(
-                  'font-medium text-[#101828] dark:text-[#F1F5F9]',
+                  'font-medium text-[#18181B] dark:text-[#F4F4F5]',
                   task.status === 'done' && 'line-through opacity-55'
                 )}
               >
@@ -227,8 +227,8 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               {(linkedPost || repeatSummary) && (
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
                   {repeatSummary && (
-                    <span className="inline-flex items-center gap-1 text-[#475467] dark:text-[#94A3B8]">
-                      <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                    <span className="inline-flex items-center gap-1 text-[#52525B] dark:text-[#A1A1AA]">
+                      <Repeat className="h-3 w-3 text-[#C94B26] dark:text-[#F07C56]" />
                       {repeatSummary}
                     </span>
                   )}
@@ -236,7 +236,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                     <Link
                       to="/posts/$postId"
                       params={{ postId: linkedPost.id }}
-                      className="text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                      className="text-[#C94B26] hover:underline dark:text-[#F07C56]"
                     >
                       {t.tasks.linked} {linkedPost.title}
                     </Link>
@@ -250,7 +250,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
       col.accessor('category', {
         header: t.tasks.colCategory,
         cell: (info) => (
-          <span className="text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
+          <span className="text-xs text-[#52525B] dark:text-[#D4D4D8] whitespace-nowrap">
             {t.taskCategory[info.getValue()]}
           </span>
         ),
@@ -265,7 +265,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                 'text-xs font-medium capitalize',
                 p === 'high' && 'text-[#B91C1C] dark:text-[#F87171]',
                 p === 'medium' && 'text-[#B45309] dark:text-[#FBBF24]',
-                p === 'low' && 'text-[#667085] dark:text-[#94A3B8]'
+                p === 'low' && 'text-[#71717A] dark:text-[#A1A1AA]'
               )}
             >
               {t.taskPriority[p]}
@@ -300,7 +300,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
           id: 'dueAt',
           header: scope === 'finished' ? t.tasks.colCompleted : t.tasks.colDue,
           cell: (info) => (
-            <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
+            <span className="font-mono text-xs tabular-nums text-[#52525B] dark:text-[#A1A1AA] whitespace-nowrap">
               {formatDateTimeInTz(info.getValue(), data.timezone)}
             </span>
           ),
@@ -315,7 +315,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               type="button"
               onClick={() => openEditModal(info.row.original)}
               aria-label={lang === 'zh' ? '编辑任务' : 'Edit task'}
-              className="rounded p-1 text-[#98A2B3] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+              className="rounded p-1 text-[#A1A1AA] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
@@ -323,7 +323,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               type="button"
               onClick={() => setPendingDeleteTask(info.row.original)}
               aria-label={lang === 'zh' ? '删除任务' : 'Delete task'}
-              className="rounded p-1 text-[#98A2B3] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
+              className="rounded p-1 text-[#A1A1AA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -368,19 +368,19 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
         {/* Open / Finished viewer toggle + Category + List/Board */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+            <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
               <button
                 type="button"
                 onClick={() => setScope('open')}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                   scope === 'open'
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
                 )}
               >
                 {t.tasks.tabOpen}
-                <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                <span className="font-mono text-[12px] opacity-65 tabular-nums">
                   {openTasksInTimeframe.length}
                 </span>
               </button>
@@ -393,18 +393,18 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                   scope === 'finished'
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
                 )}
               >
                 {t.tasks.tabFinished}
-                <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                <span className="font-mono text-[12px] opacity-65 tabular-nums">
                   {finishedTasksInTimeframe.length}
                 </span>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+            <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
               {(
                 [
                   { id: 'all', label: t.common.all },
@@ -420,8 +420,8 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                   className={cn(
                     'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                     categoryFilter === tab.id
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
                   )}
                 >
                   {tab.label}
@@ -431,7 +431,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
           </div>
 
           {scope === 'open' && (
-            <div className="flex w-fit items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+            <div className="flex w-fit items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
               {(['table', 'board'] as const).map((v) => (
                 <button
                   key={v}
@@ -440,8 +440,8 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                   className={cn(
                     'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors whitespace-nowrap',
                     view === v
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
                   )}
                 >
                   {v === 'table' ? t.tasks.listTable : t.tasks.statusBoard}
@@ -453,7 +453,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
 
         {/* Shared Time Filter Bar (applies to both Open and Finished viewers) */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
             {timeframeOptions.map((opt) => (
               <button
                 key={opt.value}
@@ -462,8 +462,8 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                 className={cn(
                   'rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                   timeframe === opt.value
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {opt.label}
@@ -478,13 +478,13 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               }}
             />
           </div>
-          <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <div className="inline-flex items-center gap-1.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
             <Calendar className="h-3.5 w-3.5" />
             <span>
               {t.overview.showingLabel}:{' '}
               <strong
                 className={cn(
-                  'font-medium text-[#344054] dark:text-[#E2E8F0]',
+                  'font-medium text-[#3F3F46] dark:text-[#E4E4E7]',
                   timeframe === 'custom' && 'font-mono tabular-nums'
                 )}
               >
@@ -503,7 +503,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                 {table.getHeaderGroups().map((hg) => (
                   <tr
                     key={hg.id}
-                    className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]"
+                    className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]"
                   >
                     {hg.headers.map((header) => (
                       <th key={header.id} className="px-4 py-3 whitespace-nowrap">
@@ -511,7 +511,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                           <button
                             type="button"
                             onClick={header.column.getToggleSortingHandler()}
-                            className="inline-flex items-center gap-1 hover:text-[#101828] cursor-pointer dark:hover:text-[#F8FAFC]"
+                            className="inline-flex items-center gap-1 hover:text-[#18181B] cursor-pointer dark:hover:text-[#FAFAFA]"
                           >
                             {flexRender(header.column.columnDef.header, header.getContext())}
                             <ArrowUpDown className="h-3 w-3 opacity-60" />
@@ -524,19 +524,19 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                   </tr>
                 ))}
               </thead>
-              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+              <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
                 {table.getRowModel().rows.length === 0 ? (
                   <tr>
                     <td
                       colSpan={columns.length}
-                      className="px-4 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]"
+                      className="px-4 py-10 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]"
                     >
                       {scope === 'open' ? t.tasks.emptyOpen : t.tasks.emptyFinished}
                     </td>
                   </tr>
                 ) : (
                   table.getRowModel().rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                    <tr key={row.id} className="hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/40">
                       {row.getVisibleCells().map((cell) => (
                         <td key={cell.id} className="px-4 py-3 align-middle">
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -565,11 +565,11 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               const pagedColumnTasks = columnTasks.slice(pagination.startIndex, pagination.endIndex);
               return (
                 <Surface key={status} className="flex flex-col p-4">
-                  <div className="mb-3 flex items-center justify-between border-b border-[#E4E7EC] pb-2.5 dark:border-[#1E293B]">
-                    <h3 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  <div className="mb-3 flex items-center justify-between border-b border-[#E6E4E0] pb-2.5 dark:border-[#27272A]">
+                    <h3 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                       {t.taskStatus[status]}
                     </h3>
-                    <span className="font-mono text-xs tabular-nums text-[#667085]">
+                    <span className="font-mono text-xs tabular-nums text-[#71717A]">
                       {columnTasks.length}
                     </span>
                   </div>
@@ -579,9 +579,9 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                     return (
                       <div
                         key={task.id}
-                        className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]"
+                        className="rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 dark:border-[#27272A] dark:bg-[#121215]"
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                           <span>{t.taskCategory[task.category]}</span>
                           <div className="flex items-center gap-1.5">
                             <span
@@ -597,28 +597,28 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                               type="button"
                               onClick={() => openEditModal(task)}
                               aria-label={lang === 'zh' ? '编辑任务' : 'Edit task'}
-                              className="rounded p-0.5 text-[#98A2B3] hover:text-[#101828] cursor-pointer dark:hover:text-[#F1F5F9]"
+                              className="rounded p-0.5 text-[#A1A1AA] hover:text-[#18181B] cursor-pointer dark:hover:text-[#F4F4F5]"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
                           </div>
                         </div>
-                        <div className="mt-1 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                        <div className="mt-1 text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                           {task.title}
                         </div>
                         {repeatSummary && (
-                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#475467] dark:text-[#94A3B8]">
-                            <Repeat className="h-3 w-3 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                          <div className="mt-1 inline-flex items-center gap-1 text-[12px] text-[#52525B] dark:text-[#A1A1AA]">
+                            <Repeat className="h-3 w-3 text-[#C94B26] dark:text-[#F07C56]" />
                             {repeatSummary}
                           </div>
                         )}
                         {task.notes && (
-                          <p className="mt-1 line-clamp-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                          <p className="mt-1 line-clamp-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                             {task.notes}
                           </p>
                         )}
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E4E7EC] pt-2 dark:border-[#1E293B]">
-                          <span className="font-mono text-[11px] tabular-nums text-[#667085]">
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6E4E0] pt-2 dark:border-[#27272A]">
+                          <span className="font-mono text-[12px] tabular-nums text-[#71717A]">
                             {formatDateTimeInTz(
                               resolveEffectiveTaskDueAt(task, data.timezone),
                               data.timezone
@@ -628,7 +628,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                             aria-label="Move task"
                             value={task.status}
                             onChange={(e) => handleTaskStatusChange(task, e.target.value as TaskStatus)}
-                            className="py-0.5 px-1.5 text-[11px]"
+                            className="py-0.5 px-1.5 text-[12px]"
                           >
                             <option value="todo">{t.taskStatus.todo}</option>
                             <option value="in_progress">{t.taskStatus.in_progress}</option>
@@ -639,12 +639,12 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                     );
                   })}
                   {columnTasks.length === 0 && (
-                    <div className="py-6 text-center text-xs text-[#667085] dark:text-[#64748B]">
+                    <div className="py-6 text-center text-xs text-[#71717A] dark:text-[#71717A]">
                       {t.tasks.emptyCol} {t.taskStatus[status]}
                     </div>
                   )}
                   {columnTasks.length > 0 && pagedColumnTasks.length === 0 && (
-                    <div className="py-6 text-center text-xs text-[#667085] dark:text-[#64748B]">
+                    <div className="py-6 text-center text-xs text-[#71717A] dark:text-[#71717A]">
                       {lang === 'zh' ? '当前页此列无任务' : 'No tasks in this column on this page'}
                     </div>
                   )}

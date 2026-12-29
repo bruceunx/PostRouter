@@ -55,9 +55,9 @@ const ALL_LINK_KINDS: ProjectLinkKind[] = [
 function renderLinkIcon(kind: ProjectLinkKind) {
   switch (kind) {
     case 'website':
-      return <Globe className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />;
+      return <Globe className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />;
     case 'github':
-      return <Code2 className="h-4 w-4 text-[#344054] dark:text-[#CBD5E1]" />;
+      return <Code2 className="h-4 w-4 text-[#3F3F46] dark:text-[#D4D4D8]" />;
     case 'cloudflare':
       return <Cloud className="h-4 w-4 text-[#EA580C] dark:text-[#FB923C]" />;
     case 'docs':
@@ -67,7 +67,7 @@ function renderLinkIcon(kind: ProjectLinkKind) {
     case 'store':
       return <ShoppingBag className="h-4 w-4 text-[#DB2777] dark:text-[#F472B6]" />;
     default:
-      return <Link2 className="h-4 w-4 text-[#667085] dark:text-[#94A3B8]" />;
+      return <Link2 className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />;
   }
 }
 
@@ -146,7 +146,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   if (!project) {
     return (
       <Surface className="flex flex-col items-center justify-center py-16 text-center">
-        <p className="text-sm text-[#667085] dark:text-[#94A3B8]">{t.projects.notFound}</p>
+        <p className="text-sm text-[#71717A] dark:text-[#A1A1AA]">{t.projects.notFound}</p>
         <Link to="/projects" className="mt-4">
           <Button variant="secondary" size="sm">
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -338,7 +338,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       <div className="space-y-3">
         <Link
           to="/projects"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           {t.projects.backToProjects}
@@ -347,7 +347,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="truncate text-2xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h1 className="truncate text-2xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {project.name}
               </h1>
               <Select
@@ -366,7 +366,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               </Select>
             </div>
             {project.description && (
-              <p className="mt-1 max-w-2xl text-sm text-[#667085] dark:text-[#94A3B8]">
+              <p className="mt-1 max-w-2xl text-sm text-[#71717A] dark:text-[#A1A1AA]">
                 {project.description}
               </p>
             )}
@@ -378,7 +378,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 href={safePrimaryUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#101828] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#161619] dark:text-[#F4F4F5] dark:hover:bg-[#27272A]"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 {t.projects.openSite}
@@ -399,19 +399,19 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       {/* Summary KPI Row */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Surface className="p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
             <span>{t.projects.progress}</span>
-            <span className="tabular-nums font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <span className="tabular-nums font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {progress.percent}%
             </span>
           </div>
-          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F2F4F7] dark:bg-[#1E293B]">
+          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F0EEEA] dark:bg-[#27272A]">
             <div
-              className="h-full rounded-full bg-[#1D4ED8] transition-all dark:bg-[#3B82F6]"
+              className="h-full rounded-full bg-[#C94B26] transition-all dark:bg-[#E4643E]"
               style={{ width: `${progress.percent}%` }}
             />
           </div>
-          <div className="mt-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <div className="mt-1.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
             {progress.totalCount > 0
               ? t.projects.itemsDoneLabel
                   .replace('{done}', String(progress.doneCount))
@@ -421,13 +421,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </Surface>
 
         <Surface className="p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
             <span>{t.projects.traffic7d}</span>
-            <BarChart3 className="h-4 w-4 text-[#98A2B3]" />
+            <BarChart3 className="h-4 w-4 text-[#A1A1AA]" />
           </div>
           {project.analyticsSiteId ? (
             <>
-              <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+              <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                 {analyticsStatsQuery.data
                   ? analyticsStatsQuery.data.summary.visitors.toLocaleString()
                   : '—'}
@@ -435,7 +435,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               <Link
                 to="/analytics/$siteId"
                 params={{ siteId: project.analyticsSiteId }}
-                className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[#C94B26] hover:underline dark:text-[#F6A082]"
               >
                 {t.projects.viewAnalytics}
               </Link>
@@ -444,7 +444,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             <button
               type="button"
               onClick={openEditModal}
-              className="mt-2 text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#93C5FD]"
+              className="mt-2 text-xs font-medium text-[#C94B26] hover:underline cursor-pointer dark:text-[#F6A082]"
             >
               + {t.projects.analyticsSiteLabel}
             </button>
@@ -452,38 +452,38 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </Surface>
 
         <Surface className="p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
             <span>{t.projects.postsTab}</span>
-            <FileText className="h-4 w-4 text-[#98A2B3]" />
+            <FileText className="h-4 w-4 text-[#A1A1AA]" />
           </div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
             {linkedPosts.length}
           </div>
           <button
             type="button"
             onClick={() => setTab('posts')}
-            className="mt-0.5 text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer dark:text-[#93C5FD]"
+            className="mt-0.5 text-xs font-medium text-[#C94B26] hover:underline cursor-pointer dark:text-[#F6A082]"
           >
             {t.projects.newPostForProject}
           </button>
         </Surface>
 
         <Surface className="p-4">
-          <div className="flex items-center justify-between text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
             <span>{t.projects.tasksTab}</span>
-            <CheckSquare className="h-4 w-4 text-[#98A2B3]" />
+            <CheckSquare className="h-4 w-4 text-[#A1A1AA]" />
           </div>
-          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="mt-1.5 text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
             {linkedTasks.filter((tk) => tk.status === 'done').length}/{linkedTasks.length}
           </div>
-          <div className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <div className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
             {t.projects.doneShort}
           </div>
         </Surface>
       </div>
 
       {/* Section Tabs */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-[#E4E7EC] dark:border-[#1E293B]">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[#E6E4E0] dark:border-[#27272A]">
         {(
           [
             { id: 'overview', label: t.projects.overviewTab },
@@ -499,8 +499,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             className={cn(
               '-mb-px border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer',
               tab === item.id
-                ? 'border-[#1D4ED8] text-[#1D4ED8] dark:border-[#60A5FA] dark:text-[#93C5FD]'
-                : 'border-transparent text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                ? 'border-[#C94B26] text-[#C94B26] dark:border-[#F07C56] dark:text-[#F6A082]'
+                : 'border-transparent text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
             )}
           >
             {item.label}
@@ -513,11 +513,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Key Links */}
           <Surface className="p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.projects.keyLinks}
             </h2>
             {project.links.length === 0 ? (
-              <p className="text-xs text-[#667085] dark:text-[#64748B]">{t.projects.noLinks}</p>
+              <p className="text-xs text-[#71717A] dark:text-[#71717A]">{t.projects.noLinks}</p>
             ) : (
               <div className="space-y-2">
                 {project.links.map((link) => {
@@ -567,10 +567,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         setDropTarget(null);
                       }}
                       className={cn(
-                        'relative flex items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3 py-2 transition-opacity dark:border-[#1E293B]',
+                        'relative flex items-center justify-between gap-3 rounded-lg border border-[#E6E4E0] px-3 py-2 transition-opacity dark:border-[#27272A]',
                         isDragging && 'opacity-50',
-                        showBefore && 'border-t-2 border-t-[#1D4ED8] dark:border-t-[#60A5FA]',
-                        showAfter && 'border-b-2 border-b-[#1D4ED8] dark:border-b-[#60A5FA]'
+                        showBefore && 'border-t-2 border-t-[#C94B26] dark:border-t-[#F07C56]',
+                        showAfter && 'border-b-2 border-b-[#C94B26] dark:border-b-[#F07C56]'
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -588,14 +588,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                             }}
                             aria-label={lang === 'zh' ? '拖动排序（也可用上下方向键）' : 'Drag to reorder (or use Arrow Up/Down)'}
                             title={lang === 'zh' ? '拖动排序' : 'Drag to reorder'}
-                            className="-ml-1 shrink-0 rounded p-0.5 text-[#98A2B3] hover:bg-[#F2F4F7] hover:text-[#475467] cursor-grab active:cursor-grabbing dark:text-[#64748B] dark:hover:bg-[#1E293B] dark:hover:text-[#CBD5E1]"
+                            className="-ml-1 shrink-0 rounded p-0.5 text-[#A1A1AA] hover:bg-[#F0EEEA] hover:text-[#52525B] cursor-grab active:cursor-grabbing dark:text-[#71717A] dark:hover:bg-[#27272A] dark:hover:text-[#D4D4D8]"
                           >
                             <GripVertical className="h-3.5 w-3.5" />
                           </button>
                         )}
                         {renderLinkIcon(link.kind)}
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                          <div className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                             {link.label}
                           </div>
                           {safeHref ? (
@@ -604,12 +604,12 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                               target="_blank"
                               rel="noopener noreferrer"
                               draggable={false}
-                              className="block truncate text-xs text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                              className="block truncate text-xs text-[#C94B26] hover:underline dark:text-[#F6A082]"
                             >
                               {link.url}
                             </a>
                           ) : (
-                            <span className="block truncate text-xs text-[#667085]">{link.url}</span>
+                            <span className="block truncate text-xs text-[#71717A]">{link.url}</span>
                           )}
                         </div>
                       </div>
@@ -620,7 +620,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             draggable={false}
-                            className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#1D4ED8] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+                            className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#C94B26] dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
                             aria-label={t.projects.openSite}
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
@@ -629,7 +629,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         <button
                           type="button"
                           onClick={() => handleRemoveLink(link.id)}
-                          className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40"
+                          className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#450A0A]/40"
                           aria-label={t.projects.delete}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -641,7 +641,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               </div>
             )}
 
-            <form onSubmit={handleAddLink} className="space-y-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+            <form onSubmit={handleAddLink} className="space-y-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <Select
                   value={newLinkKind}
@@ -680,17 +680,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
           {/* Milestones */}
           <Surface className="p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.projects.milestones}
             </h2>
             {project.milestones.length === 0 ? (
-              <p className="text-xs text-[#667085] dark:text-[#64748B]">{t.projects.noMilestones}</p>
+              <p className="text-xs text-[#71717A] dark:text-[#71717A]">{t.projects.noMilestones}</p>
             ) : (
               <ul className="space-y-2">
                 {project.milestones.map((m) => (
                   <li
                     key={m.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] px-3 py-2 dark:border-[#1E293B]"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#E6E4E0] px-3 py-2 dark:border-[#27272A]"
                   >
                     <button
                       type="button"
@@ -701,8 +701,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         className={cn(
                           'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
                           m.done
-                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white dark:border-[#3B82F6] dark:bg-[#3B82F6]'
-                            : 'border-[#D0D5DD] dark:border-[#475569]'
+                            ? 'border-[#C94B26] bg-[#C94B26] text-white dark:border-[#E4643E] dark:bg-[#E4643E]'
+                            : 'border-[#D8D5CF] dark:border-[#475569]'
                         )}
                       >
                         {m.done && <Check className="h-3 w-3" />}
@@ -711,8 +711,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         className={cn(
                           'truncate text-sm',
                           m.done
-                            ? 'text-[#667085] line-through dark:text-[#64748B]'
-                            : 'text-[#101828] dark:text-[#F1F5F9]'
+                            ? 'text-[#71717A] line-through dark:text-[#71717A]'
+                            : 'text-[#18181B] dark:text-[#F4F4F5]'
                         )}
                       >
                         {m.title}
@@ -721,7 +721,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                     <button
                       type="button"
                       onClick={() => handleRemoveMilestone(m.id)}
-                      className="rounded-lg p-1 text-[#98A2B3] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
+                      className="rounded-lg p-1 text-[#A1A1AA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
                       aria-label={t.projects.delete}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -733,7 +733,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
             <form
               onSubmit={handleAddMilestone}
-              className="flex items-center gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]"
+              className="flex items-center gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]"
             >
               <Input
                 value={newMilestone}
@@ -751,7 +751,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           {/* Notes */}
           <Surface className="p-5 lg:col-span-2 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {t.projects.notesTitle}
               </h2>
               <Button
@@ -808,7 +808,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </div>
 
           {linkedPosts.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#667085] dark:text-[#64748B]">
+            <p className="py-8 text-center text-sm text-[#71717A] dark:text-[#71717A]">
               {t.projects.noLinkedPosts}
             </p>
           ) : (
@@ -818,17 +818,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 return (
                   <div
                     key={post.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3.5 py-2.5 dark:border-[#1E293B]"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E6E4E0] px-3.5 py-2.5 dark:border-[#27272A]"
                   >
                     <Link
                       to="/posts/$postId"
                       params={{ postId: post.id }}
                       className="min-w-0 flex-1"
                     >
-                      <div className="truncate text-sm font-medium text-[#101828] hover:text-[#1D4ED8] dark:text-[#F1F5F9] dark:hover:text-[#93C5FD]">
+                      <div className="truncate text-sm font-medium text-[#18181B] hover:text-[#C94B26] dark:text-[#F4F4F5] dark:hover:text-[#F6A082]">
                         {post.title || post.body.slice(0, 72) || post.id}
                       </div>
-                      <div className="mt-0.5 text-xs text-[#667085] tabular-nums dark:text-[#94A3B8]">
+                      <div className="mt-0.5 text-xs text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
                         {pubCount}/{post.variants.length}{' '}
                         {lang === 'zh' ? '个平台已发布' : 'platforms published'}
                       </div>
@@ -836,7 +836,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                     <button
                       type="button"
                       onClick={() => updatePost(post.id, { projectId: null })}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#667085] hover:bg-[#F2F4F7] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
                       title={t.projects.unlink}
                     >
                       <Unlink className="h-3.5 w-3.5" />
@@ -905,7 +905,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </div>
 
           {linkedTasks.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#667085] dark:text-[#64748B]">
+            <p className="py-8 text-center text-sm text-[#71717A] dark:text-[#71717A]">
               {t.projects.noLinkedTasks}
             </p>
           ) : (
@@ -921,7 +921,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 return (
                   <div
                     key={task.id}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3.5 py-2.5 dark:border-[#1E293B]"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-[#E6E4E0] px-3.5 py-2.5 dark:border-[#27272A]"
                   >
                     <button
                       type="button"
@@ -943,8 +943,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         className={cn(
                           'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
                           isDone
-                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white dark:border-[#3B82F6] dark:bg-[#3B82F6]'
-                            : 'border-[#D0D5DD] dark:border-[#475569]'
+                            ? 'border-[#C94B26] bg-[#C94B26] text-white dark:border-[#E4643E] dark:bg-[#E4643E]'
+                            : 'border-[#D8D5CF] dark:border-[#475569]'
                         )}
                       >
                         {isDone && <Check className="h-3 w-3" />}
@@ -954,13 +954,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                           className={cn(
                             'truncate text-sm font-medium',
                             isDone
-                              ? 'text-[#667085] line-through dark:text-[#64748B]'
-                              : 'text-[#101828] dark:text-[#F1F5F9]'
+                              ? 'text-[#71717A] line-through dark:text-[#71717A]'
+                              : 'text-[#18181B] dark:text-[#F4F4F5]'
                           )}
                         >
                           {task.title}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                           <span>{t.taskCategory[task.category]}</span>
                           <span
                             className={cn(
@@ -969,7 +969,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                                 ? 'bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]'
                                 : task.priority === 'medium'
                                   ? 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#78350F]/40 dark:text-[#FCD34D]'
-                                  : 'bg-[#F2F4F7] text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]'
+                                  : 'bg-[#F0EEEA] text-[#52525B] dark:bg-[#27272A] dark:text-[#D4D4D8]'
                             )}
                           >
                             {t.common[task.priority]}
@@ -980,14 +980,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                             </span>
                           )}
                           {repeatText && (
-                            <span className="inline-flex items-center gap-1 text-[#1D4ED8] dark:text-[#93C5FD]">
+                            <span className="inline-flex items-center gap-1 text-[#C94B26] dark:text-[#F6A082]">
                               <Repeat className="h-3 w-3" />
                               {repeatText}
                             </span>
                           )}
                         </div>
                         {task.notes && (
-                          <p className="mt-1 line-clamp-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                          <p className="mt-1 line-clamp-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                             {task.notes}
                           </p>
                         )}
@@ -1000,7 +1000,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                           setEditingTask(task);
                           setTaskModalOpen(true);
                         }}
-                        className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+                        className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
                         aria-label={lang === 'zh' ? '编辑任务' : 'Edit task'}
                         title={lang === 'zh' ? '编辑任务' : 'Edit task'}
                       >
@@ -1009,7 +1009,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                       <button
                         type="button"
                         onClick={() => updateTask(task.id, { projectId: null })}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#667085] hover:bg-[#F2F4F7] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
                         title={t.projects.unlink}
                       >
                         <Unlink className="h-3.5 w-3.5" />
@@ -1049,7 +1049,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             )}
             <Link
               to="/materials"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C94B26] hover:underline dark:text-[#F6A082]"
             >
               <Bookmark className="h-3.5 w-3.5" />
               {t.nav.materials}
@@ -1057,7 +1057,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </div>
 
           {linkedMaterials.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#667085] dark:text-[#64748B]">
+            <p className="py-8 text-center text-sm text-[#71717A] dark:text-[#71717A]">
               {t.projects.noLinkedMaterials}
             </p>
           ) : (
@@ -1067,20 +1067,20 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 return (
                   <div
                     key={mat.id}
-                    className="flex flex-col gap-2 rounded-lg border border-[#E4E7EC] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E293B]"
+                    className="flex flex-col gap-2 rounded-lg border border-[#E6E4E0] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#27272A]"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                      <div className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                         {mat.title}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                         {mat.siteName && <span>{mat.siteName}</span>}
                         {safeSource && (
                           <a
                             href={safeSource}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                            className="inline-flex items-center gap-1 text-[#C94B26] hover:underline dark:text-[#F6A082]"
                           >
                             <ExternalLink className="h-3 w-3" />
                             {safeSource.slice(0, 48)}
@@ -1100,7 +1100,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                       <button
                         type="button"
                         onClick={() => updateMaterial(mat.id, { projectId: null })}
-                        className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+                        className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
                         title={t.projects.unlink}
                       >
                         <Unlink className="h-3.5 w-3.5" />
@@ -1118,7 +1118,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title={t.projects.editProject}>
         <form onSubmit={handleSaveEdit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.nameLabel}
             </label>
             <Input
@@ -1129,7 +1129,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.descLabel}
             </label>
             <Textarea
@@ -1141,7 +1141,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.projects.statusLabel}
               </label>
               <Select
@@ -1157,7 +1157,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               </Select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.projects.targetLaunchLabel}
               </label>
               <DateTimePicker
@@ -1168,7 +1168,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             </div>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.primaryUrlLabel}
             </label>
             <Input
@@ -1178,7 +1178,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.analyticsSiteLabel}
             </label>
             <Select
@@ -1199,7 +1199,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               {editError}
             </div>
           )}
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button type="button" variant="secondary" size="sm" onClick={() => setEditOpen(false)}>
               {t.projects.cancel}
             </Button>
@@ -1222,7 +1222,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         title={t.projects.deleteConfirmTitle}
         description={t.projects.deleteConfirmDesc}
         details={
-          <div className="rounded-lg bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#344054] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+          <div className="rounded-lg bg-[#FAF9F7] px-3 py-2 text-xs font-medium text-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
             {project.name}
           </div>
         }

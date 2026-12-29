@@ -107,11 +107,11 @@ function InstallSnippetModal({
     >
       {site && (
         <div className="space-y-4">
-          <p className="text-sm text-[#475467] dark:text-[#CBD5E1]">{t.analytics.installDesc}</p>
-          <div className="rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] p-3 font-mono text-xs break-all text-[#101828] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0]">
+          <p className="text-sm text-[#52525B] dark:text-[#D4D4D8]">{t.analytics.installDesc}</p>
+          <div className="rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] p-3 font-mono text-xs break-all text-[#18181B] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7]">
             {buildAnalyticsSnippet(site.siteKey)}
           </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center justify-between gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
             <span>
               {t.analytics.siteKeyLabel}: <code className="font-mono">{site.siteKey}</code>
             </span>
@@ -120,10 +120,10 @@ function InstallSnippetModal({
               {copied ? t.analytics.copied : t.analytics.copySnippet}
             </Button>
           </div>
-          <p className="rounded-lg bg-[#F9FAFB] px-3 py-2 text-xs text-[#667085] dark:bg-[#0F172A]/70 dark:text-[#94A3B8]">
+          <p className="rounded-lg bg-[#FAF9F7] px-3 py-2 text-xs text-[#71717A] dark:bg-[#121215]/70 dark:text-[#A1A1AA]">
             {t.analytics.retentionNote}
           </p>
-          <div className="flex items-center justify-between border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-between border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button
               type="button"
               variant="danger"
@@ -141,7 +141,7 @@ function InstallSnippetModal({
                     href={snippetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#101828] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#161619] dark:text-[#F4F4F5] dark:hover:bg-[#27272A]"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     {t.analytics.openSite}
@@ -243,10 +243,10 @@ export function AnalyticsPage() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h1 className="text-xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.analytics.title}
           </h1>
-          <p className="mt-0.5 text-sm text-[#667085] dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-sm text-[#71717A] dark:text-[#A1A1AA]">
             {t.analytics.subtitle}
           </p>
         </div>
@@ -279,19 +279,19 @@ export function AnalyticsPage() {
 
       {/* Loading / Empty / Cards */}
       {sitesQuery.isLoading ? (
-        <Surface className="flex items-center justify-center py-16 text-sm text-[#667085] dark:text-[#94A3B8]">
+        <Surface className="flex items-center justify-center py-16 text-sm text-[#71717A] dark:text-[#A1A1AA]">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           {lang === 'zh' ? '正在加载站点…' : 'Loading sites…'}
         </Surface>
       ) : sites.length === 0 ? (
         <Surface className="flex flex-col items-center justify-center px-6 py-16 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/30 dark:text-[#93C5FD]">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/30 dark:text-[#F6A082]">
             <BarChart3 className="h-6 w-6" />
           </div>
-          <h2 className="text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.analytics.emptyTitle}
           </h2>
-          <p className="mt-1.5 max-w-md text-sm text-[#667085] dark:text-[#94A3B8]">
+          <p className="mt-1.5 max-w-md text-sm text-[#71717A] dark:text-[#A1A1AA]">
             {t.analytics.emptyDesc}
           </p>
           <Button
@@ -311,7 +311,7 @@ export function AnalyticsPage() {
           {/* Search Bar */}
           {sites.length > 1 && (
             <div className="relative max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -322,7 +322,7 @@ export function AnalyticsPage() {
           )}
 
           {filteredSites.length === 0 ? (
-            <Surface className="py-12 text-center text-sm text-[#667085] dark:text-[#64748B]">
+            <Surface className="py-12 text-center text-sm text-[#71717A] dark:text-[#71717A]">
               {t.analytics.noMatchingSites}
             </Surface>
           ) : (
@@ -333,7 +333,7 @@ export function AnalyticsPage() {
                 return (
                   <Surface
                     key={site.id}
-                    className="flex flex-col justify-between p-5 transition-colors hover:border-[#BFDBFE] dark:hover:border-[#3B82F6]/50"
+                    className="flex flex-col justify-between p-5 transition-colors hover:border-[#F4C8B8] dark:hover:border-[#E4643E]/50"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-3">
@@ -343,14 +343,14 @@ export function AnalyticsPage() {
                           className="group min-w-0 flex-1"
                         >
                           <div className="flex items-center gap-2.5">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/35 dark:text-[#F6A082]">
                               <Globe className="h-4 w-4" />
                             </div>
                             <div className="min-w-0">
-                              <h2 className="truncate text-base font-semibold text-[#101828] group-hover:text-[#1D4ED8] dark:text-[#F8FAFC] dark:group-hover:text-[#93C5FD]">
+                              <h2 className="truncate text-base font-semibold text-[#18181B] group-hover:text-[#C94B26] dark:text-[#FAFAFA] dark:group-hover:text-[#F6A082]">
                                 {site.name}
                               </h2>
-                              <p className="truncate font-mono text-xs text-[#667085] dark:text-[#94A3B8]">
+                              <p className="truncate font-mono text-xs text-[#71717A] dark:text-[#A1A1AA]">
                                 {site.domain}
                               </p>
                             </div>
@@ -359,7 +359,7 @@ export function AnalyticsPage() {
                         <button
                           type="button"
                           onClick={() => setSnippetSite(site)}
-                          className="shrink-0 rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+                          className="shrink-0 rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
                           title={t.analytics.installScript}
                           aria-label={t.analytics.installScript}
                         >
@@ -369,32 +369,32 @@ export function AnalyticsPage() {
 
                       {/* 24h KPI Strip */}
                       <div className="mt-4 grid grid-cols-2 gap-2.5">
-                        <div className="rounded-lg bg-[#F9FAFB] px-3 py-2.5 dark:bg-[#0F172A]/80">
-                          <div className="text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                        <div className="rounded-lg bg-[#FAF9F7] px-3 py-2.5 dark:bg-[#121215]/80">
+                          <div className="text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                             {t.analytics.last24h} · {t.analytics.visitors}
                           </div>
-                          <div className="mt-0.5 text-lg font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+                          <div className="mt-0.5 text-lg font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                             {(site.visitors24h ?? 0).toLocaleString()}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-[#F9FAFB] px-3 py-2.5 dark:bg-[#0F172A]/80">
-                          <div className="text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                        <div className="rounded-lg bg-[#FAF9F7] px-3 py-2.5 dark:bg-[#121215]/80">
+                          <div className="text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                             {t.analytics.last24h} · {t.analytics.pageviews}
                           </div>
-                          <div className="mt-0.5 text-lg font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+                          <div className="mt-0.5 text-lg font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                             {(site.pageviews24h ?? 0).toLocaleString()}
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 text-xs dark:border-[#1E293B]">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 text-xs dark:border-[#27272A]">
                       <div className="flex min-w-0 items-center gap-3">
                         {linkedProject ? (
                           <Link
                             to="/projects/$projectId"
                             params={{ projectId: linkedProject.id }}
-                            className="inline-flex min-w-0 items-center gap-1 font-medium text-[#475467] hover:text-[#1D4ED8] dark:text-[#CBD5E1] dark:hover:text-[#93C5FD]"
+                            className="inline-flex min-w-0 items-center gap-1 font-medium text-[#52525B] hover:text-[#C94B26] dark:text-[#D4D4D8] dark:hover:text-[#F6A082]"
                             title={`${t.analytics.linkedProject}: ${linkedProject.name}`}
                           >
                             <FolderKanban className="h-3.5 w-3.5 shrink-0" />
@@ -405,7 +405,7 @@ export function AnalyticsPage() {
                             href={siteUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-medium text-[#475467] hover:text-[#1D4ED8] dark:text-[#CBD5E1] dark:hover:text-[#93C5FD]"
+                            className="inline-flex items-center gap-1 font-medium text-[#52525B] hover:text-[#C94B26] dark:text-[#D4D4D8] dark:hover:text-[#F6A082]"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             {t.analytics.openSite}
@@ -419,7 +419,7 @@ export function AnalyticsPage() {
                             href={siteUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-medium text-[#667085] hover:text-[#1D4ED8] dark:text-[#94A3B8] dark:hover:text-[#93C5FD]"
+                            className="inline-flex items-center gap-1 font-medium text-[#71717A] hover:text-[#C94B26] dark:text-[#A1A1AA] dark:hover:text-[#F6A082]"
                             title={t.analytics.openSite}
                             aria-label={t.analytics.openSite}
                           >
@@ -429,7 +429,7 @@ export function AnalyticsPage() {
                         <Link
                           to="/analytics/$siteId"
                           params={{ siteId: site.id }}
-                          className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                          className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F6A082]"
                         >
                           {t.analytics.viewStats}
                           <ArrowRight className="h-3.5 w-3.5" />
@@ -448,7 +448,7 @@ export function AnalyticsPage() {
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title={t.analytics.addSiteTitle}>
         <form onSubmit={handleCreateSite} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.analytics.siteNameLabel}
             </label>
             <Input
@@ -460,7 +460,7 @@ export function AnalyticsPage() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.analytics.domainLabel}
             </label>
             <Input
@@ -470,7 +470,7 @@ export function AnalyticsPage() {
               required
               maxLength={253}
             />
-            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.analytics.domainHint}
             </p>
           </div>
@@ -479,7 +479,7 @@ export function AnalyticsPage() {
               {addError}
             </div>
           )}
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button type="button" variant="secondary" size="sm" onClick={() => setAddOpen(false)}>
               {t.analytics.cancel}
             </Button>
@@ -507,7 +507,7 @@ export function AnalyticsPage() {
         description={t.analytics.deleteConfirmDesc}
         details={
           deleteTarget ? (
-            <div className="rounded-lg bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#344054] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+            <div className="rounded-lg bg-[#FAF9F7] px-3 py-2 text-xs font-medium text-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
               {deleteTarget.name} ({deleteTarget.domain})
             </div>
           ) : undefined
@@ -630,7 +630,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
   ) => {
     if (!items.length) {
       return (
-        <div className="py-8 text-center text-xs text-[#667085] dark:text-[#64748B]">
+        <div className="py-8 text-center text-xs text-[#71717A] dark:text-[#71717A]">
           {t.analytics.noTrafficYet}
         </div>
       );
@@ -645,18 +645,18 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
           return (
             <div key={`${item.country ?? ''}:${item.name}`} className="relative overflow-hidden rounded-lg">
               <div
-                className="pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-[#EFF6FF] dark:bg-[#1E3A8A]/25"
+                className="pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-[#FDF1EC] dark:bg-[#431A0F]/25"
                 style={{ width: `${pct}%` }}
               />
               <div className="relative flex items-center justify-between gap-3 px-2.5 py-1.5 text-sm">
-                <div className="flex min-w-0 items-center gap-2 text-[#101828] dark:text-[#F1F5F9]">
+                <div className="flex min-w-0 items-center gap-2 text-[#18181B] dark:text-[#F4F4F5]">
                   {opts?.iconFn?.(item)}
                   {href ? (
                     <a
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:text-[#1D4ED8] hover:underline dark:hover:text-[#93C5FD]"
+                      className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:text-[#C94B26] hover:underline dark:hover:text-[#F6A082]"
                       title={href}
                     >
                       <span className="truncate">{labelFn(item)}</span>
@@ -670,11 +670,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                 </div>
                 <div className="flex shrink-0 items-center gap-3 tabular-nums text-xs">
                   {opts?.showDuration && typeof item.avgDurationSec === 'number' && (
-                    <span className="text-[#667085] dark:text-[#94A3B8]">
+                    <span className="text-[#71717A] dark:text-[#A1A1AA]">
                       {formatDuration(item.avgDurationSec)}
                     </span>
                   )}
-                  <span className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                     {val.toLocaleString()}
                   </span>
                 </div>
@@ -688,7 +688,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
 
   if (sitesQuery.isLoading) {
     return (
-      <Surface className="flex items-center justify-center py-16 text-sm text-[#667085] dark:text-[#94A3B8]">
+      <Surface className="flex items-center justify-center py-16 text-sm text-[#71717A] dark:text-[#A1A1AA]">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
         {lang === 'zh' ? '正在加载站点…' : 'Loading sites…'}
       </Surface>
@@ -698,7 +698,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
   if (!activeSite) {
     return (
       <Surface className="flex flex-col items-center justify-center py-16 text-center">
-        <p className="text-sm text-[#667085] dark:text-[#94A3B8]">{t.analytics.siteNotFound}</p>
+        <p className="text-sm text-[#71717A] dark:text-[#A1A1AA]">{t.analytics.siteNotFound}</p>
         <Link to="/analytics" className="mt-4">
           <Button variant="secondary" size="sm">
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -717,7 +717,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
       <div className="space-y-3">
         <Link
           to="/analytics"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           {t.analytics.backToAnalytics}
@@ -726,7 +726,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="truncate text-2xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h1 className="truncate text-2xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {activeSite.name}
               </h1>
               {sites.length > 1 && (
@@ -746,7 +746,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                 </Select>
               )}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               <span className="font-mono">{activeSite.domain}</span>
               <span className="tabular-nums">
                 {t.analytics.last24h}: {(activeSite.visitors24h ?? 0).toLocaleString()} {t.analytics.visitorsShort} ·{' '}
@@ -756,7 +756,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                 <Link
                   to="/projects/$projectId"
                   params={{ projectId: linkedProject.id }}
-                  className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                  className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F6A082]"
                 >
                   <FolderKanban className="h-3.5 w-3.5" />
                   {linkedProject.name}
@@ -771,7 +771,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                 href={siteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#101828] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-3 py-1.5 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#161619] dark:text-[#F4F4F5] dark:hover:bg-[#27272A]"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 {t.analytics.openSite}
@@ -812,11 +812,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
           const Icon = card.icon;
           return (
             <Surface key={card.label} className="p-4">
-              <div className="flex items-center justify-between text-xs font-medium text-[#667085] dark:text-[#94A3B8]">
+              <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
                 <span>{card.label}</span>
-                <Icon className="h-4 w-4 text-[#98A2B3] dark:text-[#64748B]" />
+                <Icon className="h-4 w-4 text-[#A1A1AA] dark:text-[#71717A]" />
               </div>
-              <div className="mt-2 text-2xl font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+              <div className="mt-2 text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                 {statsQuery.isLoading ? '—' : card.value}
               </div>
             </Surface>
@@ -827,23 +827,23 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
       {/* Traffic Over Time Chart */}
       <Surface className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.analytics.trafficOverTime}
           </h2>
-          <div className="flex items-center gap-4 text-xs text-[#667085] dark:text-[#94A3B8]">
+          <div className="flex items-center gap-4 text-xs text-[#71717A] dark:text-[#A1A1AA]">
             {activeHoveredPoint ? (
-              <span className="tabular-nums font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <span className="tabular-nums font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 {activeHoveredPoint.date}: {activeHoveredPoint.visitors} {t.analytics.visitorsShort} ·{' '}
                 {activeHoveredPoint.pageviews} {t.analytics.viewsShort}
               </span>
             ) : (
               <>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#1D4ED8] dark:bg-[#3B82F6]" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#C94B26] dark:bg-[#E4643E]" />
                   {t.analytics.visitors}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#BFDBFE] dark:bg-[#1E3A8A]" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#F4C8B8] dark:bg-[#431A0F]" />
                   {t.analytics.pageviews}
                 </span>
               </>
@@ -853,7 +853,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
 
         {stats && stats.summary.pageviews === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-            <p className="text-sm text-[#667085] dark:text-[#94A3B8]">{t.analytics.noTrafficYet}</p>
+            <p className="text-sm text-[#71717A] dark:text-[#A1A1AA]">{t.analytics.noTrafficYet}</p>
             <Button variant="secondary" size="sm" onClick={() => setSnippetSite(activeSite)}>
               <Code2 className="h-3.5 w-3.5" />
               {t.analytics.openSnippetBtn}
@@ -861,7 +861,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
           </div>
         ) : (
           <div className="overflow-x-auto pb-1">
-            <div className="flex h-44 min-w-[360px] items-end gap-1.5 border-b border-[#E4E7EC] px-1 pt-2 dark:border-[#1E293B]">
+            <div className="flex h-44 min-w-[360px] items-end gap-1.5 border-b border-[#E6E4E0] px-1 pt-2 dark:border-[#27272A]">
               {(stats?.series ?? []).map((point) => {
                 const pvHeight = point.pageviews > 0 ? Math.max(6, Math.round((point.pageviews / maxSeriesVal) * 100)) : 2;
                 const vHeight = point.visitors > 0 ? Math.max(6, Math.round((point.visitors / maxSeriesVal) * 100)) : 0;
@@ -879,9 +879,9 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                           'w-full rounded-t-sm transition-all',
                           point.pageviews > 0
                             ? isHovered
-                              ? 'bg-[#93C5FD] dark:bg-[#2563EB]/60'
-                              : 'bg-[#BFDBFE] dark:bg-[#1E3A8A]'
-                            : 'bg-[#F2F4F7] dark:bg-[#1E293B]/60'
+                              ? 'bg-[#F6A082] dark:bg-[#D95833]/60'
+                              : 'bg-[#F4C8B8] dark:bg-[#431A0F]'
+                            : 'bg-[#F0EEEA] dark:bg-[#27272A]/60'
                         )}
                         style={{ height: `${pvHeight}%` }}
                       />
@@ -890,8 +890,8 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                           className={cn(
                             'absolute inset-x-0 bottom-0 rounded-t-sm transition-all',
                             isHovered
-                              ? 'bg-[#1E40AF] dark:bg-[#60A5FA]'
-                              : 'bg-[#1D4ED8] dark:bg-[#3B82F6]'
+                              ? 'bg-[#B03E1E] dark:bg-[#F07C56]'
+                              : 'bg-[#C94B26] dark:bg-[#E4643E]'
                           )}
                           style={{ height: `${vHeight}%` }}
                         />
@@ -901,7 +901,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                 );
               })}
             </div>
-            <div className="mt-1.5 flex min-w-[360px] items-center justify-between gap-1 px-1 text-[11px] text-[#667085] tabular-nums dark:text-[#64748B]">
+            <div className="mt-1.5 flex min-w-[360px] items-center justify-between gap-1 px-1 text-[12px] text-[#71717A] tabular-nums dark:text-[#71717A]">
               {(() => {
                 const list = stats?.series ?? [];
                 if (list.length === 0) return null;
@@ -930,11 +930,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         {/* Location */}
         <Surface className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              <Globe className="h-4 w-4 text-[#667085] dark:text-[#94A3B8]" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+              <Globe className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />
               {t.analytics.location}
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-0.5 text-xs dark:bg-[#1E293B]">
+            <div className="flex items-center gap-1 rounded-lg bg-[#F0EEEA] p-0.5 text-xs dark:bg-[#27272A]">
               {(['country', 'region'] as const).map((tab) => (
                 <button
                   key={tab}
@@ -943,8 +943,8 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                   className={cn(
                     'rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer',
                     locationTab === tab
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                   )}
                 >
                   {t.analytics[tab]}
@@ -964,11 +964,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         {/* Devices & Tech */}
         <Surface className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              <Monitor className="h-4 w-4 text-[#667085] dark:text-[#94A3B8]" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+              <Monitor className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />
               {t.analytics.devicesTech}
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-[#F2F4F7] p-0.5 text-xs dark:bg-[#1E293B]">
+            <div className="flex items-center gap-1 rounded-lg bg-[#F0EEEA] p-0.5 text-xs dark:bg-[#27272A]">
               {(['device', 'browser', 'os'] as const).map((tab) => (
                 <button
                   key={tab}
@@ -977,8 +977,8 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
                   className={cn(
                     'rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer',
                     techTab === tab
-                      ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                      : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                      ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                      : 'text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                   )}
                 >
                   {t.analytics[tab]}
@@ -990,11 +990,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
             ? renderBreakdownList(stats?.devices ?? [], (item) => formatDeviceLabel(item.name), {
                 iconFn: (item) =>
                   item.name === 'mobile' ? (
-                    <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#667085] dark:text-[#94A3B8]" />
+                    <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#71717A] dark:text-[#A1A1AA]" />
                   ) : item.name === 'tablet' ? (
-                    <Tablet className="h-3.5 w-3.5 shrink-0 text-[#667085] dark:text-[#94A3B8]" />
+                    <Tablet className="h-3.5 w-3.5 shrink-0 text-[#71717A] dark:text-[#A1A1AA]" />
                   ) : (
-                    <Monitor className="h-3.5 w-3.5 shrink-0 text-[#667085] dark:text-[#94A3B8]" />
+                    <Monitor className="h-3.5 w-3.5 shrink-0 text-[#71717A] dark:text-[#A1A1AA]" />
                   ),
               })
             : techTab === 'browser'
@@ -1005,11 +1005,11 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         {/* Top Pages */}
         <Surface className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              <Eye className="h-4 w-4 text-[#667085] dark:text-[#94A3B8]" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+              <Eye className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />
               {t.analytics.topPages}
             </div>
-            <span className="text-xs text-[#667085] dark:text-[#64748B]">
+            <span className="text-xs text-[#71717A] dark:text-[#71717A]">
               {t.analytics.avgTimeShort} · {t.analytics.viewsShort}
             </span>
           </div>
@@ -1022,8 +1022,8 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         {/* Referrers */}
         <Surface className="p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
-              <Link2 className="h-4 w-4 text-[#667085] dark:text-[#94A3B8]" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+              <Link2 className="h-4 w-4 text-[#71717A] dark:text-[#A1A1AA]" />
               {t.analytics.referrers}
             </div>
           </div>
@@ -1049,7 +1049,7 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
         description={t.analytics.deleteConfirmDesc}
         details={
           deleteTarget ? (
-            <div className="rounded-lg bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#344054] dark:bg-[#0F172A] dark:text-[#CBD5E1]">
+            <div className="rounded-lg bg-[#FAF9F7] px-3 py-2 text-xs font-medium text-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]">
               {deleteTarget.name} ({deleteTarget.domain})
             </div>
           ) : undefined

@@ -67,19 +67,19 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] px-4 py-12 text-[#101828] dark:bg-[#0B0F17] dark:text-[#F1F5F9]">
+    <div className="flex min-h-screen items-center justify-center bg-[#F4F3F1] px-4 py-12 text-[#18181B] dark:bg-[#0C0C0E] dark:text-[#F4F4F5]">
       <Surface className="w-full max-w-sm p-6 sm:p-7">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <BrandLogo iconClassName="h-8 w-8" className="gap-2.5" />
-            <p className="mt-1.5 text-sm text-[#475467] dark:text-[#94A3B8]">
+            <p className="mt-1.5 text-sm text-[#52525B] dark:text-[#A1A1AA]">
               {t.login.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={toggleLang}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7EC] px-2.5 py-1 text-xs font-medium text-[#475467] hover:bg-[#F2F4F7] cursor-pointer shrink-0 dark:border-[#334155] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E6E4E0] px-2.5 py-1 text-xs font-medium text-[#52525B] hover:bg-[#F0EEEA] cursor-pointer shrink-0 dark:border-[#3F3F46] dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
           >
             <Languages className="h-3.5 w-3.5" />
             {lang === 'en' ? '中文' : 'EN'}
@@ -87,7 +87,7 @@ export function LoginPage() {
         </div>
 
         {signupEnabled && (
-          <div className="mb-5 grid grid-cols-2 gap-0.5 rounded-lg bg-[#F2F4F7] p-0.5 dark:bg-[#1E293B]">
+          <div className="mb-5 grid grid-cols-2 gap-0.5 rounded-lg bg-[#F0EEEA] p-0.5 dark:bg-[#27272A]">
             {(['signin', 'signup'] as const).map((mode) => (
               <button
                 key={mode}
@@ -99,8 +99,8 @@ export function LoginPage() {
                 className={cn(
                   'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   effectiveTab === mode
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {mode === 'signin' ? t.login.tabSignIn : t.login.tabSignUp}
@@ -112,7 +112,7 @@ export function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {effectiveTab === 'signup' && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.login.nameLabel}
               </label>
               <Input
@@ -127,7 +127,7 @@ export function LoginPage() {
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.login.emailLabel}
             </label>
             <Input
@@ -141,7 +141,7 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.login.passwordLabel}
             </label>
             <Input
@@ -181,10 +181,10 @@ export function LoginPage() {
 
         {demoEnabled && (
           <div className="mt-5 space-y-2.5">
-            <div className="flex items-center gap-3 text-xs text-[#667085] dark:text-[#64748B]">
-              <span className="h-px flex-1 bg-[#E4E7EC] dark:bg-[#1E293B]" />
+            <div className="flex items-center gap-3 text-xs text-[#71717A] dark:text-[#71717A]">
+              <span className="h-px flex-1 bg-[#E6E4E0] dark:bg-[#27272A]" />
               <span>{t.login.orDivider}</span>
-              <span className="h-px flex-1 bg-[#E4E7EC] dark:bg-[#1E293B]" />
+              <span className="h-px flex-1 bg-[#E6E4E0] dark:bg-[#27272A]" />
             </div>
 
             <Button
@@ -198,7 +198,7 @@ export function LoginPage() {
             </Button>
 
             {demoEmail && (
-              <p className="text-center text-xs text-[#667085] dark:text-[#64748B]">
+              <p className="text-center text-xs text-[#71717A] dark:text-[#71717A]">
                 {demoEmail} · {t.login.demoHint}
               </p>
             )}

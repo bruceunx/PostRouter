@@ -255,8 +255,8 @@ export function DateRangePicker({
         className={cn(
           'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
           active
-            ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-            : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+            ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+            : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
         )}
       >
         <Calendar className="h-3.5 w-3.5" />
@@ -273,14 +273,14 @@ export function DateRangePicker({
                 ? { top: popoverPos.top, left: popoverPos.left }
                 : { top: 0, left: 0, opacity: 0 }
             }
-            className="fixed z-[70] w-[min(436px,calc(100vw-24px))] rounded-xl border border-[#E4E7EC] bg-white shadow-xl dark:border-[#334155] dark:bg-[#0F172A]"
+            className="fixed z-[70] w-[min(436px,calc(100vw-24px))] rounded-xl border border-[#E6E4E0] bg-white shadow-xl dark:border-[#3F3F46] dark:bg-[#121215]"
             role="dialog"
             aria-label={t.overview.filterCustom}
           >
             <div className="flex flex-col sm:flex-row">
               {/* Quick Presets Column */}
-              <div className="flex flex-wrap gap-1 border-b border-[#E4E7EC] p-3 sm:w-[132px] sm:flex-col sm:border-b-0 sm:border-r dark:border-[#1E293B]">
-                <div className="hidden px-2 pb-1 text-[11px] font-medium text-[#667085] sm:block dark:text-[#94A3B8]">
+              <div className="flex flex-wrap gap-1 border-b border-[#E6E4E0] p-3 sm:w-[132px] sm:flex-col sm:border-b-0 sm:border-r dark:border-[#27272A]">
+                <div className="hidden px-2 pb-1 text-[12px] font-medium text-[#71717A] sm:block dark:text-[#A1A1AA]">
                   {lang === 'zh' ? '快捷范围' : 'Quick ranges'}
                 </div>
                 {RANGE_PRESETS.map((preset) => {
@@ -296,8 +296,8 @@ export function DateRangePicker({
                       className={cn(
                         'rounded-md px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
                         isMatch
-                          ? 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]'
-                          : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]'
+                          ? 'bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/40 dark:text-[#F6A082]'
+                          : 'text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#18181B] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]'
                       )}
                     >
                       {lang === 'zh' ? preset.labelZh : preset.labelEn}
@@ -312,19 +312,19 @@ export function DateRangePicker({
                   <button
                     type="button"
                     onClick={() => shiftMonth(-1)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E4E7EC] text-[#475467] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E4E0] text-[#52525B] hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
                     aria-label={lang === 'zh' ? '上个月' : 'Previous month'}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    <span className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                       {formatMonthLabel(viewYear, viewMonth, lang)}
                     </span>
                     <button
                       type="button"
                       onClick={jumpToToday}
-                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
+                      className="rounded px-1.5 py-0.5 text-[12px] font-medium text-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer dark:text-[#F07C56] dark:hover:bg-[#431A0F]/30"
                     >
                       {t.common.today}
                     </button>
@@ -332,14 +332,14 @@ export function DateRangePicker({
                   <button
                     type="button"
                     onClick={() => shiftMonth(1)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E4E7EC] text-[#475467] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E4E0] text-[#52525B] hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
                     aria-label={lang === 'zh' ? '下个月' : 'Next month'}
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-7 gap-0.5 text-center text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                <div className="grid grid-cols-7 gap-0.5 text-center text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                   {weekdays.map((wd) => (
                     <div key={wd} className="py-1">
                       {wd}
@@ -371,11 +371,11 @@ export function DateRangePicker({
                         className={cn(
                           'relative h-8 w-full font-mono text-xs tabular-nums transition-colors cursor-pointer',
                           isEdge
-                            ? 'rounded-md bg-[#1D4ED8] font-semibold text-white'
+                            ? 'rounded-md bg-[#C94B26] font-semibold text-white'
                             : isInRange
-                              ? 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]'
-                              : 'rounded-md text-[#344054] hover:bg-[#F2F4F7] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]',
-                          isToday && !isEdge && 'font-semibold ring-1 ring-inset ring-[#1D4ED8]/50 dark:ring-[#60A5FA]/60'
+                              ? 'bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/40 dark:text-[#F6A082]'
+                              : 'rounded-md text-[#3F3F46] hover:bg-[#F0EEEA] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]',
+                          isToday && !isEdge && 'font-semibold ring-1 ring-inset ring-[#C94B26]/50 dark:ring-[#F07C56]/60'
                         )}
                       >
                         {cell.day}
@@ -384,9 +384,9 @@ export function DateRangePicker({
                   })}
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                    <span className="mb-1 block text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       {t.overview.dateFrom}
                     </span>
                     <input
@@ -395,11 +395,11 @@ export function DateRangePicker({
                       placeholder="YYYY-MM-DD"
                       value={draftStart}
                       onChange={(e) => handleManualDateChange('start', e.target.value)}
-                      className="w-full rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#101828] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+                      className="w-full rounded-md border border-[#D8D5CF] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/20 dark:border-[#3F3F46] dark:bg-[#0F0F12] dark:text-[#F4F4F5]"
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[11px] font-medium text-[#667085] dark:text-[#94A3B8]">
+                    <span className="mb-1 block text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       {t.overview.dateTo}
                     </span>
                     <input
@@ -408,13 +408,13 @@ export function DateRangePicker({
                       placeholder="YYYY-MM-DD"
                       value={draftEnd}
                       onChange={(e) => handleManualDateChange('end', e.target.value)}
-                      className="w-full rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#101828] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+                      className="w-full rounded-md border border-[#D8D5CF] bg-white px-2.5 py-1.5 font-mono text-xs text-[#18181B] focus:border-[#C94B26] focus:outline-none focus:ring-2 focus:ring-[#C94B26]/20 dark:border-[#3F3F46] dark:bg-[#0F0F12] dark:text-[#F4F4F5]"
                     />
                   </label>
                 </div>
 
                 <div className="mt-2.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                  <span className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                     {draftStart && !draftEnd
                       ? lang === 'zh'
                         ? '请再点选结束日期'
@@ -427,7 +427,7 @@ export function DateRangePicker({
                   </span>
                 </div>
 
-                <div className="mt-3 flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+                <div className="mt-3 flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
                   <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)}>
                     {t.common.cancel}
                   </Button>

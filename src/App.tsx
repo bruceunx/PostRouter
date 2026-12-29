@@ -25,7 +25,7 @@ function AuthGate() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] text-[#475467] dark:bg-[#0B0F17] dark:text-[#94A3B8]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F3F1] text-[#52525B] dark:bg-[#0C0C0E] dark:text-[#A1A1AA]">
         <div className="flex items-center gap-2.5 text-sm">
           <BrandMark className="h-6 w-6" />
           <span>{t.login.loadingSession}</span>

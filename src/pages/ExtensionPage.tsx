@@ -73,21 +73,21 @@ export function ExtensionPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {lang === 'zh' ? 'PostRouter Open & Fill 浏览器扩展（MV3）' : 'PostRouter Open & Fill Extension (MV3)'}
               </h2>
               {extVersion ? (
-                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
+                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[12px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
                   <CheckCircle2 className="h-3 w-3" />
                   {lang === 'zh' ? `已连接 v${extVersion}` : `Connected v${extVersion}`}
                 </span>
               ) : (
-                <span className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <span className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                   {lang === 'zh' ? '当前浏览器未检测到扩展' : 'Not detected in this browser'}
                 </span>
               )}
             </div>
-            <p className="max-w-2xl text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="max-w-2xl text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '扩展使用一次性 5 分钟令牌拉取单篇草稿及真实图片/视频文件（通过 DataTransfer / 文件输入注入，而非文本链接），零 Cookie 存储，绝不自动点击发布。'
                 : 'Uses a single-use 5-minute handoff token to fetch one draft and its real image/video files (attached via DataTransfer / file input rather than text links). Stores zero cookies and never auto-clicks Publish.'}
@@ -96,49 +96,49 @@ export function ExtensionPage() {
           <a
             href="/api/extension/download"
             download="postrouter-extension.zip"
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#C94B26] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#B03E1E] dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
           >
             <Download className="h-3.5 w-3.5" />
             {lang === 'zh' ? '下载扩展 (.zip)' : 'Download Extension (.zip)'}
           </a>
         </div>
 
-        <ol className="mt-4 grid grid-cols-1 gap-3 border-t border-[#E4E7EC] pt-4 text-xs text-[#344054] sm:grid-cols-4 dark:border-[#1E293B] dark:text-[#CBD5E1]">
-          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
-            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+        <ol className="mt-4 grid grid-cols-1 gap-3 border-t border-[#E6E4E0] pt-4 text-xs text-[#3F3F46] sm:grid-cols-4 dark:border-[#27272A] dark:text-[#D4D4D8]">
+          <li className="rounded-lg bg-[#FAFAFA] p-3 dark:bg-[#121215]">
+            <div className="font-semibold text-[#18181B] dark:text-[#F4F4F5]">
               {lang === 'zh' ? '1. 解压压缩包' : '1. Unzip the bundle'}
             </div>
-            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '解压下载的 postrouter-extension.zip 到本地固定目录。'
                 : 'Extract postrouter-extension.zip to a local folder.'}
             </p>
           </li>
-          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
-            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+          <li className="rounded-lg bg-[#FAFAFA] p-3 dark:bg-[#121215]">
+            <div className="font-semibold text-[#18181B] dark:text-[#F4F4F5]">
               {lang === 'zh' ? '2. 开启开发者模式' : '2. Open Extensions'}
             </div>
-            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '访问 chrome://extensions 并开启右上角“开发者模式”。'
                 : 'Go to chrome://extensions and turn on Developer mode.'}
             </p>
           </li>
-          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
-            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+          <li className="rounded-lg bg-[#FAFAFA] p-3 dark:bg-[#121215]">
+            <div className="font-semibold text-[#18181B] dark:text-[#F4F4F5]">
               {lang === 'zh' ? '3. 加载已解压扩展' : '3. Load unpacked'}
             </div>
-            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '点击“加载已解压的扩展程序”，选择 postrouter-extension 文件夹。'
                 : 'Click Load unpacked and select the postrouter-extension folder.'}
             </p>
           </li>
-          <li className="rounded-lg bg-[#F8FAFC] p-3 dark:bg-[#0F172A]">
-            <div className="font-semibold text-[#101828] dark:text-[#F1F5F9]">
+          <li className="rounded-lg bg-[#FAFAFA] p-3 dark:bg-[#121215]">
+            <div className="font-semibold text-[#18181B] dark:text-[#F4F4F5]">
               {lang === 'zh' ? '4. 刷新并使用' : '4. Refresh & fill'}
             </div>
-            <p className="mt-1 text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '刷新本页后，在帖子编辑器的“2. 扩展打开并预填”一键启动。'
                 : 'Refresh PostRouter and click Tier 2 Open & Fill in any post editor.'}
@@ -149,11 +149,11 @@ export function ExtensionPage() {
 
       {!isAdmin ? (
         <Surface className="flex flex-col items-center justify-center p-10 text-center">
-          <Shield className="mb-2.5 h-6 w-6 text-[#667085] dark:text-[#94A3B8]" />
-          <h2 className="font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <Shield className="mb-2.5 h-6 w-6 text-[#71717A] dark:text-[#A1A1AA]" />
+          <h2 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.settings.adminOnlyTitle}
           </h2>
-          <p className="mt-1 max-w-sm text-xs text-[#667085] dark:text-[#94A3B8]">
+          <p className="mt-1 max-w-sm text-xs text-[#71717A] dark:text-[#A1A1AA]">
             {t.settings.adminOnlyDesc}
           </p>
         </Surface>
@@ -164,10 +164,10 @@ export function ExtensionPage() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.extension.selectorsTitle}
             </h2>
-            <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.extension.selectorsDesc}
             </p>
           </div>
@@ -182,10 +182,10 @@ export function ExtensionPage() {
             <Surface key={rec.id} className="p-4 flex flex-col">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+                  <div className="text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
                     {lang === 'zh' ? PLATFORM_SPECS[rec.platform].nativeName : PLATFORM_SPECS[rec.platform].name} — {rec.surface}
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <div className="mt-0.5 font-mono text-xs text-[#71717A] dark:text-[#A1A1AA]">
                     v{rec.version} · {rec.config.matchHosts.join(', ')}
                   </div>
                 </div>
@@ -193,8 +193,8 @@ export function ExtensionPage() {
                   {t.common.editJson}
                 </Button>
               </div>
-              <p className="mt-2 text-xs text-[#475467] dark:text-[#CBD5E1]">{rec.notes}</p>
-              <div className="mt-3 rounded-lg bg-[#F9FAFB] p-2.5 font-mono text-[11px] text-[#475467] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+              <p className="mt-2 text-xs text-[#52525B] dark:text-[#D4D4D8]">{rec.notes}</p>
+              <div className="mt-3 rounded-lg bg-[#FAF9F7] p-2.5 font-mono text-[12px] text-[#52525B] dark:bg-[#121215] dark:text-[#A1A1AA]">
                 {t.extension.fields} {Object.keys(rec.config.fields).join(', ')}
               </div>
             </Surface>
@@ -222,13 +222,13 @@ export function ExtensionPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.tasks.notes}
             </label>
             <Input value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               config_json
             </label>
             <Textarea

@@ -352,16 +352,16 @@ export function MediaLibraryPage() {
       {isDragging && !uploading && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/25 p-6 backdrop-blur-[2px] dark:bg-[#020617]/55"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#121215]/25 p-6 backdrop-blur-[2px] dark:bg-[#020617]/55"
         >
-          <div className="flex w-full max-w-md flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#2563EB] bg-white/95 px-8 py-12 text-center shadow-2xl dark:border-[#60A5FA] dark:bg-[#0F172A]/95">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]">
+          <div className="flex w-full max-w-md flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#D95833] bg-white/95 px-8 py-12 text-center shadow-2xl dark:border-[#F07C56] dark:bg-[#121215]/95">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/40 dark:text-[#F6A082]">
               <Upload className="h-7 w-7" />
             </div>
-            <p className="mt-4 text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <p className="mt-4 text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.media.dropzoneActiveTitle}
             </p>
-            <p className="mt-1 text-xs text-[#475467] dark:text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
               {t.media.dropzoneActiveHint}
             </p>
           </div>
@@ -410,9 +410,9 @@ export function MediaLibraryPage() {
         }
       />
 
-      <div className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-[#F8FAFC] px-4 py-3 text-xs text-[#475467] sm:flex-row sm:items-center sm:justify-between dark:border-[#1E293B] dark:bg-[#0F172A]/80 dark:text-[#CBD5E1]">
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E6E4E0] bg-[#FAFAFA] px-4 py-3 text-xs text-[#52525B] sm:flex-row sm:items-center sm:justify-between dark:border-[#27272A] dark:bg-[#121215]/80 dark:text-[#D4D4D8]">
         <div className="flex items-start gap-2.5">
-          <Video className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+          <Video className="mt-0.5 h-4 w-4 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
           <span>{t.media.externalVideoNote}</span>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -420,7 +420,7 @@ export function MediaLibraryPage() {
             href="https://studio.youtube.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+            className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
           >
             YouTube Studio
             <ExternalLink className="h-3 w-3" />
@@ -429,7 +429,7 @@ export function MediaLibraryPage() {
             href="https://member.bilibili.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+            className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
           >
             {lang === 'zh' ? 'B站创作中心' : 'Bilibili Creator'}
             <ExternalLink className="h-3 w-3" />
@@ -446,7 +446,7 @@ export function MediaLibraryPage() {
         </div>
       )}
 
-      <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 w-fit dark:bg-[#1E293B]">
+      <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 w-fit dark:bg-[#27272A]">
         <button
           type="button"
           onClick={() => {
@@ -456,8 +456,8 @@ export function MediaLibraryPage() {
           className={cn(
             'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
             tab === 'active'
-              ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+              ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+              : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
           )}
         >
           {t.media.activeTab} ({summary.activeCount})
@@ -471,8 +471,8 @@ export function MediaLibraryPage() {
           className={cn(
             'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
             tab === 'trash'
-              ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+              ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+              : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
           )}
         >
           {t.media.trashTab} ({summary.trashCount})
@@ -489,10 +489,10 @@ export function MediaLibraryPage() {
           className={cn(
             'group flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-5 text-center transition-colors sm:flex-row sm:justify-between sm:text-left',
             uploading
-              ? 'cursor-wait border-[#93C5FD] bg-[#EFF6FF]/60 dark:border-[#1E40AF] dark:bg-[#1E3A8A]/20'
+              ? 'cursor-wait border-[#F6A082] bg-[#FDF1EC]/60 dark:border-[#B03E1E] dark:bg-[#431A0F]/20'
               : isDragging
-                ? 'cursor-copy border-[#2563EB] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E3A8A]/30'
-                : 'cursor-pointer border-[#D0D5DD] bg-white hover:border-[#1D4ED8] hover:bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#111827] dark:hover:border-[#60A5FA] dark:hover:bg-[#1E293B]/60'
+                ? 'cursor-copy border-[#D95833] bg-[#FDF1EC] dark:border-[#F07C56] dark:bg-[#431A0F]/30'
+                : 'cursor-pointer border-[#D8D5CF] bg-white hover:border-[#C94B26] hover:bg-[#FAFAFA] dark:border-[#3F3F46] dark:bg-[#161619] dark:hover:border-[#F07C56] dark:hover:bg-[#27272A]/60'
           )}
         >
           <div className="flex flex-col items-center gap-2.5 sm:flex-row sm:gap-3">
@@ -500,8 +500,8 @@ export function MediaLibraryPage() {
               className={cn(
                 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors',
                 uploading || isDragging
-                  ? 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#1E3A8A]/50 dark:text-[#93C5FD]'
-                  : 'bg-[#F2F4F7] text-[#475467] group-hover:bg-[#EFF6FF] group-hover:text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#94A3B8] dark:group-hover:bg-[#1E3A8A]/40 dark:group-hover:text-[#93C5FD]'
+                  ? 'bg-[#DBEAFE] text-[#C94B26] dark:bg-[#431A0F]/50 dark:text-[#F6A082]'
+                  : 'bg-[#F0EEEA] text-[#52525B] group-hover:bg-[#FDF1EC] group-hover:text-[#B03E1E] dark:bg-[#27272A] dark:text-[#A1A1AA] dark:group-hover:bg-[#431A0F]/40 dark:group-hover:text-[#F6A082]'
               )}
             >
               {uploading ? (
@@ -511,10 +511,10 @@ export function MediaLibraryPage() {
               )}
             </div>
             <div>
-              <div className="text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <div className="text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 {uploading ? t.media.dropzoneUploading : t.media.dropzoneTitle}
               </div>
-              <div className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              <div className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 {t.media.dropzoneHint}
               </div>
             </div>
@@ -523,7 +523,7 @@ export function MediaLibraryPage() {
       )}
 
       {loading ? (
-        <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+        <Surface className="p-10 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]">
           {t.login.submitting}
         </Surface>
       ) : shown.length === 0 ? (
@@ -537,18 +537,18 @@ export function MediaLibraryPage() {
             className={cn(
               'group flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-14 text-center transition-colors',
               uploading
-                ? 'cursor-wait border-[#93C5FD] bg-[#EFF6FF]/60 dark:border-[#1E40AF] dark:bg-[#1E3A8A]/20'
+                ? 'cursor-wait border-[#F6A082] bg-[#FDF1EC]/60 dark:border-[#B03E1E] dark:bg-[#431A0F]/20'
                 : isDragging
-                  ? 'cursor-copy border-[#2563EB] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E3A8A]/30'
-                  : 'cursor-pointer border-[#D0D5DD] bg-white hover:border-[#1D4ED8] hover:bg-[#F8FAFC] dark:border-[#334155] dark:bg-[#111827] dark:hover:border-[#60A5FA] dark:hover:bg-[#1E293B]/60'
+                  ? 'cursor-copy border-[#D95833] bg-[#FDF1EC] dark:border-[#F07C56] dark:bg-[#431A0F]/30'
+                  : 'cursor-pointer border-[#D8D5CF] bg-white hover:border-[#C94B26] hover:bg-[#FAFAFA] dark:border-[#3F3F46] dark:bg-[#161619] dark:hover:border-[#F07C56] dark:hover:bg-[#27272A]/60'
             )}
           >
             <div
               className={cn(
                 'flex h-12 w-12 items-center justify-center rounded-xl transition-colors',
                 uploading || isDragging
-                  ? 'bg-[#DBEAFE] text-[#1D4ED8] dark:bg-[#1E3A8A]/50 dark:text-[#93C5FD]'
-                  : 'bg-[#F2F4F7] text-[#475467] group-hover:bg-[#EFF6FF] group-hover:text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#94A3B8] dark:group-hover:bg-[#1E3A8A]/40 dark:group-hover:text-[#93C5FD]'
+                  ? 'bg-[#DBEAFE] text-[#C94B26] dark:bg-[#431A0F]/50 dark:text-[#F6A082]'
+                  : 'bg-[#F0EEEA] text-[#52525B] group-hover:bg-[#FDF1EC] group-hover:text-[#B03E1E] dark:bg-[#27272A] dark:text-[#A1A1AA] dark:group-hover:bg-[#431A0F]/40 dark:group-hover:text-[#F6A082]'
               )}
             >
               {uploading ? (
@@ -557,18 +557,18 @@ export function MediaLibraryPage() {
                 <Upload className="h-6 w-6" />
               )}
             </div>
-            <p className="mt-4 text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+            <p className="mt-4 text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
               {uploading ? t.media.dropzoneUploading : t.media.dropzoneTitle}
             </p>
-            <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.media.dropzoneHint}
             </p>
-            <p className="mt-3 text-xs text-[#98A2B3] dark:text-[#64748B]">
+            <p className="mt-3 text-xs text-[#A1A1AA] dark:text-[#71717A]">
               {t.media.emptyActive}
             </p>
           </div>
         ) : (
-          <Surface className="p-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]">
+          <Surface className="p-10 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]">
             {isAdmin ? t.media.emptyTrash : t.media.emptyTrashMember}
           </Surface>
         )
@@ -587,14 +587,14 @@ export function MediaLibraryPage() {
 
             return (
               <Surface key={asset.id} className="overflow-hidden flex flex-col">
-                <div className="relative h-44 w-full overflow-hidden border-b border-[#E4E7EC] dark:border-[#1E293B]">
+                <div className="relative h-44 w-full overflow-hidden border-b border-[#E6E4E0] dark:border-[#27272A]">
                   {isExternal && !asset.previewUrl ? (
                     <div
                       className={cn(
                         'flex h-full w-full flex-col items-center justify-center gap-2',
                         asset.externalProvider === 'bilibili'
-                          ? 'bg-gradient-to-br from-[#FCE7F3] to-[#DBEAFE] text-[#0F172A] dark:from-[#831843]/40 dark:to-[#1E3A8A]/40 dark:text-[#F8FAFC]'
-                          : 'bg-gradient-to-br from-[#FEE2E2] to-[#F1F5F9] text-[#0F172A] dark:from-[#7F1D1D]/40 dark:to-[#1E293B] dark:text-[#F8FAFC]'
+                          ? 'bg-gradient-to-br from-[#FCE7F3] to-[#DBEAFE] text-[#121215] dark:from-[#831843]/40 dark:to-[#431A0F]/40 dark:text-[#FAFAFA]'
+                          : 'bg-gradient-to-br from-[#FEE2E2] to-[#F4F4F5] text-[#121215] dark:from-[#7F1D1D]/40 dark:to-[#27272A] dark:text-[#FAFAFA]'
                       )}
                     >
                       <Video className="h-7 w-7 opacity-80" />
@@ -617,7 +617,7 @@ export function MediaLibraryPage() {
                   {providerLabel && (
                     <span
                       className={cn(
-                        'absolute left-2.5 top-2.5 rounded px-2 py-0.5 text-[11px] font-semibold text-white shadow-xs',
+                        'absolute left-2.5 top-2.5 rounded px-2 py-0.5 text-[12px] font-semibold text-white shadow-xs',
                         asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
                       )}
                     >
@@ -625,27 +625,27 @@ export function MediaLibraryPage() {
                     </span>
                   )}
                   {durationText && (
-                    <span className="absolute bottom-2.5 right-2.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[11px] text-white tabular-nums">
+                    <span className="absolute bottom-2.5 right-2.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[12px] text-white tabular-nums">
                       {durationText}
                     </span>
                   )}
                 </div>
                 <div className="flex flex-1 flex-col p-4">
-                  <div className="truncate text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]">
+                  <div className="truncate text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
                     {asset.originalFilename}
                   </div>
-                  <div className="mt-1 font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                  <div className="mt-1 font-mono text-[12px] tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
                     {isExternal
                       ? `${t.media.externalBadge} · ${providerLabel}${durationText ? ` · ${durationText}` : ''}`
                       : `${asset.mediaType.toUpperCase()} · ${formatBytes(asset.byteSize)}${isAdmin ? ` · ${asset.storageProvider.toUpperCase()}` : ''}`}
                   </div>
                   {isExternal && asset.externalUrl ? (
-                    <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
+                    <div className="mt-1 truncate font-mono text-[12px] text-[#71717A] dark:text-[#71717A]">
                       {asset.externalUrl}
                     </div>
                   ) : (
                     isAdmin && (
-                      <div className="mt-1 truncate font-mono text-[11px] text-[#667085] dark:text-[#64748B]">
+                      <div className="mt-1 truncate font-mono text-[12px] text-[#71717A] dark:text-[#71717A]">
                         {asset.objectKey}
                       </div>
                     )
@@ -657,7 +657,7 @@ export function MediaLibraryPage() {
                         href={asset.externalUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D8D5CF] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3F3F46] hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                       >
                         <ExternalLink className="h-3 w-3" />
                         {t.media.openVideo}
@@ -668,7 +668,7 @@ export function MediaLibraryPage() {
                           await copyToClipboard(asset.externalUrl!);
                           notify(t.media.linkCopied, 'success');
                         }}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-[#D8D5CF] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3F3F46] hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                       >
                         <ClipboardCopy className="h-3 w-3" />
                         {t.media.copyLink}
@@ -676,8 +676,8 @@ export function MediaLibraryPage() {
                     </div>
                   )}
 
-                  <div className="mt-auto flex items-center justify-between border-t border-[#E4E7EC] pt-3 mt-3 dark:border-[#1E293B]">
-                    <span className="font-mono text-[11px] tabular-nums text-[#667085]">
+                  <div className="mt-auto flex items-center justify-between border-t border-[#E6E4E0] pt-3 mt-3 dark:border-[#27272A]">
+                    <span className="font-mono text-[12px] tabular-nums text-[#71717A]">
                       {tab === 'trash'
                         ? `${t.media.deleted} ${formatDateShort(asset.deletedAt)}`
                         : `${t.media.added} ${formatDateShort(asset.createdAt)}`}
@@ -695,7 +695,7 @@ export function MediaLibraryPage() {
                       <button
                         type="button"
                         onClick={() => void handleStatusChange(asset.id, 'restore')}
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer dark:text-[#60A5FA] dark:hover:bg-[#1E3A8A]/30"
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer dark:text-[#F07C56] dark:hover:bg-[#431A0F]/30"
                       >
                         <RotateCcw className="h-3 w-3" />
                         {t.media.restore}
@@ -737,7 +737,7 @@ export function MediaLibraryPage() {
               href="https://studio.youtube.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#101828] hover:border-[#DC2626] hover:text-[#DC2626] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs font-medium text-[#18181B] hover:border-[#DC2626] hover:text-[#DC2626] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               {t.media.uploadOnYoutube}
@@ -746,7 +746,7 @@ export function MediaLibraryPage() {
               href="https://member.bilibili.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs font-medium text-[#101828] hover:border-[#00A1D6] hover:text-[#00A1D6] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs font-medium text-[#18181B] hover:border-[#00A1D6] hover:text-[#00A1D6] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               {t.media.uploadOnBilibili}
@@ -755,13 +755,13 @@ export function MediaLibraryPage() {
 
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label className="text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.media.videoUrlLabel}
               </label>
               {detectedVideo && (
                 <span
                   className={cn(
-                    'rounded px-1.5 py-0.5 text-[11px] font-semibold text-white',
+                    'rounded px-1.5 py-0.5 text-[12px] font-semibold text-white',
                     detectedVideo.provider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
                   )}
                 >
@@ -782,7 +782,7 @@ export function MediaLibraryPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.media.videoTitleLabel}
             </label>
             <Input
@@ -794,7 +794,7 @@ export function MediaLibraryPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.media.videoDurationLabel}
             </label>
             <Input
@@ -817,7 +817,7 @@ export function MediaLibraryPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button
               type="button"
               variant="secondary"

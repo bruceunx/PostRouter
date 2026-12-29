@@ -21,7 +21,7 @@ export function PlatformsPage() {
         description={t.platforms.desc}
       />
 
-      <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 w-fit dark:bg-[#1E293B]">
+      <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 w-fit dark:bg-[#27272A]">
         {(['all', 'global', 'china'] as const).map((r) => (
           <button
             key={r}
@@ -30,8 +30,8 @@ export function PlatformsPage() {
             className={cn(
               'rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors',
               region === r
-                ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8]'
+                ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA]'
             )}
           >
             {r === 'all' ? t.platforms.allNine : t.common[r]}
@@ -43,32 +43,32 @@ export function PlatformsPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+              <tr className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]">
                 <th className="px-4 py-3">{t.platforms.colPlatform}</th>
                 <th className="px-4 py-3">{t.platforms.colLimits}</th>
                 <th className="px-4 py-3">{t.platforms.colTier2}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+            <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
               {platforms.map((key) => {
                 const spec = PLATFORM_SPECS[key];
                 return (
-                  <tr key={key} className="hover:bg-[#F9FAFB] align-top dark:hover:bg-[#1E293B]/40">
+                  <tr key={key} className="hover:bg-[#FAF9F7] align-top dark:hover:bg-[#27272A]/40">
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                      <div className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
                         {lang === 'zh' ? spec.nativeName : spec.name}
                       </div>
-                      <div className="text-xs text-[#667085] dark:text-[#64748B]">
+                      <div className="text-xs text-[#71717A] dark:text-[#71717A]">
                         {t.common[spec.region]} · {lang === 'zh' ? spec.name : spec.nativeName}
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums text-[#52525B] dark:text-[#D4D4D8] whitespace-nowrap">
                       {spec.titleLimit ? `${t.platforms.titleMax} ${spec.titleLimit}` : t.platforms.noTitle}
-                      <div className="text-[#667085] dark:text-[#64748B]">
+                      <div className="text-[#71717A] dark:text-[#71717A]">
                         {t.platforms.body} {spec.bodyLimit.toLocaleString()}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#475467] dark:text-[#CBD5E1]">
+                    <td className="px-4 py-3 text-xs text-[#52525B] dark:text-[#D4D4D8]">
                       {spec.extensionFillNote}
                     </td>
                   </tr>

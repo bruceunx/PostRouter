@@ -80,7 +80,7 @@ export function SyncedPostPreviewModal({
     >
       <div className="space-y-4">
         {thumb && (
-          <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A]">
+          <div className="overflow-hidden rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215]">
             <SafeImage
               src={thumb}
               alt={post.title}
@@ -91,9 +91,9 @@ export function SyncedPostPreviewModal({
         )}
 
         {/* Account & Dates */}
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3.5 text-xs sm:grid-cols-3 dark:border-[#334155] dark:bg-[#0F172A]">
+        <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3.5 text-xs sm:grid-cols-3 dark:border-[#3F3F46] dark:bg-[#121215]">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1 text-[#667085] dark:text-[#94A3B8]">
+            <div className="inline-flex items-center gap-1 text-[#71717A] dark:text-[#A1A1AA]">
               <User className="h-3.5 w-3.5" />
               <span>{lang === 'zh' ? '所属账号' : 'Account'}</span>
             </div>
@@ -124,10 +124,10 @@ export function SyncedPostPreviewModal({
                 ))}
               </Select>
             ) : (
-              <div className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <div className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
                 {label || (lang === 'zh' ? '未配置账号' : 'No account configured')}
                 {handle && (
-                  <span className="ml-1 font-mono font-normal text-[#667085] dark:text-[#94A3B8]">
+                  <span className="ml-1 font-mono font-normal text-[#71717A] dark:text-[#A1A1AA]">
                     {handle}
                   </span>
                 )}
@@ -136,11 +136,11 @@ export function SyncedPostPreviewModal({
           </div>
 
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1 text-[#667085] dark:text-[#94A3B8]">
+            <div className="inline-flex items-center gap-1 text-[#71717A] dark:text-[#A1A1AA]">
               <Calendar className="h-3.5 w-3.5" />
               <span>{lang === 'zh' ? '发布时间' : 'Published'}</span>
             </div>
-            <div className="font-mono tabular-nums font-medium text-[#101828] dark:text-[#F1F5F9]">
+            <div className="font-mono tabular-nums font-medium text-[#18181B] dark:text-[#F4F4F5]">
               {hasPublishedDate
                 ? `${formatDateShort(post.publishedAt)} (${formatDateTimeInTz(post.publishedAt, data.timezone)})`
                 : lang === 'zh'
@@ -150,11 +150,11 @@ export function SyncedPostPreviewModal({
           </div>
 
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1 text-[#667085] dark:text-[#94A3B8]">
+            <div className="inline-flex items-center gap-1 text-[#71717A] dark:text-[#A1A1AA]">
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{lang === 'zh' ? '最近同步' : 'Last Synced'}</span>
             </div>
-            <div className="font-mono tabular-nums text-[#475467] dark:text-[#CBD5E1]">
+            <div className="font-mono tabular-nums text-[#52525B] dark:text-[#D4D4D8]">
               {formatDateTimeInTz(post.syncedAt, data.timezone)}
             </div>
           </div>
@@ -162,15 +162,15 @@ export function SyncedPostPreviewModal({
 
         {/* Content Preview */}
         <div className="space-y-1.5">
-          <div className="text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+          <div className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
             {lang === 'zh' ? '内容预览' : 'Content Preview'}
           </div>
           {previewText ? (
-            <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#E4E7EC] bg-white p-4 text-sm leading-relaxed text-[#101828] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#E2E8F0]">
+            <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#E6E4E0] bg-white p-4 text-sm leading-relaxed text-[#18181B] dark:border-[#3F3F46] dark:bg-[#0C0C0E] dark:text-[#E4E4E7]">
               {previewText}
             </div>
           ) : (
-            <div className="rounded-lg border border-dashed border-[#D0D5DD] px-4 py-6 text-center text-xs text-[#667085] dark:border-[#334155] dark:text-[#94A3B8]">
+            <div className="rounded-lg border border-dashed border-[#D8D5CF] px-4 py-6 text-center text-xs text-[#71717A] dark:border-[#3F3F46] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '此同步条目暂无正文预览内容。'
                 : 'No body text preview was captured for this post.'}
@@ -180,41 +180,41 @@ export function SyncedPostPreviewModal({
 
         {/* Metrics Row */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">{lang === 'zh' ? '浏览' : 'Views'}</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+            <div className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">{lang === 'zh' ? '浏览' : 'Views'}</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
               {formatNumber(post.metrics.views)}
             </div>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">{lang === 'zh' ? '点赞' : 'Likes'}</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+            <div className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">{lang === 'zh' ? '点赞' : 'Likes'}</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
               {formatNumber(post.metrics.likes)}
             </div>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">{lang === 'zh' ? '评论' : 'Comments'}</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+            <div className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">{lang === 'zh' ? '评论' : 'Comments'}</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
               {formatNumber(post.metrics.comments)}
             </div>
           </div>
-          <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-            <div className="text-[11px] text-[#667085] dark:text-[#94A3B8]">{lang === 'zh' ? '转发' : 'Shares'}</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+          <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+            <div className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">{lang === 'zh' ? '转发' : 'Shares'}</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
               {formatNumber(post.metrics.shares)}
             </div>
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
           <div className="flex flex-wrap items-center gap-2">
             {post.externalUrl && (
               <a
                 href={post.externalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#C94B26] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#B03E1E]"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 {lang === 'zh' ? '打开原帖' : 'Open Live Post'}

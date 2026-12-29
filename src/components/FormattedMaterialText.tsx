@@ -30,7 +30,7 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
 
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
       nodes.push(
-        <strong key={key} className="font-semibold text-[#101828] dark:text-[#F8FAFC]">
+        <strong key={key} className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
           {token.slice(2, -2)}
         </strong>
       );
@@ -44,7 +44,7 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="rounded bg-[#E4E7EC]/70 px-1.5 py-0.5 font-mono text-[0.85em] text-[#101828] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+          className="rounded bg-[#E6E4E0]/70 px-1.5 py-0.5 font-mono text-[0.85em] text-[#18181B] dark:bg-[#27272A] dark:text-[#FAFAFA]"
         >
           {token.slice(1, -1)}
         </code>
@@ -59,7 +59,7 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[#1D4ED8] underline underline-offset-2 hover:text-[#1E40AF] dark:text-[#60A5FA] dark:hover:text-[#93C5FD]"
+            className="font-medium text-[#C94B26] underline underline-offset-2 hover:text-[#B03E1E] dark:text-[#F07C56] dark:hover:text-[#F6A082]"
           >
             {linkMatch[1]}
           </a>
@@ -78,7 +78,7 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="break-all text-[#1D4ED8] underline underline-offset-2 hover:text-[#1E40AF] dark:text-[#60A5FA] dark:hover:text-[#93C5FD]"
+              className="break-all text-[#C94B26] underline underline-offset-2 hover:text-[#B03E1E] dark:text-[#F07C56] dark:hover:text-[#F6A082]"
             >
               {cleaned}
             </a>
@@ -90,7 +90,7 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
       }
     } else if (token.startsWith('#')) {
       nodes.push(
-        <span key={key} className="font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+        <span key={key} className="font-medium text-[#C94B26] dark:text-[#F07C56]">
           {token}
         </span>
       );
@@ -154,7 +154,7 @@ export function FormattedMaterialPreview({
   return (
     <p
       className={cn(
-        'line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-[#475467] dark:text-[#CBD5E1]',
+        'line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-[#52525B] dark:text-[#D4D4D8]',
         className
       )}
     >
@@ -196,14 +196,14 @@ export function FormattedMaterialContent({
       blocks.push(
         <div
           key={`code-${i}`}
-          className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#101828] dark:border-[#334155] dark:bg-[#020617]"
+          className="overflow-hidden rounded-lg border border-[#E6E4E0] bg-[#18181B] dark:border-[#3F3F46] dark:bg-[#020617]"
         >
           {lang && (
-            <div className="border-b border-[#1E293B] px-3 py-1 font-mono text-[11px] text-[#94A3B8]">
+            <div className="border-b border-[#27272A] px-3 py-1 font-mono text-[12px] text-[#A1A1AA]">
               {lang}
             </div>
           )}
-          <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[#F8FAFC]">
+          <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[#FAFAFA]">
             <code>{codeLines.join('\n')}</code>
           </pre>
         </div>
@@ -213,7 +213,7 @@ export function FormattedMaterialContent({
 
     // 2. Horizontal rule
     if (/^-{3,}$|^\*{3,}$/.test(trimmed)) {
-      blocks.push(<hr key={`hr-${i}`} className="my-1 border-[#E4E7EC] dark:border-[#334155]" />);
+      blocks.push(<hr key={`hr-${i}`} className="my-1 border-[#E6E4E0] dark:border-[#3F3F46]" />);
       i += 1;
       continue;
     }
@@ -225,10 +225,10 @@ export function FormattedMaterialContent({
       const body = headingMatch[2];
       const cls =
         level === 1
-          ? 'text-base font-bold text-[#101828] dark:text-[#F8FAFC]'
+          ? 'text-base font-bold text-[#18181B] dark:text-[#FAFAFA]'
           : level === 2
-            ? 'text-[15px] font-semibold text-[#101828] dark:text-[#F8FAFC]'
-            : 'text-sm font-semibold text-[#101828] dark:text-[#F1F5F9]';
+            ? 'text-[15px] font-semibold text-[#18181B] dark:text-[#FAFAFA]'
+            : 'text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]';
       blocks.push(
         <h4 key={`h-${i}`} className={cn('font-display leading-snug', cls)}>
           {renderInlineTokens(body, `h-${i}`)}
@@ -249,7 +249,7 @@ export function FormattedMaterialContent({
       blocks.push(
         <blockquote
           key={`bq-${start}`}
-          className="rounded-lg border border-[#E4E7EC] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#344054] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1]"
+          className="rounded-lg border border-[#E6E4E0] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#3F3F46] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8]"
         >
           {renderMultilineInline(quoteLines, `bq-${start}`)}
         </blockquote>
@@ -278,7 +278,7 @@ export function FormattedMaterialContent({
         <ListTag
           key={`list-${start}`}
           className={cn(
-            'space-y-1.5 pl-5 text-sm leading-relaxed text-[#344054] dark:text-[#E2E8F0]',
+            'space-y-1.5 pl-5 text-sm leading-relaxed text-[#3F3F46] dark:text-[#E4E4E7]',
             isOrdered ? 'list-decimal tabular-nums' : 'list-disc'
           )}
         >
@@ -312,23 +312,23 @@ export function FormattedMaterialContent({
         blocks.push(
           <div
             key={`tbl-${start}`}
-            className="overflow-x-auto rounded-lg border border-[#E4E7EC] bg-white dark:border-[#334155] dark:bg-[#0F172A]"
+            className="overflow-x-auto rounded-lg border border-[#E6E4E0] bg-white dark:border-[#3F3F46] dark:bg-[#121215]"
           >
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#1E293B]">
+                <tr className="border-b border-[#E6E4E0] bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#27272A]">
                   {headerRow.map((cell, cIdx) => (
-                    <th key={cIdx} className="px-3 py-2 font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                    <th key={cIdx} className="px-3 py-2 font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                       {renderInlineTokens(cell, `th-${start}-${cIdx}`)}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+              <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
                 {bodyRows.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx} className="px-3 py-2 text-[#344054] dark:text-[#CBD5E1]">
+                      <td key={cIdx} className="px-3 py-2 text-[#3F3F46] dark:text-[#D4D4D8]">
                         {renderInlineTokens(cell, `td-${start}-${rIdx}-${cIdx}`)}
                       </td>
                     ))}
@@ -364,7 +364,7 @@ export function FormattedMaterialContent({
 
     if (paraLines.length > 0) {
       blocks.push(
-        <p key={`p-${start}`} className="text-sm leading-relaxed text-[#344054] dark:text-[#E2E8F0]">
+        <p key={`p-${start}`} className="text-sm leading-relaxed text-[#3F3F46] dark:text-[#E4E4E7]">
           {renderMultilineInline(paraLines, `p-${start}`)}
         </p>
       );

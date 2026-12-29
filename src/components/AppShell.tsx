@@ -121,10 +121,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const groups: NavItem['group'][] = ['workspace', 'distribution', 'system'];
 
   return (
-    <div className="flex min-h-screen bg-[#F7F8FA] text-[#101828] dark:bg-[#0B0F17] dark:text-[#F1F5F9]">
+    <div className="flex min-h-screen bg-[#F4F3F1] text-[#18181B] dark:bg-[#0C0C0E] dark:text-[#F4F4F5]">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#0F172A]/40 lg:hidden"
+          className="fixed inset-0 z-40 bg-[#121215]/40 lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -133,11 +133,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Left Sidebar (248px) */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col border-r border-[#E4E7EC] bg-white transition-transform duration-200 dark:border-[#1E293B] dark:bg-[#0F172A] lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col border-r border-[#E6E4E0] bg-white transition-transform duration-200 dark:border-[#27272A] dark:bg-[#121215] lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-[#E4E7EC] px-5 dark:border-[#1E293B]">
+        <div className="flex h-16 items-center justify-between border-b border-[#E6E4E0] px-5 dark:border-[#27272A]">
           <Link
             to="/dashboard"
             onClick={() => setSidebarOpen(false)}
@@ -149,7 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label={t.nav.closeNav}
-            className="rounded-lg p-1 text-[#667085] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+            className="rounded-lg p-1 text-[#71717A] hover:bg-[#F0EEEA] lg:hidden dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -158,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
           {groups.map((group) => (
             <div key={group}>
-              <div className="mb-1.5 px-2.5 text-xs font-medium text-[#667085] dark:text-[#64748B]">
+              <div className="mb-1.5 px-2.5 text-xs font-medium text-[#71717A] dark:text-[#71717A]">
                 {t.nav[group]}
               </div>
               <ul className="space-y-0.5">
@@ -176,8 +176,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className={cn(
                           'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium whitespace-nowrap transition-colors',
                           isActive
-                            ? 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]'
-                            : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]'
+                            ? 'bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/45 dark:text-[#F6A082]'
+                            : 'text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]'
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
@@ -192,39 +192,39 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         {/* Bottom Profile, Language, Theme & Sign Out Controls */}
-        <div className="border-t border-[#E4E7EC] p-3 dark:border-[#1E293B]">
+        <div className="border-t border-[#E6E4E0] p-3 dark:border-[#27272A]">
           <Link
             to="/settings"
             onClick={() => setSidebarOpen(false)}
-            className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-[#F2F4F7] dark:hover:bg-[#1E293B]"
+            className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-[#F0EEEA] dark:hover:bg-[#27272A]"
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <SafeImage
                 src={user?.image || AVATAR_ASSET}
                 fallbackSrc={AVATAR_ASSET}
                 alt={user?.name || data.ownerName}
-                className="h-8 w-8 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+                className="h-8 w-8 rounded-full border border-[#E6E4E0] shrink-0 dark:border-[#3F3F46]"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <span className="truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
                     {user?.name || data.ownerName}
                   </span>
                 </div>
-                <div className="truncate text-xs text-[#667085] dark:text-[#64748B]">
+                <div className="truncate text-xs text-[#71717A] dark:text-[#71717A]">
                   {isAdmin ? t.settings.roleAdmin : t.settings.roleMember} · {user?.email || data.ownerRole}
                 </div>
               </div>
             </div>
           </Link>
-          <div className="mt-1 flex items-center justify-between gap-1 border-t border-[#E4E7EC]/70 px-1 pt-2 dark:border-[#1E293B]">
+          <div className="mt-1 flex items-center justify-between gap-1 border-t border-[#E6E4E0]/70 px-1 pt-2 dark:border-[#27272A]">
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={toggleLang}
                 aria-label="Switch language"
                 title={lang === 'en' ? '切换到中文' : 'Switch to English'}
-                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
               >
                 <Languages className="h-3.5 w-3.5" />
                 <span>{lang === 'en' ? '中' : 'EN'}</span>
@@ -233,7 +233,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'dark' ? t.nav.switchToLight : t.nav.switchToDark}
-                className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+                className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#F0EEEA] hover:text-[#18181B] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F4F4F5]"
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
@@ -241,7 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#450A0A]/40 dark:hover:text-[#FCA5A5]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#450A0A]/40 dark:hover:text-[#FCA5A5]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{t.nav.signOut}</span>
@@ -252,13 +252,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-[#E4E7EC] bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-[#1E293B] dark:bg-[#0F172A]/95">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-[#E6E4E0] bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-[#27272A] dark:bg-[#121215]/95">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label={t.nav.openNav}
-              className="rounded-lg p-2 text-[#475467] hover:bg-[#F2F4F7] lg:hidden dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+              className="rounded-lg p-2 text-[#52525B] hover:bg-[#F0EEEA] lg:hidden dark:text-[#A1A1AA] dark:hover:bg-[#27272A]"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -267,12 +267,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <>
                   <Link
                     to="/projects"
-                    className="shrink-0 whitespace-nowrap font-medium text-[#667085] transition-colors hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+                    className="shrink-0 whitespace-nowrap font-medium text-[#71717A] transition-colors hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA]"
                   >
                     {t.nav.projects}
                   </Link>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#98A2B3] dark:text-[#475569]" />
-                  <span className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#A1A1AA] dark:text-[#475569]" />
+                  <span className="truncate font-medium text-[#18181B] dark:text-[#FAFAFA]">
                     {activeProject?.name ?? t.projects.notFound}
                   </span>
                 </>
@@ -280,17 +280,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <>
                   <Link
                     to="/analytics"
-                    className="shrink-0 whitespace-nowrap font-medium text-[#667085] transition-colors hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+                    className="shrink-0 whitespace-nowrap font-medium text-[#71717A] transition-colors hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA]"
                   >
                     {t.nav.analytics}
                   </Link>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#98A2B3] dark:text-[#475569]" />
-                  <span className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#A1A1AA] dark:text-[#475569]" />
+                  <span className="truncate font-medium text-[#18181B] dark:text-[#FAFAFA]">
                     {activeAnalyticsSite?.name ?? (analyticsSitesQuery.isLoading ? '…' : t.analytics.siteNotFound)}
                   </span>
                 </>
               ) : (
-                <span className="truncate font-medium text-[#101828] whitespace-nowrap dark:text-[#F8FAFC]">
+                <span className="truncate font-medium text-[#18181B] whitespace-nowrap dark:text-[#FAFAFA]">
                   {breadcrumbLabel}
                 </span>
               )}
@@ -324,13 +324,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={cn(
                 'flex w-full items-start justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm shadow-lg transition-all',
                 toast.tone === 'success' &&
-                  'border-[#BBF7D0] bg-white text-[#14532D] dark:border-[#166534] dark:bg-[#0F172A] dark:text-[#86EFAC]',
+                  'border-[#BBF7D0] bg-white text-[#14532D] dark:border-[#166534] dark:bg-[#121215] dark:text-[#86EFAC]',
                 toast.tone === 'warning' &&
-                  'border-[#FDE68A] bg-white text-[#92400E] dark:border-[#854D0E] dark:bg-[#0F172A] dark:text-[#FCD34D]',
+                  'border-[#FDE68A] bg-white text-[#92400E] dark:border-[#854D0E] dark:bg-[#121215] dark:text-[#FCD34D]',
                 toast.tone === 'error' &&
-                  'border-[#FECACA] bg-white text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#0F172A] dark:text-[#FCA5A5]',
+                  'border-[#FECACA] bg-white text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#121215] dark:text-[#FCA5A5]',
                 toast.tone === 'neutral' &&
-                  'border-[#E4E7EC] bg-white text-[#101828] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]'
+                  'border-[#E6E4E0] bg-white text-[#18181B] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#F4F4F5]'
               )}
             >
               <span className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-snug">

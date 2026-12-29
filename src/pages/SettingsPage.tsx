@@ -502,20 +502,20 @@ export function SettingsPage() {
 
       {/* Account Profile & Avatar */}
       <Surface className="p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
           <div>
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.settings.accountProfileTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.settings.accountProfileDesc}
             </p>
           </div>
           <span
             className={
               isAdmin
-                ? 'inline-flex items-center gap-1.5 rounded-md bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] dark:bg-[#1E3A8A]/35 dark:text-[#93C5FD]'
-                : 'inline-flex items-center gap-1.5 rounded-md bg-[#F2F4F7] px-2.5 py-1 text-xs font-medium text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]'
+                ? 'inline-flex items-center gap-1.5 rounded-md bg-[#FDF1EC] px-2.5 py-1 text-xs font-medium text-[#B03E1E] dark:bg-[#431A0F]/35 dark:text-[#F6A082]'
+                : 'inline-flex items-center gap-1.5 rounded-md bg-[#F0EEEA] px-2.5 py-1 text-xs font-medium text-[#52525B] dark:bg-[#27272A] dark:text-[#D4D4D8]'
             }
           >
             <Shield className="h-3.5 w-3.5" />
@@ -529,7 +529,7 @@ export function SettingsPage() {
               src={previewAvatar}
               fallbackSrc={AVATAR_ASSET}
               alt={profileName || user?.name || 'User avatar'}
-              className="h-16 w-16 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+              className="h-16 w-16 rounded-full border border-[#E6E4E0] shrink-0 dark:border-[#3F3F46]"
             />
             <div className="flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -576,7 +576,7 @@ export function SettingsPage() {
                     : t.settings.avatarUrlPlaceholder
                 }
               />
-              <p className="text-[11px] text-[#667085] dark:text-[#64748B]">
+              <p className="text-[12px] text-[#71717A] dark:text-[#71717A]">
                 {t.settings.avatarHint}
               </p>
             </div>
@@ -584,7 +584,7 @@ export function SettingsPage() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.displayName}
               </label>
               <Input
@@ -595,13 +595,13 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.emailLabel}
               </label>
               <Input
                 value={user?.email || ''}
                 readOnly
-                className="bg-[#F9FAFB] text-[#667085] dark:bg-[#0B0F17] dark:text-[#94A3B8]"
+                className="bg-[#FAF9F7] text-[#71717A] dark:bg-[#0C0C0E] dark:text-[#A1A1AA]"
               />
             </div>
           </div>
@@ -625,8 +625,8 @@ export function SettingsPage() {
 
       {/* Workspace Preferences */}
       <Surface className="p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
-          <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
+          <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.settings.profileTitle}
           </h2>
           <div className="flex items-center gap-2">
@@ -640,25 +640,25 @@ export function SettingsPage() {
         </div>
         <form onSubmit={handleSaveWorkspace} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.settings.workspaceName}
             </label>
             <Input value={wsName} onChange={(e) => setWsName(e.target.value)} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.settings.yourName}
             </label>
             <Input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.settings.role}
             </label>
             <Input value={ownerRole} onChange={(e) => setOwnerRole(e.target.value)} />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.settings.timezone}
             </label>
             <Select
@@ -682,15 +682,15 @@ export function SettingsPage() {
 
       {/* AI Model Setup (stored encrypted per workspace on the server) */}
       <Surface className="p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E4E7EC] pb-3 dark:border-[#1E293B]">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
           <div>
             <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <Cpu className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />
+              <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {t.settings.aiSetupTitle}
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.settings.aiSetupDesc}
             </p>
           </div>
@@ -700,7 +700,7 @@ export function SettingsPage() {
               {t.settings.aiStatusConfigured} · <span className="font-mono">{aiSettings.model}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F2F4F7] px-2.5 py-1 text-xs font-medium text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F0EEEA] px-2.5 py-1 text-xs font-medium text-[#52525B] dark:bg-[#27272A] dark:text-[#D4D4D8]">
               {aiSettingsLoading ? (lang === 'zh' ? '加载中...' : 'Loading...') : t.settings.aiStatusNotConfigured}
             </span>
           )}
@@ -709,7 +709,7 @@ export function SettingsPage() {
         <form onSubmit={handleSaveAiModelSettings} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.aiProvider}
               </label>
               <Select
@@ -728,7 +728,7 @@ export function SettingsPage() {
 
             {aiSuggestedModels.length > 0 && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                   {t.settings.aiModelPreset}
                 </label>
                 <Select
@@ -754,7 +754,7 @@ export function SettingsPage() {
             )}
 
             <div className={aiSuggestedModels.length === 0 ? 'sm:col-span-1 lg:col-span-2' : ''}>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.aiModelId}
               </label>
               <Input
@@ -773,7 +773,7 @@ export function SettingsPage() {
 
           {aiProvider === 'custom' ? (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.aiEndpointUrl}
               </label>
               <Input
@@ -788,14 +788,14 @@ export function SettingsPage() {
                 maxLength={500}
                 required
               />
-              <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
+              <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#71717A]">
                 {t.settings.aiEndpointHint}
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-[11px] text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+            <div className="rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-[12px] text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]">
               {t.settings.aiEndpointUrl}:{' '}
-              <code className="font-mono text-[#344054] dark:text-[#E2E8F0]">
+              <code className="font-mono text-[#3F3F46] dark:text-[#E4E4E7]">
                 {AI_PROVIDER_PRESETS[aiProvider].endpointUrl}
               </code>
             </div>
@@ -803,11 +803,11 @@ export function SettingsPage() {
 
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.settings.aiApiKey}
               </label>
               {aiSettings.hasApiKey && aiSettings.apiKeyMasked && (
-                <span className="font-mono text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                <span className="font-mono text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
                   {aiSettings.apiKeyMasked}
                 </span>
               )}
@@ -833,12 +833,12 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => setShowAiApiKey((v) => !v)}
                 aria-label={showAiApiKey ? 'Hide API key' : 'Show API key'}
-                className="absolute inset-y-0 right-2 flex items-center px-1.5 text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9] cursor-pointer"
+                className="absolute inset-y-0 right-2 flex items-center px-1.5 text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5] cursor-pointer"
               >
                 {showAiApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
+            <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#71717A]">
               {t.settings.aiApiKeyHint}
             </p>
           </div>
@@ -921,18 +921,18 @@ export function SettingsPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Puzzle className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <Puzzle className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />
+              <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {lang === 'zh' ? '浏览器扩展（PostRouter Open & Fill）' : 'Browser Extension (PostRouter Open & Fill)'}
               </h2>
               {extVersion && (
-                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
+                <span className="inline-flex items-center gap-1 rounded border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-[12px] font-medium text-[#15803D] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]">
                   <CheckCircle2 className="h-3 w-3" />
                   {lang === 'zh' ? `已连接 v${extVersion}` : `Connected v${extVersion}`}
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '下载 Chrome 扩展（MV3），在各平台创作者页面自动预填文案与媒体文件并同步已发布内容。解压后在 chrome://extensions 中开启开发者模式并加载已解压的文件夹。'
                 : 'Download the Chrome extension (MV3) to auto-fill drafts and media and sync published posts from creator pages. Unzip, enable Developer mode at chrome://extensions, and click Load unpacked.'}
@@ -942,7 +942,7 @@ export function SettingsPage() {
             {isAdmin && (
               <Link
                 to="/extension"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-2 text-xs font-medium text-[#344054] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-3 py-2 text-xs font-medium text-[#3F3F46] transition-colors hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
               >
                 {lang === 'zh' ? '扩展配置' : 'Extension Setup'}
               </Link>
@@ -950,7 +950,7 @@ export function SettingsPage() {
             <a
               href="/api/extension/download"
               download="postrouter-extension.zip"
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#1E40AF] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#C94B26] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
             >
               <Download className="h-3.5 w-3.5" />
               {lang === 'zh' ? '下载扩展 (.zip)' : 'Download Extension (.zip)'}
@@ -961,12 +961,12 @@ export function SettingsPage() {
 
       {/* Connected Social Accounts */}
       <Surface className="overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E4E0] px-5 py-4 dark:border-[#27272A]">
           <div>
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.settings.accountsTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {lang === 'zh'
                 ? '同一平台支持添加多个账号，点击编辑可修改名称、Handle 和自定义同步链接。'
                 : 'Add multiple accounts per platform and edit names, handles, or custom sync page URLs.'}
@@ -980,7 +980,7 @@ export function SettingsPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+              <tr className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]">
                 <th className="px-5 py-3">{t.settings.colPlatform}</th>
                 <th className="px-4 py-3">{t.settings.colAccount}</th>
                 <th className="px-4 py-3">{t.settings.colAuthMode}</th>
@@ -989,24 +989,24 @@ export function SettingsPage() {
                 <th className="px-5 py-3 text-right">{lang === 'zh' ? '操作' : 'Actions'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+            <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
               {data.accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#667085] dark:text-[#94A3B8]">
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#71717A] dark:text-[#A1A1AA]">
                     {lang === 'zh' ? '尚未添加社交账号，点击右上角“添加账号”开始。' : 'No accounts added yet. Click "Add Account" above to get started.'}
                   </td>
                 </tr>
               ) : (
                 data.accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
-                    <td className="px-5 py-3 font-medium text-[#101828] dark:text-[#F1F5F9] whitespace-nowrap">
+                  <tr key={acc.id} className="hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/40">
+                    <td className="px-5 py-3 font-medium text-[#18181B] dark:text-[#F4F4F5] whitespace-nowrap">
                       {lang === 'zh' ? PLATFORM_SPECS[acc.platform].nativeName : PLATFORM_SPECS[acc.platform].name}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="text-sm text-[#101828] dark:text-[#E2E8F0]">{acc.displayName}</div>
-                      <div className="font-mono text-xs text-[#667085] dark:text-[#64748B]">{acc.handle}</div>
+                      <div className="text-sm text-[#18181B] dark:text-[#E4E4E7]">{acc.displayName}</div>
+                      <div className="font-mono text-xs text-[#71717A] dark:text-[#71717A]">{acc.handle}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
+                    <td className="px-4 py-3 text-xs text-[#52525B] dark:text-[#D4D4D8] whitespace-nowrap">
                       {t.common.extension}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -1014,13 +1014,13 @@ export function SettingsPage() {
                         href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E6E4E0] bg-[#FAF9F7] px-2 py-1 text-xs font-medium text-[#3F3F46] transition-colors hover:border-[#C94B26] hover:text-[#C94B26] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8] dark:hover:border-[#F07C56] dark:hover:text-[#F07C56]"
                       >
                         <span>{lang === 'zh' ? '打开' : 'Open'}</span>
                         <ExternalLink className="h-3 w-3 opacity-70" />
                       </a>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap">
+                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA] whitespace-nowrap">
                       {acc.lastSyncedAt
                         ? formatDateTimeInTz(acc.lastSyncedAt, data.timezone)
                         : t.common.never}
@@ -1031,7 +1031,7 @@ export function SettingsPage() {
                           type="button"
                           onClick={() => openEditAccountModal(acc)}
                           aria-label={`Edit ${acc.displayName}`}
-                          className="rounded-md p-1.5 text-[#475467] hover:bg-[#F2F4F7] hover:text-[#1D4ED8] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#60A5FA]"
+                          className="rounded-md p-1.5 text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#C94B26] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F07C56]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -1070,7 +1070,7 @@ export function SettingsPage() {
       >
         <form onSubmit={handleSaveAccount} noValidate className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.settings.colPlatform}
             </label>
             <Select
@@ -1088,7 +1088,7 @@ export function SettingsPage() {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {lang === 'zh' ? '账号显示名称' : 'Display Name'}
               </label>
               <Input
@@ -1099,7 +1099,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {lang === 'zh' ? 'Handle / 用户名' : 'Handle / Username'}
               </label>
               <Input
@@ -1112,7 +1112,7 @@ export function SettingsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {lang === 'zh' ? '自定义主页链接（可选）' : 'Profile URL (optional)'}
             </label>
             <Input
@@ -1123,7 +1123,7 @@ export function SettingsPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {lang === 'zh' ? '自定义同步/创作者页链接（可选）' : 'Custom Sync / Creator URL (optional)'}
             </label>
             <Input
@@ -1131,7 +1131,7 @@ export function SettingsPage() {
               onChange={(e) => setAccCreatorUrl(e.target.value)}
               placeholder={getPlatformSyncUrl(accPlatform, accHandle, null)}
             />
-            <p className="mt-1 text-[11px] text-[#667085] dark:text-[#64748B]">
+            <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#71717A]">
               {lang === 'zh'
                 ? '留空将自动使用平台默认同步页面。'
                 : 'Leave blank to use the default platform sync page.'}
@@ -1147,7 +1147,7 @@ export function SettingsPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <div>
               {editingAccount &&
                 (confirmDeleteAccount ? (
@@ -1211,29 +1211,29 @@ export function SettingsPage() {
 
       {/* Admin-only Auth Access Controls (server-gated via /api/admin/demo-access & /api/admin/signup-access) */}
       {isAdmin && (demoAccess || signupAccess) && (
-        <Surface className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+        <Surface className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
           {demoAccess && (
             <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                  <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  <Shield className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />
+                  <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                     {t.settings.demoAccessTitle}
                   </h2>
                   <span
                     className={
                       demoAccess.enabled
-                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
-                        : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
+                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[12px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+                        : 'inline-flex items-center rounded px-2 py-0.5 text-[12px] font-medium bg-[#F0EEEA] text-[#52525B] border border-[#E6E4E0] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#A1A1AA]'
                     }
                   >
                     {demoAccess.enabled ? t.settings.demoAccessEnabled : t.settings.demoAccessDisabled}
                   </span>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                   {t.settings.demoAccessDesc}
                 </p>
-                <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#667085] dark:text-[#64748B]">
+                <div className="flex flex-wrap items-center gap-x-2 text-[12px] text-[#71717A] dark:text-[#71717A]">
                   <span className="font-mono">{demoAccess.demoEmail}</span>
                   {demoAccess.updatedAt && (
                     <>
@@ -1247,7 +1247,7 @@ export function SettingsPage() {
                   )}
                 </div>
                 {demoAccess.enabled && user?.email.toLowerCase() === demoAccess.demoEmail.toLowerCase() && (
-                  <p className="text-[11px] text-[#B45309] dark:text-[#FBBF24]">
+                  <p className="text-[12px] text-[#B45309] dark:text-[#FBBF24]">
                     {t.settings.demoAccessSelfWarn}
                   </p>
                 )}
@@ -1287,15 +1287,15 @@ export function SettingsPage() {
             <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Shield className="h-4 w-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                  <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  <Shield className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />
+                  <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                     {t.settings.signupAccessTitle}
                   </h2>
                   <span
                     className={
                       signupAccess.enabled
-                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
-                        : 'inline-flex items-center rounded px-2 py-0.5 text-[11px] font-medium bg-[#F2F4F7] text-[#475467] border border-[#E4E7EC] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]'
+                        ? 'inline-flex items-center rounded px-2 py-0.5 text-[12px] font-medium bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] dark:border-[#166534] dark:bg-[#052E16]/40 dark:text-[#4ADE80]'
+                        : 'inline-flex items-center rounded px-2 py-0.5 text-[12px] font-medium bg-[#F0EEEA] text-[#52525B] border border-[#E6E4E0] dark:border-[#3F3F46] dark:bg-[#27272A] dark:text-[#A1A1AA]'
                     }
                   >
                     {signupAccess.enabled
@@ -1303,11 +1303,11 @@ export function SettingsPage() {
                       : t.settings.signupAccessDisabled}
                   </span>
                 </div>
-                <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+                <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                   {t.settings.signupAccessDesc}
                 </p>
                 {signupAccess.updatedAt && (
-                  <p className="font-mono text-[11px] tabular-nums text-[#667085] dark:text-[#64748B]">
+                  <p className="font-mono text-[12px] tabular-nums text-[#71717A] dark:text-[#71717A]">
                     {t.settings.demoAccessLastUpdated}{' '}
                     {formatDateTimeInTz(signupAccess.updatedAt, data.timezone)}
                     {signupAccess.updatedBy ? ` (${signupAccess.updatedBy})` : ''}
@@ -1347,42 +1347,42 @@ export function SettingsPage() {
       {/* Admin-only Team Roles & Access */}
       {isAdmin && adminUsers.length > 0 && (
         <Surface className="overflow-hidden">
-          <div className="border-b border-[#E4E7EC] px-5 py-4 dark:border-[#1E293B]">
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <div className="border-b border-[#E6E4E0] px-5 py-4 dark:border-[#27272A]">
+            <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.settings.usersTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {t.settings.usersDesc}
             </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]">
+                <tr className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]">
                   <th className="px-5 py-3">{t.settings.colUser}</th>
                   <th className="px-4 py-3">{t.settings.emailLabel}</th>
                   <th className="px-5 py-3 text-right">{t.settings.colRole}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+              <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
                 {adminUsers.map((entry) => {
                   const isSelf = entry.id === user?.id;
                   return (
-                    <tr key={entry.id} className="hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40">
+                    <tr key={entry.id} className="hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/40">
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-2.5">
                           <SafeImage
                             src={entry.image || AVATAR_ASSET}
                             fallbackSrc={AVATAR_ASSET}
                             alt={entry.name}
-                            className="h-7 w-7 rounded-full border border-[#E4E7EC] shrink-0 dark:border-[#334155]"
+                            className="h-7 w-7 rounded-full border border-[#E6E4E0] shrink-0 dark:border-[#3F3F46]"
                           />
-                          <span className="font-medium text-[#101828] dark:text-[#F1F5F9]">
+                          <span className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
                             {entry.name}
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[#667085] dark:text-[#94A3B8]">
+                      <td className="px-4 py-3 font-mono text-xs text-[#71717A] dark:text-[#A1A1AA]">
                         {entry.email}
                       </td>
                       <td className="px-5 py-3 text-right">
@@ -1410,10 +1410,10 @@ export function SettingsPage() {
       {isAdmin && adminStack && (
         <Surface className="p-5">
           <div className="mb-3">
-            <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+            <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.settings.cfTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
               {adminStack.files.map((file, idx) => (
                 <span key={file}>
                   {idx > 0 && ' · '}
@@ -1423,31 +1423,31 @@ export function SettingsPage() {
             </p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfDatabase}</div>
-              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.database.provider}</div>
-              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+            <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+              <div className="text-[#71717A] dark:text-[#A1A1AA]">{t.settings.cfDatabase}</div>
+              <div className="mt-1 font-semibold text-[#18181B] dark:text-[#F4F4F5]">{adminStack.database.provider}</div>
+              <div className="mt-0.5 font-mono text-[12px] text-[#71717A]">
                 binding: {adminStack.database.binding} · {adminStack.database.name}
               </div>
             </div>
-            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfMedia}</div>
-              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.media.provider}</div>
-              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+            <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+              <div className="text-[#71717A] dark:text-[#A1A1AA]">{t.settings.cfMedia}</div>
+              <div className="mt-1 font-semibold text-[#18181B] dark:text-[#F4F4F5]">{adminStack.media.provider}</div>
+              <div className="mt-0.5 font-mono text-[12px] text-[#71717A]">
                 binding: {adminStack.media.binding}
               </div>
             </div>
-            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfKv}</div>
-              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.kv.provider}</div>
-              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">
+            <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+              <div className="text-[#71717A] dark:text-[#A1A1AA]">{t.settings.cfKv}</div>
+              <div className="mt-1 font-semibold text-[#18181B] dark:text-[#F4F4F5]">{adminStack.kv.provider}</div>
+              <div className="mt-0.5 font-mono text-[12px] text-[#71717A]">
                 binding: {adminStack.kv.binding}
               </div>
             </div>
-            <div className="rounded-lg border border-[#E4E7EC] p-3 dark:border-[#1E293B]">
-              <div className="text-[#667085] dark:text-[#94A3B8]">{t.settings.cfRuntime}</div>
-              <div className="mt-1 font-semibold text-[#101828] dark:text-[#F1F5F9]">{adminStack.runtime.provider}</div>
-              <div className="mt-0.5 font-mono text-[11px] text-[#667085]">{adminStack.runtime.detail}</div>
+            <div className="rounded-lg border border-[#E6E4E0] p-3 dark:border-[#27272A]">
+              <div className="text-[#71717A] dark:text-[#A1A1AA]">{t.settings.cfRuntime}</div>
+              <div className="mt-1 font-semibold text-[#18181B] dark:text-[#F4F4F5]">{adminStack.runtime.provider}</div>
+              <div className="mt-0.5 font-mono text-[12px] text-[#71717A]">{adminStack.runtime.detail}</div>
             </div>
           </div>
         </Surface>
@@ -1458,10 +1458,10 @@ export function SettingsPage() {
         <Surface className="p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
-              <h2 className="font-display text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+              <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                 {t.settings.demoResetSectionTitle}
               </h2>
-              <p className="text-xs text-[#667085] dark:text-[#94A3B8]">
+              <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 {t.settings.demoResetSectionDesc}
               </p>
             </div>
@@ -1493,14 +1493,14 @@ export function SettingsPage() {
           title={t.settings.demoResetModalTitle}
         >
           <div className="space-y-4">
-            <p className="text-sm text-[#475467] dark:text-[#CBD5E1]">
+            <p className="text-sm text-[#52525B] dark:text-[#D4D4D8]">
               {t.settings.demoResetModalDesc}
             </p>
-            <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 text-xs dark:border-[#1E293B] dark:bg-[#0F172A]">
-              <div className="mb-2 font-medium text-[#344054] dark:text-[#E2E8F0]">
+            <div className="rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-3 text-xs dark:border-[#27272A] dark:bg-[#121215]">
+              <div className="mb-2 font-medium text-[#3F3F46] dark:text-[#E4E4E7]">
                 {t.settings.demoResetSummaryLabel}
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono tabular-nums text-[#475467] dark:text-[#94A3B8]">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono tabular-nums text-[#52525B] dark:text-[#A1A1AA]">
                 <span>
                   {lang === 'zh' ? '帖子' : 'Posts'}: {data.posts.length}
                 </span>
@@ -1521,7 +1521,7 @@ export function SettingsPage() {
             <div>
               <label
                 htmlFor="demo-reset-confirm"
-                className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]"
+                className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]"
               >
                 {t.settings.demoResetTypePrompt}
               </label>

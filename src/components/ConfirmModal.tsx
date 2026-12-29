@@ -30,9 +30,9 @@ export function ConfirmModal({
   return (
     <Modal open={open} onClose={onClose} title={title}>
       <div className="space-y-4">
-        <p className="text-sm text-[#475467] dark:text-[#CBD5E1]">{description}</p>
+        <p className="text-sm text-[#52525B] dark:text-[#D4D4D8]">{description}</p>
         {details}
-        <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+        <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
           <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={loading}>
             {cancelLabel}
           </Button>

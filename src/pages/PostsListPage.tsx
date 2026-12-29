@@ -29,7 +29,7 @@ function getDerivedPostStatus(
   lang: ReturnType<typeof useI18n>['lang']
 ): { label: string; className: string } {
   if (post.status === 'archived') {
-    return { label: t.common.archived, className: 'text-[#667085] dark:text-[#64748B]' };
+    return { label: t.common.archived, className: 'text-[#71717A] dark:text-[#71717A]' };
   }
   const variants = post.variants;
   const published = variants.filter((v) => v.status === 'published').length;
@@ -39,11 +39,11 @@ function getDerivedPostStatus(
   if (published > 0) {
     return {
       label: `${published}/${variants.length} ${t.posts.live}`,
-      className: 'text-[#1D4ED8] dark:text-[#60A5FA]',
+      className: 'text-[#C94B26] dark:text-[#F07C56]',
     };
   }
   if (variants.some((v) => ['ready', 'reminded', 'opened', 'filled'].includes(v.status))) {
-    return { label: t.common.active, className: 'text-[#1D4ED8] dark:text-[#60A5FA]' };
+    return { label: t.common.active, className: 'text-[#C94B26] dark:text-[#F07C56]' };
   }
   if (variants.some((v) => Boolean(v.scheduledAt))) {
     return {
@@ -51,7 +51,7 @@ function getDerivedPostStatus(
       className: 'text-[#B45309] dark:text-[#FBBF24]',
     };
   }
-  return { label: t.common.draft, className: 'text-[#475467] dark:text-[#94A3B8]' };
+  return { label: t.common.draft, className: 'text-[#52525B] dark:text-[#A1A1AA]' };
 }
 
 export function PostsListPage() {
@@ -98,11 +98,11 @@ export function PostsListPage() {
               <Link
                 to="/posts/$postId"
                 params={{ postId: post.id }}
-                className="font-medium text-[#101828] hover:text-[#1D4ED8] dark:text-[#F1F5F9] dark:hover:text-[#60A5FA]"
+                className="font-medium text-[#18181B] hover:text-[#C94B26] dark:text-[#F4F4F5] dark:hover:text-[#F07C56]"
               >
                 {post.title}
               </Link>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                 <span>{post.campaign || 'General'}</span>
                 {post.aiGenerated && (
                   <>
@@ -128,14 +128,14 @@ export function PostsListPage() {
         header: t.posts.colVariants,
         cell: (info) => {
           const variants = info.row.original.variants;
-          if (variants.length === 0) return <span className="text-xs text-[#667085]">{t.common.none}</span>;
+          if (variants.length === 0) return <span className="text-xs text-[#71717A]">{t.common.none}</span>;
           return (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#475467] dark:text-[#CBD5E1]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#52525B] dark:text-[#D4D4D8]">
               {variants.map((v, i) => (
                 <span key={v.id} className="whitespace-nowrap">
                   {PLATFORM_SPECS[v.platform].shortName}
                   {i < variants.length - 1 && (
-                    <span className="ml-2 text-[#D0D5DD] dark:text-[#334155]" aria-hidden="true">
+                    <span className="ml-2 text-[#D8D5CF] dark:text-[#3F3F46]" aria-hidden="true">
                       /
                     </span>
                   )}
@@ -155,7 +155,7 @@ export function PostsListPage() {
             (v) => v.aiDisclosureRequired && !v.aiDisclosureConfirmed
           ).length;
           return (
-            <div className="text-xs font-mono tabular-nums text-[#344054] dark:text-[#CBD5E1] whitespace-nowrap">
+            <div className="text-xs font-mono tabular-nums text-[#3F3F46] dark:text-[#D4D4D8] whitespace-nowrap">
               {published}/{variants.length} {t.posts.live}
               {pendingAi > 0 && (
                 <span className="ml-2 font-sans text-[#B45309] dark:text-[#FBBF24]">
@@ -169,7 +169,7 @@ export function PostsListPage() {
       col.accessor('scheduledAt', {
         header: t.posts.colScheduled,
         cell: (info) => (
-          <span className="font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8] whitespace-nowrap">
+          <span className="font-mono text-xs tabular-nums text-[#52525B] dark:text-[#A1A1AA] whitespace-nowrap">
             {formatDateTimeInTz(info.getValue(), data.timezone)}
           </span>
         ),
@@ -177,7 +177,7 @@ export function PostsListPage() {
       col.accessor('updatedAt', {
         header: t.posts.colUpdated,
         cell: (info) => (
-          <span className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#64748B] whitespace-nowrap">
+          <span className="font-mono text-xs tabular-nums text-[#71717A] dark:text-[#71717A] whitespace-nowrap">
             {formatDateTimeInTz(info.getValue(), data.timezone)}
           </span>
         ),
@@ -244,7 +244,7 @@ export function PostsListPage() {
       {/* Filter Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
             {(['active', 'archived'] as const).map((view) => (
               <button
                 key={view}
@@ -253,8 +253,8 @@ export function PostsListPage() {
                 className={cn(
                   'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   archiveView === view
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {t.common[view]}
@@ -262,7 +262,7 @@ export function PostsListPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+          <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
             {(['all', 'global', 'china'] as const).map((rg) => (
               <button
                 key={rg}
@@ -271,8 +271,8 @@ export function PostsListPage() {
                 className={cn(
                   'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   regionFilter === rg
-                    ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                    : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                    : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
                 {rg === 'all' ? t.common.allRegions : t.common[rg]}
@@ -280,19 +280,19 @@ export function PostsListPage() {
             ))}
           </div>
 
-          <label className="inline-flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-white px-3 py-1.5 text-xs font-medium text-[#344054] cursor-pointer dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1]">
+          <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6E4E0] bg-white px-3 py-1.5 text-xs font-medium text-[#3F3F46] cursor-pointer dark:border-[#3F3F46] dark:bg-[#161619] dark:text-[#D4D4D8]">
             <input
               type="checkbox"
               checked={aiOnly}
               onChange={(e) => setAiOnly(e.target.checked)}
-              className="rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8]"
+              className="rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26]"
             />
             {t.posts.aiOnly}
           </label>
         </div>
 
         <div className="relative w-full lg:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -321,7 +321,7 @@ export function PostsListPage() {
                 {table.getHeaderGroups().map((hg) => (
                   <tr
                     key={hg.id}
-                    className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]"
+                    className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]"
                   >
                     {hg.headers.map((header) => {
                       const canSort = header.column.getCanSort();
@@ -331,7 +331,7 @@ export function PostsListPage() {
                             <button
                               type="button"
                               onClick={header.column.getToggleSortingHandler()}
-                              className="inline-flex items-center gap-1 hover:text-[#101828] cursor-pointer dark:hover:text-[#F8FAFC]"
+                              className="inline-flex items-center gap-1 hover:text-[#18181B] cursor-pointer dark:hover:text-[#FAFAFA]"
                             >
                               {flexRender(header.column.columnDef.header, header.getContext())}
                               <ArrowUpDown className="h-3 w-3 opacity-60" />
@@ -345,12 +345,12 @@ export function PostsListPage() {
                   </tr>
                 ))}
               </thead>
-              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+              <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
                 {table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
                     onClick={() => navigate({ to: '/posts/$postId', params: { postId: row.original.id } })}
-                    className="cursor-pointer transition-colors hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
+                    className="cursor-pointer transition-colors hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/40"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-middle">

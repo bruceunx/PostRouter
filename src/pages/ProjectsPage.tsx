@@ -24,8 +24,8 @@ import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
 
 const STATUS_BADGE_CLASSES: Record<ProjectStatus, string> = {
-  idea: 'bg-[#F2F4F7] text-[#344054] dark:bg-[#1E293B] dark:text-[#CBD5E1]',
-  building: 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]',
+  idea: 'bg-[#F0EEEA] text-[#3F3F46] dark:bg-[#27272A] dark:text-[#D4D4D8]',
+  building: 'bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/40 dark:text-[#F6A082]',
   launched: 'bg-[#ECFDF3] text-[#027A48] dark:bg-[#064E3B]/40 dark:text-[#6EE7B7]',
   growing: 'bg-[#F5F3FF] text-[#6D28D9] dark:bg-[#4C1D95]/40 dark:text-[#C4B5FD]',
   paused: 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#78350F]/40 dark:text-[#FCD34D]',
@@ -144,10 +144,10 @@ export function ProjectsPage() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h1 className="text-xl font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.projects.title}
           </h1>
-          <p className="mt-0.5 text-sm text-[#667085] dark:text-[#94A3B8]">
+          <p className="mt-0.5 text-sm text-[#71717A] dark:text-[#A1A1AA]">
             {t.projects.subtitle}
           </p>
         </div>
@@ -166,13 +166,13 @@ export function ProjectsPage() {
 
       {projects.length === 0 ? (
         <Surface className="flex flex-col items-center justify-center px-6 py-16 text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E3A8A]/30 dark:text-[#93C5FD]">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/30 dark:text-[#F6A082]">
             <FolderKanban className="h-6 w-6" />
           </div>
-          <h2 className="text-base font-semibold text-[#101828] dark:text-[#F8FAFC]">
+          <h2 className="text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
             {t.projects.emptyTitle}
           </h2>
-          <p className="mt-1.5 max-w-md text-sm text-[#667085] dark:text-[#94A3B8]">
+          <p className="mt-1.5 max-w-md text-sm text-[#71717A] dark:text-[#A1A1AA]">
             {t.projects.emptyDesc}
           </p>
           <Button
@@ -192,7 +192,7 @@ export function ProjectsPage() {
           {/* Filter Bar */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative flex-1 max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -227,7 +227,7 @@ export function ProjectsPage() {
               return (
                 <Surface
                   key={project.id}
-                  className="flex flex-col justify-between p-5 transition-colors hover:border-[#BFDBFE] dark:hover:border-[#3B82F6]/50"
+                  className="flex flex-col justify-between p-5 transition-colors hover:border-[#F4C8B8] dark:hover:border-[#E4643E]/50"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -236,13 +236,13 @@ export function ProjectsPage() {
                         params={{ projectId: project.id }}
                         className="min-w-0 flex-1"
                       >
-                        <h2 className="truncate text-base font-semibold text-[#101828] hover:text-[#1D4ED8] dark:text-[#F8FAFC] dark:hover:text-[#93C5FD]">
+                        <h2 className="truncate text-base font-semibold text-[#18181B] hover:text-[#C94B26] dark:text-[#FAFAFA] dark:hover:text-[#F6A082]">
                           {project.name}
                         </h2>
                       </Link>
                       <span
                         className={cn(
-                          'shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium',
+                          'shrink-0 rounded-md px-2 py-0.5 text-[12px] font-medium',
                           STATUS_BADGE_CLASSES[project.status]
                         )}
                       >
@@ -251,7 +251,7 @@ export function ProjectsPage() {
                     </div>
 
                     {project.description && (
-                      <p className="mt-1.5 line-clamp-2 text-sm text-[#667085] dark:text-[#94A3B8]">
+                      <p className="mt-1.5 line-clamp-2 text-sm text-[#71717A] dark:text-[#A1A1AA]">
                         {project.description}
                       </p>
                     )}
@@ -259,27 +259,27 @@ export function ProjectsPage() {
                     {/* Progress bar */}
                     <div className="mt-4">
                       <div className="mb-1.5 flex items-center justify-between text-xs">
-                        <span className="text-[#667085] dark:text-[#94A3B8]">
+                        <span className="text-[#71717A] dark:text-[#A1A1AA]">
                           {progress.totalCount > 0
                             ? t.projects.itemsDoneLabel
                                 .replace('{done}', String(progress.doneCount))
                                 .replace('{total}', String(progress.totalCount))
                             : t.projects.noItemsLabel}
                         </span>
-                        <span className="font-semibold tabular-nums text-[#101828] dark:text-[#F8FAFC]">
+                        <span className="font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                           {progress.percent}%
                         </span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F4F7] dark:bg-[#1E293B]">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#F0EEEA] dark:bg-[#27272A]">
                         <div
-                          className="h-full rounded-full bg-[#1D4ED8] transition-all dark:bg-[#3B82F6]"
+                          className="h-full rounded-full bg-[#C94B26] transition-all dark:bg-[#E4643E]"
                           style={{ width: `${progress.percent}%` }}
                         />
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 text-xs text-[#667085] dark:border-[#1E293B] dark:text-[#94A3B8]">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 text-xs text-[#71717A] dark:border-[#27272A] dark:text-[#A1A1AA]">
                     <div className="flex flex-wrap items-center gap-3 tabular-nums">
                       <span className="inline-flex items-center gap-1" title={t.projects.postsTab}>
                         <FileText className="h-3.5 w-3.5" />
@@ -297,7 +297,7 @@ export function ProjectsPage() {
                         <Link
                           to="/analytics/$siteId"
                           params={{ siteId: site.id }}
-                          className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
+                          className="inline-flex items-center gap-1 font-medium text-[#C94B26] hover:underline dark:text-[#F6A082]"
                           title={`${t.projects.traffic24h}: ${site.domain}`}
                         >
                           <BarChart3 className="h-3.5 w-3.5" />
@@ -310,7 +310,7 @@ export function ProjectsPage() {
                         href={safeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-[#475467] hover:text-[#1D4ED8] dark:text-[#CBD5E1] dark:hover:text-[#93C5FD]"
+                        className="inline-flex items-center gap-1 font-medium text-[#52525B] hover:text-[#C94B26] dark:text-[#D4D4D8] dark:hover:text-[#F6A082]"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -329,7 +329,7 @@ export function ProjectsPage() {
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={t.projects.newProject}>
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.nameLabel}
             </label>
             <Input
@@ -341,7 +341,7 @@ export function ProjectsPage() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.descLabel}
             </label>
             <Textarea
@@ -354,7 +354,7 @@ export function ProjectsPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.projects.statusLabel}
               </label>
               <Select
@@ -370,7 +370,7 @@ export function ProjectsPage() {
               </Select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.projects.targetLaunchLabel}
               </label>
               <DateTimePicker
@@ -381,7 +381,7 @@ export function ProjectsPage() {
             </div>
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+            <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
               {t.projects.primaryUrlLabel}
             </label>
             <Input
@@ -392,7 +392,7 @@ export function ProjectsPage() {
           </div>
           {analyticsSites.length > 0 && (
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+              <label className="mb-1.5 block text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
                 {t.projects.analyticsSiteLabel}
               </label>
               <Select
@@ -421,7 +421,7 @@ export function ProjectsPage() {
               {formError}
             </div>
           )}
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button type="button" variant="secondary" size="sm" onClick={() => setCreateOpen(false)}>
               {t.projects.cancel}
             </Button>

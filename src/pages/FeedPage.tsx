@@ -162,7 +162,7 @@ export function FeedPage() {
                   return next;
                 });
               }}
-              className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+              className="h-3.5 w-3.5 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26] cursor-pointer dark:border-[#475569] dark:bg-[#121215]"
             />
           );
         },
@@ -183,7 +183,7 @@ export function FeedPage() {
                   return next;
                 });
               }}
-              className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+              className="h-3.5 w-3.5 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26] cursor-pointer dark:border-[#475569] dark:bg-[#121215]"
             />
           );
         },
@@ -198,11 +198,11 @@ export function FeedPage() {
               <SafeImage
                 src={resolveSyncedPostThumbnail(item, data.posts, data.media)}
                 alt={item.title}
-                className="h-10 w-14 shrink-0 rounded border border-[#E4E7EC] dark:border-[#334155]"
+                className="h-10 w-14 shrink-0 rounded border border-[#E6E4E0] dark:border-[#3F3F46]"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate font-medium text-[#101828] dark:text-[#F1F5F9]">
+                  <span className="truncate font-medium text-[#18181B] dark:text-[#F4F4F5]">
                     {item.title}
                   </span>
                   {item.externalUrl && (
@@ -211,23 +211,23 @@ export function FeedPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="text-[#667085] hover:text-[#1D4ED8] shrink-0"
+                      className="text-[#71717A] hover:text-[#C94B26] shrink-0"
                       aria-label="Open live post"
                     >
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>
-                <div className="truncate text-xs text-[#667085] dark:text-[#94A3B8]">
+                <div className="truncate text-xs text-[#71717A] dark:text-[#A1A1AA]">
                   {lang === 'zh' ? PLATFORM_SPECS[item.platform].nativeName : PLATFORM_SPECS[item.platform].name}
                   {label && (
                     <>
                       {' · '}
-                      <span className="text-[#344054] dark:text-[#CBD5E1]">{label}</span>
+                      <span className="text-[#3F3F46] dark:text-[#D4D4D8]">{label}</span>
                     </>
                   )}
                   {handle && !label.includes(handle) && (
-                    <span className="ml-1 font-mono text-[11px] opacity-80">{handle}</span>
+                    <span className="ml-1 font-mono text-[12px] opacity-80">{handle}</span>
                   )}
                   {' · '}
                   {item.platformStatus.replace(/_/g, ' ')}
@@ -240,7 +240,7 @@ export function FeedPage() {
       col.accessor('source', {
         header: t.feed.colSource,
         cell: (info) => (
-          <span className="text-xs text-[#475467] dark:text-[#CBD5E1] whitespace-nowrap">
+          <span className="text-xs text-[#52525B] dark:text-[#D4D4D8] whitespace-nowrap">
             {info.getValue().replace(/_/g, ' ')}
           </span>
         ),
@@ -249,7 +249,7 @@ export function FeedPage() {
         id: 'views',
         header: t.feed.colViews,
         cell: (info) => (
-          <span className="block text-right font-mono text-xs tabular-nums text-[#101828] dark:text-[#E2E8F0]">
+          <span className="block text-right font-mono text-xs tabular-nums text-[#18181B] dark:text-[#E4E4E7]">
             {formatNumber(info.getValue())}
           </span>
         ),
@@ -258,7 +258,7 @@ export function FeedPage() {
         id: 'likes',
         header: t.feed.colLikes,
         cell: (info) => (
-          <span className="block text-right font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8]">
+          <span className="block text-right font-mono text-xs tabular-nums text-[#52525B] dark:text-[#A1A1AA]">
             {formatNumber(info.getValue())}
           </span>
         ),
@@ -267,7 +267,7 @@ export function FeedPage() {
         id: 'shares',
         header: t.feed.colShares,
         cell: (info) => (
-          <span className="block text-right font-mono text-xs tabular-nums text-[#475467] dark:text-[#94A3B8]">
+          <span className="block text-right font-mono text-xs tabular-nums text-[#52525B] dark:text-[#A1A1AA]">
             {formatNumber(info.getValue())}
           </span>
         ),
@@ -284,7 +284,7 @@ export function FeedPage() {
           const valid = Boolean(val && Number.isFinite(Date.parse(val)));
           return (
             <span
-              className="font-mono text-xs tabular-nums text-[#667085] dark:text-[#94A3B8] whitespace-nowrap"
+              className="font-mono text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA] whitespace-nowrap"
               title={
                 valid
                   ? undefined
@@ -310,7 +310,7 @@ export function FeedPage() {
               e.stopPropagation();
               setPendingDeletePost(info.row.original);
             }}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#667085] transition-colors hover:bg-[#FEF3F2] hover:text-[#B42318] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#7F1D1D]/30 dark:hover:text-[#FCA5A5]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#71717A] transition-colors hover:bg-[#FEF3F2] hover:text-[#B42318] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#7F1D1D]/30 dark:hover:text-[#FCA5A5]"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -396,7 +396,7 @@ export function FeedPage() {
 
       {/* Timeframe Filter Bar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E4E7EC]/70 p-0.5 dark:bg-[#1E293B]">
+        <div className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
           {timeframeOptions.map((opt) => (
             <button
               key={opt.value}
@@ -405,8 +405,8 @@ export function FeedPage() {
               className={cn(
                 'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                 timeframe === opt.value
-                  ? 'bg-white text-[#101828] shadow-xs dark:bg-[#0F172A] dark:text-[#F8FAFC]'
-                  : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                  ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
+                  : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
               )}
             >
               {opt.label}
@@ -421,13 +421,13 @@ export function FeedPage() {
             }}
           />
         </div>
-        <div className="inline-flex items-center gap-1.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+        <div className="inline-flex items-center gap-1.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
           <Calendar className="h-3.5 w-3.5" />
           <span>
             {t.overview.showingLabel}:{' '}
             <strong
               className={cn(
-                'font-medium text-[#344054] dark:text-[#E2E8F0]',
+                'font-medium text-[#3F3F46] dark:text-[#E4E4E7]',
                 timeframe === 'custom' && 'font-mono tabular-nums'
               )}
             >
@@ -443,13 +443,13 @@ export function FeedPage() {
       {/* Direct Platform Sync Pages */}
       <Surface className="px-4 py-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#344054] dark:text-[#CBD5E1]">
+          <span className="text-xs font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
             {lang === 'zh'
               ? '平台内容同步页（打开后点击浏览器右上角 PostRouter 扩展即可同步）'
               : 'Platform Sync Pages (open a page, then click the PostRouter extension to sync)'}
           </span>
           {extVersion && (
-            <span className="font-mono text-[11px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+            <span className="font-mono text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
               v{extVersion}
             </span>
           )}
@@ -461,7 +461,7 @@ export function FeedPage() {
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EC] bg-[#F9FAFB] px-2.5 py-1 text-xs font-medium text-[#344054] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 rounded-md border border-[#E6E4E0] bg-[#FAF9F7] px-2.5 py-1 text-xs font-medium text-[#3F3F46] transition-colors hover:border-[#C94B26] hover:text-[#C94B26] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8] dark:hover:border-[#F07C56] dark:hover:text-[#F07C56]"
             >
               <span>{label}</span>
               <ExternalLink className="h-3 w-3 opacity-65" />
@@ -523,7 +523,7 @@ export function FeedPage() {
         </div>
 
         <div className="relative w-full lg:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98A2B3]" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -534,8 +534,8 @@ export function FeedPage() {
       </div>
 
       {selectedInView.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
-          <span className="font-medium text-[#1E3A8A] dark:text-[#DBEAFE]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F4C8B8] bg-[#FDF1EC] px-3.5 py-2 text-xs dark:border-[#431A0F] dark:bg-[#172554]/40">
+          <span className="font-medium text-[#431A0F] dark:text-[#DBEAFE]">
             {lang === 'zh'
               ? `已选中 ${selectedInView.length} 条记录`
               : `${selectedInView.length} post${selectedInView.length === 1 ? '' : 's'} selected`}
@@ -572,7 +572,7 @@ export function FeedPage() {
               {table.getHeaderGroups().map((hg) => (
                 <tr
                   key={hg.id}
-                  className="border-b border-[#E4E7EC] bg-[#F9FAFB] text-xs font-medium text-[#667085] dark:border-[#1E293B] dark:bg-[#0F172A] dark:text-[#94A3B8]"
+                  className="border-b border-[#E6E4E0] bg-[#FAF9F7] text-xs font-medium text-[#71717A] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]"
                 >
                   {hg.headers.map((header) => {
                     const isNum = ['views', 'likes', 'shares'].includes(header.id);
@@ -588,7 +588,7 @@ export function FeedPage() {
                           <button
                             type="button"
                             onClick={header.column.getToggleSortingHandler()}
-                            className={`inline-flex items-center gap-1 hover:text-[#101828] cursor-pointer dark:hover:text-[#F8FAFC] ${isNum ? 'justify-end' : ''}`}
+                            className={`inline-flex items-center gap-1 hover:text-[#18181B] cursor-pointer dark:hover:text-[#FAFAFA] ${isNum ? 'justify-end' : ''}`}
                           >
                             {flexRender(header.column.columnDef.header, header.getContext())}
                             <ArrowUpDown className="h-3 w-3 opacity-60" />
@@ -600,12 +600,12 @@ export function FeedPage() {
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E293B]">
+            <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
               {table.getRowModel().rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={columns.length}
-                    className="px-4 py-10 text-center text-sm text-[#667085] dark:text-[#94A3B8]"
+                    className="px-4 py-10 text-center text-sm text-[#71717A] dark:text-[#A1A1AA]"
                   >
                     {t.overview.emptySynced}
                   </td>
@@ -615,7 +615,7 @@ export function FeedPage() {
                   <tr
                     key={row.id}
                     onClick={() => setPreviewPost(row.original)}
-                    className="cursor-pointer hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/40"
+                    className="cursor-pointer hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/40"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-middle">
@@ -648,9 +648,9 @@ export function FeedPage() {
             : 'Read-only single-page sync inside your active browser session — zero stored cookies or API fees.'
         }
       >
-        <div className="space-y-4 text-sm text-[#475467] dark:text-[#CBD5E1]">
-          <div className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
-            <span className="font-medium text-[#101828] dark:text-[#F8FAFC]">
+        <div className="space-y-4 text-sm text-[#52525B] dark:text-[#D4D4D8]">
+          <div className="flex items-center justify-between rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs dark:border-[#3F3F46] dark:bg-[#121215]">
+            <span className="font-medium text-[#18181B] dark:text-[#FAFAFA]">
               {lang === 'zh' ? '扩展状态' : 'Extension Status'}
             </span>
             <span
@@ -692,7 +692,7 @@ export function FeedPage() {
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-between rounded-lg border border-[#E4E7EC] bg-white px-2.5 py-2 text-xs font-medium text-[#101828] hover:border-[#1D4ED8] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA]"
+                className="flex items-center justify-between rounded-lg border border-[#E6E4E0] bg-white px-2.5 py-2 text-xs font-medium text-[#18181B] hover:border-[#C94B26] hover:text-[#C94B26] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:border-[#F07C56]"
               >
                 <span className="truncate">{label}</span>
                 <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
@@ -700,7 +700,7 @@ export function FeedPage() {
             ))}
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button variant="secondary" onClick={() => setSyncModalOpen(false)}>
               {t.common.cancel}
             </Button>
@@ -740,11 +740,11 @@ export function FeedPage() {
               : 'Cleared items are removed from PostRouter only (live social posts remain intact) and can be re-synced anytime.'
         }
       >
-        <div className="space-y-4 text-sm text-[#475467] dark:text-[#CBD5E1]">
+        <div className="space-y-4 text-sm text-[#52525B] dark:text-[#D4D4D8]">
           {clearModalMode === 'clear' && isFilteredNarrowed && (
             <div className="space-y-2">
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
-                <span className="flex items-center gap-2 font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2.5 text-xs dark:border-[#3F3F46] dark:bg-[#121215]">
+                <span className="flex items-center gap-2 font-medium text-[#18181B] dark:text-[#F4F4F5]">
                   <input
                     type="radio"
                     name="clearScope"
@@ -753,12 +753,12 @@ export function FeedPage() {
                   />
                   {lang === 'zh' ? '仅清理当前筛选结果' : 'Clear currently filtered view only'}
                 </span>
-                <span className="font-mono tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                <span className="font-mono tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
                   {filtered.length}
                 </span>
               </label>
-              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs dark:border-[#334155] dark:bg-[#0F172A]">
-                <span className="flex items-center gap-2 font-medium text-[#101828] dark:text-[#F1F5F9]">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2.5 text-xs dark:border-[#3F3F46] dark:bg-[#121215]">
+                <span className="flex items-center gap-2 font-medium text-[#18181B] dark:text-[#F4F4F5]">
                   <input
                     type="radio"
                     name="clearScope"
@@ -767,7 +767,7 @@ export function FeedPage() {
                   />
                   {lang === 'zh' ? '清空全部已同步内容' : 'Clear all synced posts across every platform'}
                 </span>
-                <span className="font-mono tabular-nums text-[#667085] dark:text-[#94A3B8]">
+                <span className="font-mono tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
                   {data.syncedPosts.length}
                 </span>
               </label>
@@ -775,12 +775,12 @@ export function FeedPage() {
           )}
 
           {clearModalMode === 'clear' && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#475467] dark:text-[#CBD5E1]">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#52525B] dark:text-[#D4D4D8]">
               <input
                 type="checkbox"
                 checked={onlyPageSync}
                 onChange={(e) => setOnlyPageSync(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-[#D0D5DD]"
+                className="h-3.5 w-3.5 rounded border-[#D8D5CF]"
               />
               <span>
                 {lang === 'zh'
@@ -800,7 +800,7 @@ export function FeedPage() {
                 : `${clearCandidateIds.length} post${clearCandidateIds.length === 1 ? '' : 's'} will be removed.`}
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+          <div className="flex justify-end gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
             <Button variant="secondary" onClick={() => setClearModalMode(null)}>
               {t.common.cancel}
             </Button>

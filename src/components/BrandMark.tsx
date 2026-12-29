@@ -12,7 +12,7 @@ export function BrandMark({ className }: BrandMarkProps) {
       aria-hidden="true"
       className={cn('h-7 w-7 shrink-0', className)}
     >
-      <rect width="32" height="32" rx="8" className="fill-[#1D4ED8] dark:fill-[#2563EB]" />
+      <rect width="32" height="32" rx="8" className="fill-[#C94B26] dark:fill-[#D95833]" />
       <rect
         x="0.5"
         y="0.5"
@@ -67,7 +67,7 @@ export function BrandLogo({
   return (
     <span className={cn('inline-flex items-center gap-2.5 whitespace-nowrap shrink-0', className)}>
       <BrandMark className={iconClassName} />
-      <span className="font-display text-lg font-bold tracking-tight text-[#101828] dark:text-[#F8FAFC]">
+      <span className="font-display text-lg font-bold tracking-tight text-[#18181B] dark:text-[#FAFAFA]">
         PostRouter
       </span>
     </span>

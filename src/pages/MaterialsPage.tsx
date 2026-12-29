@@ -345,7 +345,7 @@ function MaterialVideoPlayer({
   const showDirectVideo = Boolean(videoUrl && !videoFailed);
   if (showDirectVideo && videoUrl) {
     return (
-      <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-black dark:border-[#334155]">
+      <div className="overflow-hidden rounded-lg border border-[#E6E4E0] bg-black dark:border-[#3F3F46]">
         <video
           src={videoUrl}
           poster={posterUrl || undefined}
@@ -366,14 +366,14 @@ function MaterialVideoPlayer({
       return (
         <div
           className={cn(
-            'group relative overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#0F172A] dark:border-[#334155]',
+            'group relative overflow-hidden rounded-lg border border-[#E6E4E0] bg-[#121215] dark:border-[#3F3F46]',
             'h-48'
           )}
         >
           {posterUrl ? (
             <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A]" />
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#121215] via-[#27272A] to-[#121215]" />
           )}
           <div className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
             <button
@@ -390,7 +390,7 @@ function MaterialVideoPlayer({
               href={sourceHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="absolute bottom-2 right-2.5 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-white hover:bg-black"
+              className="absolute bottom-2 right-2.5 rounded-md bg-black/75 px-2 py-1 text-[12px] font-medium text-white hover:bg-black"
             >
               {openSourceLabel}
             </a>
@@ -400,13 +400,13 @@ function MaterialVideoPlayer({
     }
 
     return (
-      <div className="overflow-hidden rounded-lg border border-[#E4E7EC] bg-[#0F172A] dark:border-[#334155]">
+      <div className="overflow-hidden rounded-lg border border-[#E6E4E0] bg-[#121215] dark:border-[#3F3F46]">
         {compact && (
-          <div className="flex items-center justify-between gap-2 border-b border-[#1E293B] bg-[#0B0F17] px-3 py-1.5 text-xs text-[#CBD5E1]">
+          <div className="flex items-center justify-between gap-2 border-b border-[#27272A] bg-[#0C0C0E] px-3 py-1.5 text-xs text-[#D4D4D8]">
             <button
               type="button"
               onClick={() => setEmbedActive(false)}
-              className="inline-flex items-center gap-1 font-medium text-white hover:text-[#60A5FA] cursor-pointer"
+              className="inline-flex items-center gap-1 font-medium text-white hover:text-[#F07C56] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
               <span>{closePlayerLabel}</span>
@@ -416,7 +416,7 @@ function MaterialVideoPlayer({
                 href={sourceHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-[#94A3B8] hover:text-white"
+                className="font-medium text-[#A1A1AA] hover:text-white"
               >
                 {openSourceLabel}
               </a>
@@ -445,7 +445,7 @@ function MaterialVideoPlayer({
   }
 
   return (
-    <div className={cn('relative overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]', compact ? 'h-48' : 'h-64')}>
+    <div className={cn('relative overflow-hidden rounded-lg border border-[#E6E4E0] dark:border-[#3F3F46]', compact ? 'h-48' : 'h-64')}>
       <SafeImage src={posterUrl} alt={title} className="h-full w-full object-cover" />
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3 py-2.5 text-xs text-white">
         <span className="inline-flex items-center gap-1.5 font-medium">
@@ -740,7 +740,7 @@ export function MaterialsPage() {
     if (entries.length === 0) return null;
 
     return (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#475467] dark:text-[#94A3B8]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#52525B] dark:text-[#A1A1AA]">
         {entries.map((entry) => {
           const Icon = entry.icon;
           return (
@@ -749,11 +749,11 @@ export function MaterialsPage() {
               title={entry.label}
               className="inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Icon className="h-3.5 w-3.5 text-[#667085] dark:text-[#64748B]" aria-hidden="true" />
-              <span className="font-mono tabular-nums font-medium text-[#101828] dark:text-[#E2E8F0]">
+              <Icon className="h-3.5 w-3.5 text-[#71717A] dark:text-[#71717A]" aria-hidden="true" />
+              <span className="font-mono tabular-nums font-medium text-[#18181B] dark:text-[#E4E4E7]">
                 {formatNumber(entry.value)}
               </span>
-              {showLabels && <span className="text-[#667085] dark:text-[#94A3B8]">{entry.label}</span>}
+              {showLabels && <span className="text-[#71717A] dark:text-[#A1A1AA]">{entry.label}</span>}
               {!showLabels && <span className="sr-only">{entry.label}</span>}
             </span>
           );
@@ -788,7 +788,7 @@ export function MaterialsPage() {
       <Surface className="p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -798,17 +798,17 @@ export function MaterialsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {filteredMaterials.length > 0 && (
-              <label className="inline-flex items-center gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-1.5 text-xs font-medium text-[#344054] cursor-pointer hover:bg-[#F2F4F7] whitespace-nowrap shrink-0 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]">
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-1.5 text-xs font-medium text-[#3F3F46] cursor-pointer hover:bg-[#F0EEEA] whitespace-nowrap shrink-0 dark:border-[#3F3F46] dark:bg-[#0C0C0E] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]">
                 <input
                   type="checkbox"
                   checked={allFilteredSelected}
                   onChange={toggleSelectAllFiltered}
-                  className="h-3.5 w-3.5 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+                  className="h-3.5 w-3.5 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26] cursor-pointer dark:border-[#475569] dark:bg-[#121215]"
                 />
                 <span>{allFilteredSelected ? t.materials.deselectAll : t.materials.selectAll}</span>
               </label>
             )}
-            <div className="flex items-center gap-1 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-1 dark:border-[#334155] dark:bg-[#0B0F17]">
+            <div className="flex items-center gap-1 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-1 dark:border-[#3F3F46] dark:bg-[#0C0C0E]">
               {(['all', 'platform', 'blog'] as const).map((key) => {
                 const active = sourceFilter === key;
                 const label =
@@ -825,8 +825,8 @@ export function MaterialsPage() {
                     className={cn(
                       'rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
                       active
-                        ? 'bg-white text-[#101828] shadow-xs dark:bg-[#1E293B] dark:text-[#F8FAFC]'
-                        : 'text-[#667085] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                        ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#27272A] dark:text-[#FAFAFA]'
+                        : 'text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                     )}
                   >
                     {label}
@@ -840,8 +840,8 @@ export function MaterialsPage() {
 
       {/* Batch Selection Action Bar */}
       {selectedInView.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-xs dark:border-[#1E3A8A] dark:bg-[#172554]/40">
-          <span className="font-medium text-[#1E3A8A] dark:text-[#DBEAFE]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#F4C8B8] bg-[#FDF1EC] px-4 py-2.5 text-xs dark:border-[#431A0F] dark:bg-[#172554]/40">
+          <span className="font-medium text-[#431A0F] dark:text-[#DBEAFE]">
             <span className="font-mono tabular-nums">{selectedInView.length}</span>{' '}
             {t.materials.selectedCountSuffix}
           </span>
@@ -909,14 +909,14 @@ export function MaterialsPage() {
                 key={item.id}
                 className={cn(
                   'flex flex-col justify-between p-5 transition-colors',
-                  isSelected && 'border-[#1D4ED8] ring-1 ring-[#1D4ED8]/20 dark:border-[#60A5FA] dark:ring-[#60A5FA]/20'
+                  isSelected && 'border-[#C94B26] ring-1 ring-[#C94B26]/20 dark:border-[#F07C56] dark:ring-[#F07C56]/20'
                 )}
               >
                 <div className="space-y-3">
                   {/* Quiet 1-line unboxed metadata + Selection checkbox */}
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
-                      <span className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                      <span className="inline-flex items-center gap-1 font-medium text-[#C94B26] dark:text-[#F07C56]">
                         {item.sourceType === 'platform' ? (
                           <Bookmark className="h-3.5 w-3.5" />
                         ) : (
@@ -937,7 +937,7 @@ export function MaterialsPage() {
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[11px] tabular-nums">
+                      <span className="font-mono text-[12px] tabular-nums">
                         {item.publishedAt
                           ? `${t.materials.publishedAt} ${formatDateTimeInTz(item.publishedAt, data.timezone)}`
                           : `${t.materials.savedAt} ${formatDateTimeInTz(item.savedAt, data.timezone)}`}
@@ -948,7 +948,7 @@ export function MaterialsPage() {
                       checked={isSelected}
                       onChange={() => toggleSelectMaterial(item.id)}
                       aria-label={lang === 'zh' ? `选择 ${item.title}` : `Select ${item.title}`}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D0D5DD] text-[#1D4ED8] focus:ring-[#1D4ED8] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A]"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D8D5CF] text-[#C94B26] focus:ring-[#C94B26] cursor-pointer dark:border-[#475569] dark:bg-[#121215]"
                     />
                   </div>
 
@@ -957,7 +957,7 @@ export function MaterialsPage() {
                     <button
                       type="button"
                       onClick={() => openDetailModal(item)}
-                      className="text-left font-display text-base font-semibold leading-snug text-[#101828] hover:text-[#1D4ED8] cursor-pointer dark:text-[#F8FAFC] dark:hover:text-[#60A5FA]"
+                      className="text-left font-display text-base font-semibold leading-snug text-[#18181B] hover:text-[#C94B26] cursor-pointer dark:text-[#FAFAFA] dark:hover:text-[#F07C56]"
                     >
                       {item.title}
                     </button>
@@ -983,8 +983,8 @@ export function MaterialsPage() {
                       type="button"
                       onClick={() => openDetailModal(item)}
                       className={cn(
-                        'relative block w-full overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]',
-                        images[0].isSvg && 'bg-white dark:bg-[#0F172A]'
+                        'relative block w-full overflow-hidden rounded-lg border border-[#E6E4E0] cursor-pointer dark:border-[#3F3F46]',
+                        images[0].isSvg && 'bg-white dark:bg-[#121215]'
                       )}
                     >
                       <SafeImage
@@ -1017,8 +1017,8 @@ export function MaterialsPage() {
                             type="button"
                             onClick={() => openDetailModal(item)}
                             className={cn(
-                              'relative overflow-hidden rounded-lg border border-[#E4E7EC] cursor-pointer dark:border-[#334155]',
-                              mediaItem.isSvg && 'bg-white dark:bg-[#0F172A]'
+                              'relative overflow-hidden rounded-lg border border-[#E6E4E0] cursor-pointer dark:border-[#3F3F46]',
+                              mediaItem.isSvg && 'bg-white dark:bg-[#121215]'
                             )}
                           >
                             <SafeImage
@@ -1039,9 +1039,9 @@ export function MaterialsPage() {
                       })}
                     </div>
                   ) : isVideoPost ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-xs text-[#475467] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2.5 text-xs text-[#52525B] dark:border-[#3F3F46] dark:bg-[#0C0C0E] dark:text-[#D4D4D8]">
                       <span className="inline-flex items-center gap-1.5 font-medium">
-                        <Play className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                        <Play className="h-3.5 w-3.5 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
                         <span>{t.materials.videoNotice}</span>
                       </span>
                       {href && (
@@ -1049,7 +1049,7 @@ export function MaterialsPage() {
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="shrink-0 font-medium text-[#1D4ED8] hover:underline dark:text-[#60A5FA]"
+                          className="shrink-0 font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
                         >
                           {t.materials.openSource}
                         </a>
@@ -1061,13 +1061,13 @@ export function MaterialsPage() {
                   {renderMetricsRow(item)}
 
                   {item.notes && (
-                    <div className="rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2 text-xs text-[#344054] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
+                    <div className="rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs text-[#3F3F46] dark:border-[#3F3F46] dark:bg-[#0C0C0E] dark:text-[#D4D4D8]">
                       {item.notes}
                     </div>
                   )}
 
                   {item.tags.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                       {item.tags.map((tag) => (
                         <span key={tag} className="font-mono">
                           #{tag}
@@ -1077,7 +1077,7 @@ export function MaterialsPage() {
                   )}
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-3 dark:border-[#1E293B]">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="primary"
@@ -1096,7 +1096,7 @@ export function MaterialsPage() {
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-2.5 text-xs font-medium text-[#3F3F46] hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         {t.materials.openSource}
@@ -1106,7 +1106,7 @@ export function MaterialsPage() {
                   <button
                     type="button"
                     onClick={() => setPendingDeleteMaterial(item)}
-                    className="rounded-lg p-1.5 text-[#667085] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
+                    className="rounded-lg p-1.5 text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#B91C1C] cursor-pointer dark:hover:bg-[#450A0A]/40"
                     aria-label={t.common.delete}
                     title={t.common.delete}
                   >
@@ -1190,7 +1190,7 @@ export function MaterialsPage() {
                           index: idx,
                         })
                       }
-                      className="block overflow-hidden rounded-lg border border-[#E4E7EC] bg-white cursor-pointer transition-colors hover:border-[#1D4ED8] dark:border-[#334155] dark:bg-[#0F172A] dark:hover:border-[#60A5FA]"
+                      className="block overflow-hidden rounded-lg border border-[#E6E4E0] bg-white cursor-pointer transition-colors hover:border-[#C94B26] dark:border-[#3F3F46] dark:bg-[#121215] dark:hover:border-[#F07C56]"
                     >
                       <SafeImage
                         src={mediaItem.src}
@@ -1208,8 +1208,8 @@ export function MaterialsPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(
-                        'block overflow-hidden rounded-lg border border-[#E4E7EC] dark:border-[#334155]',
-                        mediaItem.isSvg && 'bg-white dark:bg-[#0F172A]'
+                        'block overflow-hidden rounded-lg border border-[#E6E4E0] dark:border-[#3F3F46]',
+                        mediaItem.isSvg && 'bg-white dark:bg-[#121215]'
                       )}
                     >
                       <SafeImage
@@ -1229,9 +1229,9 @@ export function MaterialsPage() {
 
             {selectedCleanedContent && (
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E4E7EC] bg-[#F8FAFC] px-3 py-2 dark:border-[#1E293B] dark:bg-[#0F172A]/70">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] px-3 py-2 dark:border-[#27272A] dark:bg-[#121215]/70">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Languages className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                    <Languages className="h-3.5 w-3.5 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
                     <Select
                       aria-label={t.ai.targetLangLabel}
                       value={translateLang}
@@ -1261,15 +1261,15 @@ export function MaterialsPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {activeTranslation && (
-                      <div className="inline-flex rounded-lg border border-[#D0D5DD] bg-white p-0.5 dark:border-[#334155] dark:bg-[#0F172A]">
+                      <div className="inline-flex rounded-lg border border-[#D8D5CF] bg-white p-0.5 dark:border-[#3F3F46] dark:bg-[#121215]">
                         <button
                           type="button"
                           onClick={() => setShowTranslated(false)}
                           className={cn(
                             'rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                             !showingTranslated
-                              ? 'bg-[#1D4ED8] text-white'
-                              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                              ? 'bg-[#C94B26] text-white'
+                              : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                           )}
                         >
                           {t.ai.showOriginal}
@@ -1280,8 +1280,8 @@ export function MaterialsPage() {
                           className={cn(
                             'rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                             showingTranslated
-                              ? 'bg-[#1D4ED8] text-white'
-                              : 'text-[#475467] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F1F5F9]'
+                              ? 'bg-[#C94B26] text-white'
+                              : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                           )}
                         >
                           {t.ai.showTranslated}
@@ -1307,14 +1307,14 @@ export function MaterialsPage() {
                   </div>
                 </div>
 
-                <div className="max-h-96 overflow-y-auto rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-4 space-y-3 dark:border-[#334155] dark:bg-[#0B0F17]">
+                <div className="max-h-96 overflow-y-auto rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] p-4 space-y-3 dark:border-[#3F3F46] dark:bg-[#0C0C0E]">
                   {showingTranslated && activeTranslation ? (
                     <>
-                      <div className="border-b border-[#E4E7EC] pb-2 dark:border-[#1E293B]">
-                        <div className="text-[11px] font-medium text-[#1D4ED8] dark:text-[#60A5FA]">
+                      <div className="border-b border-[#E6E4E0] pb-2 dark:border-[#27272A]">
+                        <div className="text-[12px] font-medium text-[#C94B26] dark:text-[#F07C56]">
                           {activeTranslation.lang}
                         </div>
-                        <div className="mt-0.5 font-display text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                        <div className="mt-0.5 font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
                           {activeTranslation.title}
                         </div>
                       </div>
@@ -1328,7 +1328,7 @@ export function MaterialsPage() {
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {lang === 'zh' ? '个人笔记 / 创作角度' : 'Notes / Angle'}
               </label>
               <Textarea
@@ -1340,7 +1340,7 @@ export function MaterialsPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.materials.tagsLabel}
               </label>
               <Input
@@ -1350,7 +1350,7 @@ export function MaterialsPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-4 dark:border-[#27272A]">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="secondary"
@@ -1365,7 +1365,7 @@ export function MaterialsPage() {
                     href={safeExternalUrl(selectedMaterial.sourceUrl) || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#344054] hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B]"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-2.5 text-xs font-medium text-[#3F3F46] hover:bg-[#FAF9F7] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     {t.materials.openSource}
@@ -1394,7 +1394,7 @@ export function MaterialsPage() {
       >
         <form onSubmit={handleAddSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.materials.titleLabel}
             </label>
             <Input
@@ -1405,7 +1405,7 @@ export function MaterialsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.materials.urlLabel}
             </label>
             <Input
@@ -1418,7 +1418,7 @@ export function MaterialsPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.materials.siteLabel}
               </label>
               <Input
@@ -1428,7 +1428,7 @@ export function MaterialsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.materials.authorLabel}
               </label>
               <Input
@@ -1440,7 +1440,7 @@ export function MaterialsPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.materials.imageUrlLabel}
               </label>
               <Input
@@ -1451,7 +1451,7 @@ export function MaterialsPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.materials.videoUrlLabel}
               </label>
               <Input
@@ -1463,7 +1463,7 @@ export function MaterialsPage() {
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.materials.contentLabel}
             </label>
             <Textarea
@@ -1478,7 +1478,7 @@ export function MaterialsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {t.materials.tagsLabel}
             </label>
             <Input
@@ -1488,7 +1488,7 @@ export function MaterialsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
+            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
               {lang === 'zh' ? '个人笔记（可选）' : 'Notes (optional)'}
             </label>
             <Textarea
@@ -1498,7 +1498,7 @@ export function MaterialsPage() {
               placeholder={t.materials.notesPlaceholder}
             />
           </div>
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-4 dark:border-[#27272A]">
             <Button type="button" variant="secondary" onClick={() => setAddOpen(false)}>
               {t.common.cancel}
             </Button>
@@ -1517,29 +1517,29 @@ export function MaterialsPage() {
         description={t.materials.confirmBatchDeleteDesc}
       >
         <div className="space-y-4">
-          <p className="text-sm text-[#344054] dark:text-[#E2E8F0]">
+          <p className="text-sm text-[#3F3F46] dark:text-[#E4E4E7]">
             {lang === 'zh'
               ? `即将删除 ${selectedInView.length} 条选中的素材：`
               : `${selectedInView.length} selected material${selectedInView.length === 1 ? '' : 's'} will be removed:`}
           </p>
-          <ul className="space-y-1.5 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#475467] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#CBD5E1]">
+          <ul className="space-y-1.5 rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3.5 py-2.5 text-xs text-[#52525B] dark:border-[#3F3F46] dark:bg-[#0C0C0E] dark:text-[#D4D4D8]">
             {filteredMaterials
               .filter((m) => selectedInViewSet.has(m.id))
               .slice(0, 4)
               .map((m) => (
-                <li key={m.id} className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                <li key={m.id} className="truncate font-medium text-[#18181B] dark:text-[#FAFAFA]">
                   • {m.title}
                 </li>
               ))}
             {selectedInView.length > 4 && (
-              <li className="text-[#667085] dark:text-[#94A3B8]">
+              <li className="text-[#71717A] dark:text-[#A1A1AA]">
                 {lang === 'zh'
                   ? `以及另外 ${selectedInView.length - 4} 条...`
                   : `and ${selectedInView.length - 4} more...`}
               </li>
             )}
           </ul>
-          <div className="flex items-center justify-end gap-2 border-t border-[#E4E7EC] pt-4 dark:border-[#1E293B]">
+          <div className="flex items-center justify-end gap-2 border-t border-[#E6E4E0] pt-4 dark:border-[#27272A]">
             <Button type="button" variant="secondary" onClick={() => setBatchDeleteOpen(false)}>
               {t.common.cancel}
             </Button>
@@ -1592,7 +1592,7 @@ export function MaterialsPage() {
       >
         {lightboxSvg && (
           <div className="space-y-4">
-            <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-lg border border-[#E4E7EC] bg-white p-4 dark:border-[#334155] dark:bg-[#0F172A]">
+            <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-lg border border-[#E6E4E0] bg-white p-4 dark:border-[#3F3F46] dark:bg-[#121215]">
               <SafeImage
                 src={lightboxSvg.src}
                 alt={`${lightboxSvg.title} (SVG ${lightboxSvg.index + 1})`}

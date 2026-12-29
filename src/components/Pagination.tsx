@@ -126,22 +126,22 @@ export function Pagination({
       className={cn(
         'flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between',
         variant === 'embedded'
-          ? 'border-t border-[#E4E7EC] bg-[#F9FAFB]/60 dark:border-[#1E293B] dark:bg-[#0F172A]/40'
-          : 'rounded-xl border border-[#E4E7EC] bg-white dark:border-[#1E293B] dark:bg-[#111827]',
+          ? 'border-t border-[#E6E4E0] bg-[#FAF9F7]/60 dark:border-[#27272A] dark:bg-[#121215]/40'
+          : 'rounded-xl border border-[#E6E4E0] bg-white dark:border-[#27272A] dark:bg-[#161619]',
         className
       )}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#71717A] dark:text-[#A1A1AA]">
         {summaryOverride ? (
           <span className="tabular-nums">{summaryOverride}</span>
         ) : (
           <span>
             {t.pagination.showing}{' '}
-            <strong className="font-mono font-medium text-[#101828] tabular-nums dark:text-[#F1F5F9]">
+            <strong className="font-mono font-medium text-[#18181B] tabular-nums dark:text-[#F4F4F5]">
               {start}–{end}
             </strong>{' '}
             {t.pagination.of}{' '}
-            <strong className="font-mono font-medium text-[#101828] tabular-nums dark:text-[#F1F5F9]">
+            <strong className="font-mono font-medium text-[#18181B] tabular-nums dark:text-[#F4F4F5]">
               {totalItems}
             </strong>{' '}
             {t.pagination.items}
@@ -150,7 +150,7 @@ export function Pagination({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <label className="inline-flex items-center gap-1.5 text-xs text-[#667085] whitespace-nowrap dark:text-[#94A3B8]">
+        <label className="inline-flex items-center gap-1.5 text-xs text-[#71717A] whitespace-nowrap dark:text-[#A1A1AA]">
           <Select
             aria-label={lang === 'zh' ? '每页数量' : 'Items per page'}
             value={String(pageSize)}
@@ -173,7 +173,7 @@ export function Pagination({
               disabled={safePage <= 1}
               onClick={() => onPageChange(safePage - 1)}
               aria-label={t.pagination.previous}
-              className="inline-flex h-8 min-w-[32px] items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2 text-xs font-medium text-[#344054] whitespace-nowrap shrink-0 transition-colors hover:bg-[#F9FAFB] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+              className="inline-flex h-8 min-w-[32px] items-center justify-center gap-1 rounded-md border border-[#D8D5CF] bg-white px-2 text-xs font-medium text-[#3F3F46] whitespace-nowrap shrink-0 transition-colors hover:bg-[#FAF9F7] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t.pagination.previous}</span>
@@ -190,8 +190,8 @@ export function Pagination({
                     className={cn(
                       'inline-flex h-8 min-w-[32px] items-center justify-center rounded-md px-2 font-mono text-xs font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap shrink-0',
                       entry === safePage
-                        ? 'bg-[#1D4ED8] text-white dark:bg-[#2563EB]'
-                        : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#101828] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F8FAFC]'
+                        ? 'bg-[#C94B26] text-white dark:bg-[#D95833]'
+                        : 'text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#FAFAFA]'
                     )}
                   >
                     {entry}
@@ -200,7 +200,7 @@ export function Pagination({
                   <span
                     key={entry}
                     aria-hidden="true"
-                    className="inline-flex h-8 w-6 items-center justify-center text-xs text-[#98A2B3] dark:text-[#64748B]"
+                    className="inline-flex h-8 w-6 items-center justify-center text-xs text-[#A1A1AA] dark:text-[#71717A]"
                   >
                     …
                   </span>
@@ -208,7 +208,7 @@ export function Pagination({
               )}
             </div>
 
-            <span className="inline-flex items-center px-1.5 font-mono text-xs tabular-nums text-[#475467] md:hidden dark:text-[#CBD5E1]">
+            <span className="inline-flex items-center px-1.5 font-mono text-xs tabular-nums text-[#52525B] md:hidden dark:text-[#D4D4D8]">
               {safePage}/{totalPages}
             </span>
 
@@ -217,7 +217,7 @@ export function Pagination({
               disabled={safePage >= totalPages}
               onClick={() => onPageChange(safePage + 1)}
               aria-label={t.pagination.next}
-              className="inline-flex h-8 min-w-[32px] items-center justify-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2 text-xs font-medium text-[#344054] whitespace-nowrap shrink-0 transition-colors hover:bg-[#F9FAFB] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
+              className="inline-flex h-8 min-w-[32px] items-center justify-center gap-1 rounded-md border border-[#D8D5CF] bg-white px-2 text-xs font-medium text-[#3F3F46] whitespace-nowrap shrink-0 transition-colors hover:bg-[#FAF9F7] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8] dark:hover:bg-[#27272A]"
             >
               <span className="hidden sm:inline">{t.pagination.next}</span>
               <ChevronRight className="h-3.5 w-3.5" />

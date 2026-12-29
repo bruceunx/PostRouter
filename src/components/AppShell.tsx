@@ -31,6 +31,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
 import { BrandLogo } from './BrandMark';
+import { TaskFormModal } from './TaskFormModal';
 import { TodayTasksNotification } from './TodayTasksNotification';
 import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
@@ -60,6 +61,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
   const navigate = useNavigate();
   const { user, isAdmin, signOut } = useAuth();
   const { data, theme, toggleTheme, toasts, dismissToast } = useWorkspace();
@@ -297,8 +299,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <TodayTasksNotification />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setNewTaskOpen(true)}
+              aria-label={t.tasks.newTask}
+              title={t.tasks.newTask}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.tasks.newTask}</span>
+            </Button>
             <Link to="/posts/new">
               <Button variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
@@ -348,6 +360,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </div>
       )}
+      <TaskFormModal
+        open={newTaskOpen}
+        onClose={() => setNewTaskOpen(false)}
+        editingTask={null}
+        defaultProjectId={activeProject?.id ?? null}
+      />
     </div>
   );
 }

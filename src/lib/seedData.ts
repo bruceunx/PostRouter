@@ -2,6 +2,23 @@ import type { WorkspaceState } from './schemas';
 import { pseudoSha256Hex } from './utils';
 
 export const AVATAR_ASSET = '/default-avatar.svg';
+
+export interface DefaultAvatarPreset {
+  id: string;
+  src: string;
+  labelEn: string;
+  labelZh: string;
+}
+
+export const DEFAULT_AVATAR_PRESETS: DefaultAvatarPreset[] = [
+  { id: 'chibi-boy-glasses', src: '/avatars/chibi-boy-glasses.jpg', labelEn: 'Glasses Boy', labelZh: '眼镜少年' },
+  { id: 'chibi-girl-bob', src: '/avatars/chibi-girl-bob.jpg', labelEn: 'Bob Girl', labelZh: '短发少女' },
+  { id: 'chibi-boy-beanie', src: '/avatars/chibi-boy-beanie.jpg', labelEn: 'Beanie Maker', labelZh: '毛线帽' },
+  { id: 'chibi-girl-bun', src: '/avatars/chibi-girl-bun.jpg', labelEn: 'Bun Creative', labelZh: '丸子头' },
+  { id: 'chibi-boy-headphones', src: '/avatars/chibi-boy-headphones.jpg', labelEn: 'Lo-Fi Dev', labelZh: '耳机青年' },
+  { id: 'chibi-girl-beret', src: '/avatars/chibi-girl-beret.jpg', labelEn: 'Beret Artist', labelZh: '贝雷帽' },
+];
+
 export const DESK_MEDIA_ASSET = '/src/assets/images/media_product_desk_1797756175788.jpg';
 export const SHANGHAI_MEDIA_ASSET = '/src/assets/images/media_shanghai_skyline_1797756178860.jpg';
 export const VERTICAL_MEDIA_ASSET = '/src/assets/images/media_vertical_campaign_1797756179554.jpg';

@@ -32,10 +32,10 @@ import {
   useAiSettings,
   type AiProviderId,
 } from '@/src/lib/aiApi';
-import { AVATAR_ASSET } from '@/src/lib/seedData';
+import { AVATAR_ASSET, DEFAULT_AVATAR_PRESETS } from '@/src/lib/seedData';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { downloadTextFile, formatDateTimeInTz, getTimezoneOptions } from '@/src/lib/utils';
+import { cn, downloadTextFile, formatDateTimeInTz, getTimezoneOptions } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 
 function compressImageToAvatarDataUrl(file: File): Promise<string> {
@@ -563,7 +563,12 @@ export function SettingsPage() {
                 </Button>
               </div>
               <Input
-                value={profileImage.startsWith('data:') ? '' : profileImage}
+                value={
+                  profileImage.startsWith('data:') ||
+                  DEFAULT_AVATAR_PRESETS.some((p) => p.src === profileImage.trim())
+                    ? ''
+                    : profileImage
+                }
                 onChange={(e) => {
                   setProfileImage(e.target.value);
                   setProfileError(null);
@@ -573,12 +578,71 @@ export function SettingsPage() {
                     ? lang === 'zh'
                       ? '已选择本地上传图片（保存后生效）'
                       : 'Uploaded image ready (click Save Profile)'
-                    : t.settings.avatarUrlPlaceholder
+                    : DEFAULT_AVATAR_PRESETS.some((p) => p.src === profileImage.trim())
+                      ? t.settings.presetAvatarSelected
+                      : t.settings.avatarUrlPlaceholder
                 }
               />
               <p className="text-[12px] text-[#71717A] dark:text-[#71717A]">
                 {t.settings.avatarHint}
               </p>
+            </div>
+          </div>
+
+          {/* Cozy Default Avatar Presets */}
+          <div className="space-y-2.5 rounded-xl border border-[#E6E4E0] bg-[#FAF9F7] p-3.5 dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+              {t.settings.chooseDefaultAvatar}
+            </div>
+            <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+              {DEFAULT_AVATAR_PRESETS.map((preset) => {
+                const selected = profileImage.trim() === preset.src;
+                const label = lang === 'zh' ? preset.labelZh : preset.labelEn;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={label}
+                    onClick={() => {
+                      setProfileImage(preset.src);
+                      setProfileError(null);
+                    }}
+                    className={cn(
+                      'group flex flex-col items-center gap-1.5 rounded-lg p-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C94B26]/50',
+                      selected
+                        ? 'bg-[#FDF1EC] dark:bg-[#431A0F]/40'
+                        : 'hover:bg-[#F0EEEA] dark:hover:bg-[#27272A]/70'
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        'relative h-14 w-14 overflow-hidden rounded-full border transition-transform duration-150 group-hover:scale-105',
+                        selected
+                          ? 'border-[#C94B26] ring-2 ring-[#C94B26] ring-offset-2 ring-offset-[#FDF1EC] dark:border-[#F07C56] dark:ring-[#F07C56] dark:ring-offset-[#121215]'
+                          : 'border-[#E6E4E0] dark:border-[#3F3F46]'
+                      )}
+                    >
+                      <img
+                        src={preset.src}
+                        alt={label}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                    <span
+                      className={cn(
+                        'truncate text-[12px] font-medium whitespace-nowrap',
+                        selected
+                          ? 'text-[#B03E1E] dark:text-[#F6A082]'
+                          : 'text-[#52525B] dark:text-[#D4D4D8]'
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

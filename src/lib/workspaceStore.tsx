@@ -16,6 +16,7 @@ import {
   type MediaAsset,
   type Platform,
   type PostVariant,
+  type ProjectItem,
   type PublishEvent,
   type SavedMaterial,
   type SocialAccount,
@@ -196,6 +197,9 @@ interface WorkspaceContextValue {
   updateMaterial: (materialId: string, patch: Partial<SavedMaterial>) => void;
   deleteMaterial: (materialId: string) => void;
   deleteMaterials: (materialIds: string[]) => number;
+  addProject: (project: Omit<ProjectItem, 'id' | 'createdAt' | 'updatedAt'>) => ProjectItem;
+  updateProject: (projectId: string, patch: Partial<ProjectItem>) => void;
+  deleteProject: (projectId: string) => void;
   addFeedSubscription: (sub: Omit<FeedSubscriptionConfig, 'id' | 'lastFetchedAt' | 'lastError'>) => FeedSubscriptionConfig;
   updateFeedSubscription: (subId: string, patch: Partial<FeedSubscriptionConfig>) => void;
   deleteFeedSubscription: (subId: string) => void;
@@ -330,6 +334,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (res.state) {
         return {
           ...res.state,
+          projects: Array.isArray(res.state.projects) ? res.state.projects : [],
           materials: Array.isArray(res.state.materials) ? res.state.materials : [],
         };
       }
@@ -1220,6 +1225,42 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           notify(`Deleted ${removed} material${removed === 1 ? '' : 's'}`);
         }
         return removed;
+      },
+      addProject: (projectInput) => {
+        const now = new Date().toISOString();
+        const created: ProjectItem = {
+          ...projectInput,
+          id: uid('proj'),
+          createdAt: now,
+          updatedAt: now,
+        };
+        commit((prev) => ({
+          ...prev,
+          projects: [created, ...(prev.projects ?? [])],
+        }));
+        notify(`Created project: ${created.name}`, 'success');
+        return created;
+      },
+      updateProject: (projectId, patch) => {
+        const now = new Date().toISOString();
+        commit((prev) => ({
+          ...prev,
+          projects: (prev.projects ?? []).map((p) =>
+            p.id === projectId ? { ...p, ...patch, updatedAt: now } : p
+          ),
+        }));
+      },
+      deleteProject: (projectId) => {
+        commit((prev) => ({
+          ...prev,
+          projects: (prev.projects ?? []).filter((p) => p.id !== projectId),
+          posts: prev.posts.map((p) => (p.projectId === projectId ? { ...p, projectId: null } : p)),
+          tasks: prev.tasks.map((t) => (t.projectId === projectId ? { ...t, projectId: null } : t)),
+          materials: (prev.materials ?? []).map((m) =>
+            m.projectId === projectId ? { ...m, projectId: null } : m
+          ),
+        }));
+        notify('Project deleted');
       },
       addFeedSubscription: (subInput) => {
         const created: FeedSubscriptionConfig = {

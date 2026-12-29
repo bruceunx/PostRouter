@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CheckSquare,
   FileText,
+  FolderKanban,
   FolderOpen,
   Globe2,
   Languages,
@@ -32,7 +33,7 @@ import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
-  labelKey: 'overview' | 'posts' | 'feeds' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'analytics' | 'platforms' | 'extension' | 'settings';
+  labelKey: 'overview' | 'projects' | 'posts' | 'feeds' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'analytics' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
   group: 'workspace' | 'distribution' | 'system';
   adminOnly?: boolean;
@@ -40,6 +41,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', labelKey: 'overview', icon: LayoutDashboard, group: 'workspace' },
+  { to: '/projects', labelKey: 'projects', icon: FolderKanban, group: 'workspace' },
   { to: '/posts', labelKey: 'posts', icon: FileText, group: 'workspace' },
   { to: '/feeds', labelKey: 'feeds', icon: Newspaper, group: 'workspace' },
   { to: '/materials', labelKey: 'materials', icon: Bookmark, group: 'workspace' },
@@ -69,6 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const routeTitles: Record<string, string> = {
     '/dashboard': t.nav.overview,
+    '/projects': t.nav.projects,
     '/posts': t.nav.posts,
     '/feeds': t.nav.feeds,
     '/materials': t.nav.materials,
@@ -86,7 +89,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const breadcrumbLabel =
     pathname.startsWith('/posts/') && pathname !== '/posts/new'
       ? t.nav.postEditor
-      : routeTitles[pathname] ?? t.nav.workspace;
+      : pathname.startsWith('/projects/')
+        ? t.nav.projects
+        : routeTitles[pathname] ?? t.nav.workspace;
 
   const groups: NavItem['group'][] = ['workspace', 'distribution', 'system'];
 

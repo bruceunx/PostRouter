@@ -155,6 +155,7 @@ export const WorkTaskSchema = z.object({
   priority: TaskPrioritySchema,
   dueAt: z.string().nullable().default(null),
   linkedPostId: z.string().nullable().default(null),
+  projectId: z.string().nullable().optional(),
   repeat: TaskRepeatRuleSchema.optional(),
   completedAt: z.string().nullable().optional(),
   createdAt: z.string(),
@@ -225,6 +226,7 @@ export interface MasterPost {
   tags: string[];
   primaryUrl: string;
   campaign: string;
+  projectId?: string | null;
   aiGenerated: boolean;
   aiDisclosureNote: string;
   status: PostStatus;
@@ -288,10 +290,92 @@ export const SavedMaterialSchema = z.object({
   metrics: MaterialMetricsSchema.optional(),
   tags: z.array(z.string().max(40)).max(12).default([]),
   notes: z.string().max(2000).default(''),
+  projectId: z.string().nullable().optional(),
   savedAt: z.string(),
   updatedAt: z.string(),
 });
 export type SavedMaterial = z.infer<typeof SavedMaterialSchema>;
+
+export const ProjectStatusSchema = z.enum(['idea', 'building', 'launched', 'growing', 'paused']);
+export type ProjectStatus = z.infer<typeof ProjectStatusSchema>;
+
+export const ProjectLinkKindSchema = z.enum([
+  'website',
+  'github',
+  'cloudflare',
+  'docs',
+  'design',
+  'store',
+  'other',
+]);
+export type ProjectLinkKind = z.infer<typeof ProjectLinkKindSchema>;
+
+export interface ProjectLink {
+  id: string;
+  label: string;
+  url: string;
+  kind: ProjectLinkKind;
+}
+
+export interface ProjectMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface ProjectItem {
+  id: string;
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  primaryUrl: string;
+  analyticsSiteId?: string | null;
+  links: ProjectLink[];
+  milestones: ProjectMilestone[];
+  notes: string;
+  targetLaunchAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function sanitizeProjectUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  let value = raw.trim();
+  if (!value) return null;
+  if (!/^https?:\/\//i.test(value)) {
+    value = `https://${value}`;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function computeProjectProgress(
+  project: ProjectItem,
+  linkedTasks: WorkTask[]
+): { percent: number; doneCount: number; totalCount: number } {
+  const milestonesDone = project.milestones.filter((m) => m.done).length;
+  const milestonesTotal = project.milestones.length;
+  const tasksDone = linkedTasks.filter((t) => t.status === 'done').length;
+  const tasksTotal = linkedTasks.length;
+  const doneCount = milestonesDone + tasksDone;
+  const totalCount = milestonesTotal + tasksTotal;
+  if (totalCount === 0) {
+    const statusDefaults: Record<ProjectStatus, number> = {
+      idea: 10,
+      building: 40,
+      launched: 85,
+      growing: 100,
+      paused: 25,
+    };
+    return { percent: statusDefaults[project.status] ?? 0, doneCount: 0, totalCount: 0 };
+  }
+  return { percent: Math.round((doneCount / totalCount) * 100), doneCount, totalCount };
+}
 
 export interface PublishEvent {
   id: string;
@@ -349,6 +433,7 @@ export interface WorkspaceState {
   media: MediaAsset[];
   posts: MasterPost[];
   syncedPosts: SyncedExternalPost[];
+  projects?: ProjectItem[];
   materials?: SavedMaterial[];
   feedSubscriptions?: FeedSubscriptionConfig[];
   feedItems?: FeedArticleItem[];

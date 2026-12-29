@@ -20,6 +20,8 @@ import { MaterialsPage } from './pages/MaterialsPage';
 import { PlatformsPage } from './pages/PlatformsPage';
 import { ExtensionPage } from './pages/ExtensionPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { type Platform, PlatformSchema } from './lib/schemas';
 
@@ -88,13 +90,17 @@ const postsRoute = createRoute({
 const newPostRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/posts/new',
-  validateSearch: (search: Record<string, unknown>): { materialId?: string } => {
-    const raw = typeof search.materialId === 'string' ? search.materialId.trim() : '';
-    return raw ? { materialId: raw } : {};
+  validateSearch: (search: Record<string, unknown>): { materialId?: string; projectId?: string } => {
+    const materialId = typeof search.materialId === 'string' ? search.materialId.trim() : '';
+    const projectId = typeof search.projectId === 'string' ? search.projectId.trim() : '';
+    return {
+      ...(materialId ? { materialId } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
   },
   component: function NewPostRouteComponent() {
-    const { materialId } = newPostRoute.useSearch();
-    return <PostEditorPage initialMaterialId={materialId} />;
+    const { materialId, projectId } = newPostRoute.useSearch();
+    return <PostEditorPage initialMaterialId={materialId} initialProjectId={projectId} />;
   },
 });
 
@@ -160,6 +166,21 @@ const platformsRoute = createRoute({
   component: PlatformsPage,
 });
 
+const projectsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/projects',
+  component: ProjectsPage,
+});
+
+const projectDetailRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/projects/$projectId',
+  component: function ProjectDetailRouteComponent() {
+    const { projectId } = projectDetailRoute.useParams();
+    return <ProjectDetailPage projectId={projectId} />;
+  },
+});
+
 const analyticsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/analytics',
@@ -183,6 +204,8 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   appLayoutRoute.addChildren([
     dashboardRoute,
+    projectsRoute,
+    projectDetailRoute,
     postsRoute,
     feedsRoute,
     materialsRoute,

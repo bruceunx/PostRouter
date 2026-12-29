@@ -381,6 +381,10 @@ export function validateAndSanitizeWorkspaceState(
     return { ok: false, status: 400, error: 'Field "materials" must be an array.' };
   }
   sanitized.materials = Array.isArray(input.materials) ? input.materials : [];
+  if (input.projects !== undefined && !Array.isArray(input.projects)) {
+    return { ok: false, status: 400, error: 'Field "projects" must be an array.' };
+  }
+  sanitized.projects = Array.isArray(input.projects) ? input.projects.slice(0, 50) : [];
   if (input.feedSubscriptions !== undefined && !Array.isArray(input.feedSubscriptions)) {
     return { ok: false, status: 400, error: 'Field "feedSubscriptions" must be an array.' };
   }

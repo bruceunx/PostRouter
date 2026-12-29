@@ -60,10 +60,12 @@ export function PostEditorPage({
   postId,
   initialPlatform,
   initialMaterialId,
+  initialProjectId,
 }: {
   postId?: string;
   initialPlatform?: Platform;
   initialMaterialId?: string;
+  initialProjectId?: string;
 }) {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
@@ -91,7 +93,15 @@ export function PostEditorPage({
         : undefined,
     [data.materials, initialMaterialId, postId]
   );
+  const sourceProject = useMemo(
+    () =>
+      !postId && initialProjectId
+        ? (data.projects ?? []).find((p) => p.id === initialProjectId)
+        : undefined,
+    [data.projects, initialProjectId, postId]
+  );
   const appliedMaterialRef = useRef<string | null>(null);
+  const appliedProjectRef = useRef<string | null>(null);
   const [selectedPlatformsForNew, setSelectedPlatformsForNew] = useState<Platform[]>([
     'x',
     'linkedin',
@@ -125,6 +135,7 @@ export function PostEditorPage({
         {
           title: value.title.trim(),
           campaign: value.campaign.trim(),
+          projectId: sourceProject?.id ?? sourceMaterial?.projectId ?? null,
           body: value.body.trim(),
           tags,
           primaryUrl: value.primaryUrl.trim(),
@@ -152,6 +163,15 @@ export function PostEditorPage({
       newPostForm.setFieldValue('tagsText', sourceMaterial.tags.join(', '));
     }
   }, [newPostForm, sourceMaterial]);
+
+  useEffect(() => {
+    if (!sourceProject || appliedProjectRef.current === sourceProject.id) return;
+    appliedProjectRef.current = sourceProject.id;
+    newPostForm.setFieldValue('campaign', sourceProject.name);
+    if (!sourceMaterial && sourceProject.primaryUrl) {
+      newPostForm.setFieldValue('primaryUrl', sourceProject.primaryUrl);
+    }
+  }, [newPostForm, sourceMaterial, sourceProject]);
 
   const [activePlatform, setActivePlatform] = useState<Platform>(
     initialPlatform && existingPost?.variants.some((v) => v.platform === initialPlatform)

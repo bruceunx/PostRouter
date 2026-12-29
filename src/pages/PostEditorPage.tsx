@@ -2074,6 +2074,14 @@ export function PostEditorPage({
                     {t.editor.markPublished}
                   </Button>
                 </div>
+                {!activeVariant.publishedUrl &&
+                  (activeVariant.platform === 'xiaohongshu' ||
+                    activeVariant.platform === 'douyin' ||
+                    activeVariant.platform === 'wechat_mp') && (
+                    <p className="mt-1.5 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                      {t.editor.reviewLinkHint}
+                    </p>
+                  )}
                 {(activeVariant.publishedUrl || activeVariant.publishedAt) && (
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#15803D] dark:text-[#4ADE80]">
                     {activeVariant.publishedAt && (

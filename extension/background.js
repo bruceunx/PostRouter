@@ -66,8 +66,56 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS)
   }
 }
 
+function extractXhsNoteUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'xhslink.com' && /^\/[A-Za-z0-9]{4,}/.test(parsed.pathname)) {
+    return parsed.toString();
+  }
+  if (!host.endsWith('xiaohongshu.com') && !host.endsWith('rednote.com')) {
+    return null;
+  }
+  const canonicalOrigin = host.endsWith('rednote.com')
+    ? 'https://www.rednote.com'
+    : 'https://www.xiaohongshu.com';
+  const pathMatch = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(parsed.pathname);
+  if (pathMatch?.[1]) {
+    return `${canonicalOrigin}/explore/${pathMatch[1]}`;
+  }
+  const qNoteId =
+    parsed.searchParams.get('noteId') ||
+    parsed.searchParams.get('note_id') ||
+    parsed.searchParams.get('targetId') ||
+    parsed.searchParams.get('target_id');
+  if (qNoteId && /^[a-zA-Z0-9]{12,}$/.test(qNoteId)) {
+    return `${canonicalOrigin}/explore/${qNoteId}`;
+  }
+  const qId = parsed.searchParams.get('id');
+  if (qId && /^[a-f0-9]{24}$/i.test(qId)) {
+    return `${canonicalOrigin}/explore/${qId}`;
+  }
+  return null;
+}
+
+function resolveCapturedPostUrl(platform, rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+  if (platform === 'xiaohongshu') {
+    return extractXhsNoteUrl(rawUrl);
+  }
+  return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
+}
+
 function isCreatedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
+  if (platform === 'xiaohongshu') {
+    return Boolean(extractXhsNoteUrl(rawUrl));
+  }
   let parsed;
   try {
     parsed = new URL(rawUrl);
@@ -108,11 +156,6 @@ function isCreatedPostUrl(platform, rawUrl) {
         host.endsWith('reddit.com') &&
         (/\/r\/[^/]+\/comments\/[a-z0-9]+/i.test(path) ||
           /\/user\/[^/]+\/comments\/[a-z0-9]+/i.test(path))
-      );
-    case 'xiaohongshu':
-      return (
-        (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) &&
-        (/\/explore\/[a-zA-Z0-9]{12,}/.test(path) || /\/discovery\/item\/[a-zA-Z0-9]{12,}/.test(path))
       );
     case 'douyin':
       return (
@@ -229,10 +272,10 @@ async function finalizePublishCapture(tabId, job, rawUrl, note) {
     return { ok: true, alreadyCaptured: true, publishedUrl: job.publishedUrl || rawUrl };
   }
   const platform = job.platform || job.payload?.platform;
-  if (!isCreatedPostUrl(platform, rawUrl)) {
+  const cleanUrl = resolveCapturedPostUrl(platform, rawUrl);
+  if (!cleanUrl) {
     return { ok: false, error: 'URL did not match a published post permalink.' };
   }
-  const cleanUrl = rawUrl.trim();
   const finalNote = note || `Captured live link on ${platform}.`;
   const report = await reportEvent(job.apiOrigin, job.mediaToken, 'publish_captured', finalNote, cleanUrl);
   if (!report.ok) {
@@ -1042,20 +1085,78 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // Detect post-submit redirects (e.g. Reddit /comments/..., X /status/..., TikTok /@user/video/...)
 // ONLY after the user manually clicked Publish/Post in that tab (publishClickedAt within 2 min).
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (!changeInfo?.url) return;
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const candidateUrl = changeInfo?.url || (changeInfo?.status === 'complete' ? tab?.url : '');
+  if (!candidateUrl) return;
   void (async () => {
     const job = await getCaptureJob(tabId);
     if (!job || job.captured || !job.publishClickedAt) return;
     if (Date.now() - job.publishClickedAt > 2 * 60 * 1000) return;
     const platform = job.platform || job.payload?.platform;
-    if (isCreatedPostUrl(platform, changeInfo.url)) {
+    const resolved = resolveCapturedPostUrl(platform, candidateUrl);
+    if (resolved) {
       await finalizePublishCapture(
         tabId,
         job,
-        changeInfo.url,
+        resolved,
         `Auto-captured after posting on ${platform}.`
       );
+      return;
+    }
+    // Xiaohongshu often redirects to creator.*/publish/success without putting the note ID in the URL.
+    if (
+      platform === 'xiaohongshu' &&
+      /^https:\/\/creator\.(?:xiaohongshu|rednote)\.com\/publish\/success\b/i.test(candidateUrl)
+    ) {
+      try {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => {
+            const origin = window.location.hostname.toLowerCase().endsWith('rednote.com')
+              ? 'https://www.rednote.com'
+              : 'https://www.xiaohongshu.com';
+            const links = Array.from(document.querySelectorAll('a[href]'));
+            for (const a of links) {
+              const raw = a.getAttribute('href') || '';
+              try {
+                const u = new URL(raw, window.location.origin);
+                const h = u.hostname.toLowerCase();
+                if (h === 'xhslink.com' && /^\/[A-Za-z0-9]{4,}/.test(u.pathname)) {
+                  return u.toString();
+                }
+                const m = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(u.pathname);
+                if (m?.[1]) return `${origin}/explore/${m[1]}`;
+                const q = u.searchParams.get('noteId') || u.searchParams.get('note_id');
+                if (q && /^[a-zA-Z0-9]{12,}$/.test(q)) return `${origin}/explore/${q}`;
+              } catch {
+                // ignore
+              }
+            }
+            const nodes = Array.from(
+              document.querySelectorAll('[data-note-id], [data-id], [data-impression], [data-row-key]')
+            );
+            for (const el of nodes) {
+              for (const attr of ['data-note-id', 'data-id', 'data-impression', 'data-row-key']) {
+                const val = el.getAttribute(attr) || '';
+                if (/^[a-f0-9]{24}$/i.test(val.trim())) return `${origin}/explore/${val.trim()}`;
+                const m = /"(?:note_?id|target_?id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val);
+                if (m?.[1]) return `${origin}/explore/${m[1]}`;
+              }
+            }
+            return null;
+          },
+        });
+        if (result) {
+          await finalizePublishCapture(
+            tabId,
+            job,
+            result,
+            `Auto-captured from Xiaohongshu publish confirmation.`
+          );
+        }
+      } catch {
+        // Ignore script injection errors if tab closed or permission denied
+      }
     }
   })();
 });

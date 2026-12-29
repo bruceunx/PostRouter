@@ -2938,8 +2938,56 @@
     }
   }
 
+  function extractXhsNoteUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'xhslink.com' && /^\/[A-Za-z0-9]{4,}/.test(parsed.pathname)) {
+      return parsed.toString();
+    }
+    if (!host.endsWith('xiaohongshu.com') && !host.endsWith('rednote.com')) {
+      return null;
+    }
+    const canonicalOrigin = host.endsWith('rednote.com')
+      ? 'https://www.rednote.com'
+      : 'https://www.xiaohongshu.com';
+    const pathMatch = /\/(?:explore|discovery\/item|note)\/([a-zA-Z0-9]{12,})/.exec(parsed.pathname);
+    if (pathMatch?.[1]) {
+      return `${canonicalOrigin}/explore/${pathMatch[1]}`;
+    }
+    const qNoteId =
+      parsed.searchParams.get('noteId') ||
+      parsed.searchParams.get('note_id') ||
+      parsed.searchParams.get('targetId') ||
+      parsed.searchParams.get('target_id');
+    if (qNoteId && /^[a-zA-Z0-9]{12,}$/.test(qNoteId)) {
+      return `${canonicalOrigin}/explore/${qNoteId}`;
+    }
+    const qId = parsed.searchParams.get('id');
+    if (qId && /^[a-f0-9]{24}$/i.test(qId)) {
+      return `${canonicalOrigin}/explore/${qId}`;
+    }
+    return null;
+  }
+
+  function resolveCapturedPostUrl(platform, rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+    if (platform === 'xiaohongshu') {
+      return extractXhsNoteUrl(rawUrl);
+    }
+    return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
+  }
+
   function isCreatedPostUrl(platform, rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
+    if (platform === 'xiaohongshu') {
+      return Boolean(extractXhsNoteUrl(rawUrl));
+    }
     let parsed;
     try {
       parsed = new URL(rawUrl);
@@ -2977,11 +3025,6 @@
           (/\/r\/[^/]+\/comments\/[a-z0-9]+/i.test(path) ||
             /\/user\/[^/]+\/comments\/[a-z0-9]+/i.test(path))
         );
-      case 'xiaohongshu':
-        return (
-          (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) &&
-          (/\/explore\/[a-zA-Z0-9]{12,}/.test(path) || /\/discovery\/item\/[a-zA-Z0-9]{12,}/.test(path))
-        );
       case 'douyin':
         return (
           host.endsWith('douyin.com') &&
@@ -3008,9 +3051,26 @@
       for (const a of root.querySelectorAll('a[href]')) {
         try {
           const href = new URL(a.getAttribute('href'), window.location.origin).toString();
-          if (isCreatedPostUrl(platform, href)) set.add(href);
+          const resolved = resolveCapturedPostUrl(platform, href);
+          if (resolved) set.add(resolved);
         } catch {
           // ignore
+        }
+      }
+      if (platform === 'xiaohongshu') {
+        const origin = window.location.hostname.toLowerCase().endsWith('rednote.com')
+          ? 'https://www.rednote.com'
+          : 'https://www.xiaohongshu.com';
+        for (const el of root.querySelectorAll('[data-note-id], [data-id], [data-impression], [data-row-key]')) {
+          for (const attr of ['data-note-id', 'data-id', 'data-impression', 'data-row-key']) {
+            const val = el.getAttribute(attr) || '';
+            if (/^[a-f0-9]{24}$/i.test(val.trim())) {
+              set.add(`${origin}/explore/${val.trim()}`);
+            } else {
+              const m = /"(?:note_?id|target_?id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val);
+              if (m?.[1]) set.add(`${origin}/explore/${m[1]}`);
+            }
+          }
         }
       }
     }
@@ -3031,7 +3091,7 @@
       .replace(/\s+/g, ' ')
       .trim();
     if (!label || label.length > 36) return false;
-    if (/cancel|draft|save|discard|back|next|close|preview|delete|取消|草稿|保存|返回|下一步|关闭|预览|删除/i.test(label)) {
+    if (/cancel|draft|save|discard|back|next|close|preview|delete|取消|草稿|暂存|保存|返回|下一步|关闭|预览|删除/i.test(label)) {
       return false;
     }
     return /^(post|publish|share|submit|tweet|post now|publish now|立即发布|发布|发表|投稿|发帖|發佈|發表|發布筆記|发布笔记|发布图文|发布视频|立即投稿)$/i.test(
@@ -3091,20 +3151,45 @@
     const scanOnce = () => {
       if (captured) return;
       const currentUrl = window.location.href;
-      if (currentUrl !== initialUrl && isCreatedPostUrl(platform, currentUrl)) {
-        finishCapture(currentUrl);
-        return;
+      if (currentUrl !== initialUrl) {
+        const resolvedCurrent = resolveCapturedPostUrl(platform, currentUrl);
+        if (resolvedCurrent) {
+          finishCapture(resolvedCurrent);
+          return;
+        }
       }
       for (const root of collectDeepRoots(document)) {
         for (const a of root.querySelectorAll('a[href]')) {
           if (a.closest('#postrouter-fill-banner')) continue;
           try {
             const href = new URL(a.getAttribute('href'), window.location.origin).toString();
-            if (!isCreatedPostUrl(platform, href) || baselineLinks.has(href)) continue;
-            finishCapture(href);
+            const resolved = resolveCapturedPostUrl(platform, href);
+            if (!resolved || baselineLinks.has(resolved)) continue;
+            finishCapture(resolved);
             return;
           } catch {
             // ignore
+          }
+        }
+        if (platform === 'xiaohongshu') {
+          const origin = window.location.hostname.toLowerCase().endsWith('rednote.com')
+            ? 'https://www.rednote.com'
+            : 'https://www.xiaohongshu.com';
+          for (const el of root.querySelectorAll('[data-note-id], [data-id], [data-impression], [data-row-key]')) {
+            if (el.closest('#postrouter-fill-banner')) continue;
+            for (const attr of ['data-note-id', 'data-id', 'data-impression', 'data-row-key']) {
+              const val = el.getAttribute(attr) || '';
+              const hexMatch = /^[a-f0-9]{24}$/i.test(val.trim())
+                ? val.trim()
+                : /"(?:note_?id|target_?id)"\s*:\s*"([a-f0-9]{24})"/i.exec(val)?.[1];
+              if (hexMatch) {
+                const candidate = `${origin}/explore/${hexMatch}`;
+                if (!baselineLinks.has(candidate)) {
+                  finishCapture(candidate);
+                  return;
+                }
+              }
+            }
           }
         }
       }

@@ -17,7 +17,11 @@ import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { formatRepeatSummary, projectRepeatOccurrencesInRange } from '@/src/lib/taskRepeat';
+import {
+  formatRepeatSummary,
+  projectRepeatOccurrencesInRange,
+  resolveEffectiveTaskDueAt,
+} from '@/src/lib/taskRepeat';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, PageHeader, Surface } from '@/src/components/ui';
 
@@ -95,8 +99,12 @@ export function CalendarPage() {
       const rangeEndMs = lastDay ? lastDay.getTime() + 24 * 60 * 60 * 1000 - 1 : 0;
 
       for (const task of data.tasks) {
-        if (!task.dueAt) continue;
-        const d = parseISO(task.dueAt);
+        const effectiveDueAt =
+          task.status === 'done'
+            ? task.dueAt
+            : resolveEffectiveTaskDueAt(task, data.timezone);
+        if (!effectiveDueAt) continue;
+        const d = parseISO(effectiveDueAt);
         const repeatLabel = formatRepeatSummary(task.repeat, lang);
         const linkedPost = task.linkedPostId
           ? data.posts.find((p) => p.id === task.linkedPostId)
@@ -105,7 +113,7 @@ export function CalendarPage() {
           id: task.id,
           kind: 'task',
           date: d,
-          iso: task.dueAt,
+          iso: effectiveDueAt,
           title: task.title,
           meta: t.taskCategory[task.category],
           toneClass: task.status === 'done' ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#475467] dark:text-[#94A3B8]',
@@ -118,7 +126,7 @@ export function CalendarPage() {
 
         if (repeatLabel && rangeEndMs > rangeStartMs) {
           const upcoming = projectRepeatOccurrencesInRange(
-            task,
+            { ...task, dueAt: effectiveDueAt },
             rangeStartMs,
             rangeEndMs,
             data.timezone,

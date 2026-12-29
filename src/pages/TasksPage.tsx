@@ -19,10 +19,12 @@ import {
   type WorkTask,
 } from '@/src/lib/schemas';
 import {
+  computeNextRepeatDueAt,
   formatRepeatSummary,
   getTzDateTimeParts,
   isoToZonedInputValue,
   MONDAY_FIRST_WEEKDAYS,
+  resolveEffectiveTaskDueAt,
   zonedDateTimeToIso,
   zonedInputValueToIso,
 } from '@/src/lib/taskRepeat';
@@ -134,7 +136,9 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
 
   const openEditModal = useCallback(
     (task: WorkTask) => {
-      const dueVal = task.dueAt ? isoToZonedInputValue(task.dueAt, data.timezone) : '';
+      const effectiveDueIso =
+        task.status === 'done' ? task.dueAt : resolveEffectiveTaskDueAt(task, data.timezone);
+      const dueVal = effectiveDueIso ? isoToZonedInputValue(effectiveDueIso, data.timezone) : '';
       const anchor = dueVal
         ? getAnchorPartsFromInput(dueVal, data.timezone)
         : getTzDateTimeParts(new Date(), data.timezone);
@@ -223,7 +227,18 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
       };
     }
 
-    const dueAt = dueLocal ? zonedInputValueToIso(dueLocal, data.timezone) : null;
+    let dueAt = dueLocal ? zonedInputValueToIso(dueLocal, data.timezone) : null;
+    if (repeatRule) {
+      if (!dueAt) {
+        // Default repeating tasks without an explicit due date/time to next occurrence at 09:00
+        dueAt = computeNextRepeatDueAt(null, repeatRule, data.timezone);
+      } else if (repeatRule.frequency === 'weekly' && repeatRule.weekdays && repeatRule.weekdays.length > 0) {
+        const pickedParts = getTzDateTimeParts(new Date(dueAt), data.timezone);
+        if (!repeatRule.weekdays.includes(pickedParts.weekday)) {
+          dueAt = computeNextRepeatDueAt(dueAt, repeatRule, data.timezone);
+        }
+      }
+    }
 
     if (editingTask) {
       updateTask(editingTask.id, {
@@ -462,7 +477,9 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
       }),
       col.accessor(
         (task) =>
-          scope === 'finished' ? task.completedAt || task.updatedAt || task.dueAt : task.dueAt,
+          scope === 'finished'
+            ? task.completedAt || task.updatedAt || task.dueAt
+            : resolveEffectiveTaskDueAt(task, data.timezone),
         {
           id: 'dueAt',
           header: scope === 'finished' ? t.tasks.colCompleted : t.tasks.colDue,
@@ -786,7 +803,10 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
                         )}
                         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E4E7EC] pt-2 dark:border-[#1E293B]">
                           <span className="font-mono text-[11px] tabular-nums text-[#667085]">
-                            {formatDateTimeInTz(task.dueAt, data.timezone)}
+                            {formatDateTimeInTz(
+                              resolveEffectiveTaskDueAt(task, data.timezone),
+                              data.timezone
+                            )}
                           </span>
                           <Select
                             aria-label="Move task"

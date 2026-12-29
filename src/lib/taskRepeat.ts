@@ -164,7 +164,6 @@ export function computeNextRepeatDueAt(
 
   const boundaryMs = Math.max(now.getTime(), dueMs ?? now.getTime());
   const boundaryParts = getTzDateTimeParts(new Date(boundaryMs), timeZone);
-  const startNextDayOffset = dueMs === null ? 1 : 0;
 
   if (normalized.frequency === 'weekly') {
     const weekdays =
@@ -172,7 +171,7 @@ export function computeNextRepeatDueAt(
         ? normalized.weekdays
         : [anchorParts.weekday];
 
-    for (let offset = startNextDayOffset; offset <= 14; offset++) {
+    for (let offset = 0; offset <= 14; offset++) {
       const cal = new Date(Date.UTC(boundaryParts.year, boundaryParts.month - 1, boundaryParts.day + offset));
       const y = cal.getUTCFullYear();
       const m = cal.getUTCMonth() + 1;
@@ -194,14 +193,6 @@ export function computeNextRepeatDueAt(
       const y = cal.getUTCFullYear();
       const m = cal.getUTCMonth() + 1;
       const d = Math.min(targetDay, getDaysInMonth(y, m));
-      if (
-        dueMs === null &&
-        y === boundaryParts.year &&
-        m === boundaryParts.month &&
-        d <= boundaryParts.day
-      ) {
-        continue;
-      }
       const candIso = zonedDateTimeToIso(y, m, d, hour, minute, timeZone);
       if (new Date(candIso).getTime() > boundaryMs) {
         return candIso;
@@ -215,20 +206,31 @@ export function computeNextRepeatDueAt(
   for (let yOffset = 0; yOffset <= 4; yOffset++) {
     const y = boundaryParts.year + yOffset;
     const d = Math.min(targetDay, getDaysInMonth(y, targetMonth));
-    if (
-      dueMs === null &&
-      y === boundaryParts.year &&
-      targetMonth === boundaryParts.month &&
-      d <= boundaryParts.day
-    ) {
-      continue;
-    }
     const candIso = zonedDateTimeToIso(y, targetMonth, d, hour, minute, timeZone);
     if (new Date(candIso).getTime() > boundaryMs) {
       return candIso;
     }
   }
   return null;
+}
+
+/**
+ * Returns the task's explicit `dueAt` when present, or—for active repeating tasks
+ * saved without a date—computes the next scheduled occurrence defaulting to 09:00
+ * in the workspace timezone.
+ */
+export function resolveEffectiveTaskDueAt(
+  task: Pick<WorkTask, 'dueAt' | 'repeat'>,
+  timeZone: string,
+  now: Date = new Date()
+): string | null {
+  if (task.dueAt) {
+    const parsed = new Date(task.dueAt);
+    if (Number.isFinite(parsed.getTime())) return task.dueAt;
+  }
+  const normalized = normalizeTaskRepeatRule(task.repeat);
+  if (!normalized || normalized.frequency === 'none') return null;
+  return computeNextRepeatDueAt(null, normalized, timeZone, now);
 }
 
 export function projectRepeatOccurrencesInRange(

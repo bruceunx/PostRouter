@@ -103,10 +103,76 @@ function extractXhsNoteUrl(rawUrl) {
   return null;
 }
 
+function extractFacebookPostUrl(rawUrl, allowMediaLinks = true) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const rawHost = parsed.hostname.toLowerCase();
+  if (rawHost === 'l.facebook.com' || rawHost === 'lm.facebook.com') return null;
+  const host = rawHost.replace(/^(?:www\.|m\.|mbasic\.|web\.|mobile\.)/, '');
+  if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return null;
+  if (parsed.searchParams.has('comment_id') || parsed.searchParams.has('reply_comment_id')) {
+    return null;
+  }
+  const path = parsed.pathname.replace(/\/+$/, '');
+  const lowerPath = path.toLowerCase();
+  if (/\/(sharer|compose|submit|upload|publish|edit|login|signin)\b/.test(lowerPath)) {
+    return null;
+  }
+  const storyFbid = parsed.searchParams.get('story_fbid');
+  if (storyFbid && /^[A-Za-z0-9_-]{6,}$/.test(storyFbid)) {
+    const ownerId = parsed.searchParams.get('id');
+    return ownerId && /^[A-Za-z0-9._-]+$/.test(ownerId)
+      ? `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}&id=${encodeURIComponent(ownerId)}`
+      : `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}`;
+  }
+  const groupMatch = /^\/groups\/([^/]+)$/i.exec(path);
+  const multi = parsed.searchParams.get('multi_permalinks');
+  if (groupMatch?.[1] && multi && /^\d{6,}$/.test(multi)) {
+    return `https://www.facebook.com/groups/${groupMatch[1]}/posts/${multi}/`;
+  }
+  const postMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
+  if (postMatch) {
+    return `https://www.facebook.com${path}`;
+  }
+  const slugPostMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/([^/]+)$/i.exec(path);
+  if (
+    slugPostMatch?.[1] &&
+    !/^(pending|queued|scheduled|drafts?|spam|manage|moderation|flagged|activity)$/i.test(slugPostMatch[1])
+  ) {
+    return `https://www.facebook.com${path}`;
+  }
+  const shareMatch = /^\/share\/(p|r|v)\/([A-Za-z0-9_-]+)/i.exec(path);
+  if (shareMatch) {
+    return `https://www.facebook.com/share/${shareMatch[1].toLowerCase()}/${shareMatch[2]}/`;
+  }
+  if (!allowMediaLinks) return null;
+  const watchV = parsed.searchParams.get('v');
+  if (/^\/watch$/i.test(path) && watchV && /^\d{6,}$/.test(watchV)) {
+    return `https://www.facebook.com/watch/?v=${encodeURIComponent(watchV)}`;
+  }
+  const videoMatch = /\/(videos|reel)\/(\d{6,})/i.exec(path);
+  if (videoMatch) {
+    return `https://www.facebook.com${path}`;
+  }
+  const fbid = parsed.searchParams.get('fbid');
+  if (fbid && /^\/(?:photo\.php|photo)$/i.test(path) && /^\d{6,}$/.test(fbid)) {
+    return `https://www.facebook.com/photo/?fbid=${encodeURIComponent(fbid)}`;
+  }
+  return null;
+}
+
 function resolveCapturedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
   if (platform === 'xiaohongshu') {
     return extractXhsNoteUrl(rawUrl);
+  }
+  if (platform === 'facebook') {
+    return extractFacebookPostUrl(rawUrl, true);
   }
   return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
 }
@@ -115,6 +181,9 @@ function isCreatedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
   if (platform === 'xiaohongshu') {
     return Boolean(extractXhsNoteUrl(rawUrl));
+  }
+  if (platform === 'facebook') {
+    return Boolean(extractFacebookPostUrl(rawUrl, true));
   }
   let parsed;
   try {
@@ -140,13 +209,7 @@ function isCreatedPostUrl(platform, rawUrl) {
         (path.includes('/feed/update/urn:li:') || /\/posts\/[^/]+/.test(path))
       );
     case 'facebook':
-      return (
-        host.endsWith('facebook.com') &&
-        (/\/posts\/[^/]+/.test(path) ||
-          /\/permalink\/[^/]+/.test(path) ||
-          path.startsWith('/permalink.php') && parsed.searchParams.has('story_fbid') ||
-          parsed.searchParams.has('story_fbid'))
-      );
+      return Boolean(extractFacebookPostUrl(rawUrl, true));
     case 'instagram':
       return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
     case 'tiktok':

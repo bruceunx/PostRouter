@@ -2975,10 +2975,76 @@
     return null;
   }
 
+  function extractFacebookPostUrl(rawUrl, allowMediaLinks = true) {
+    if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    const rawHost = parsed.hostname.toLowerCase();
+    if (rawHost === 'l.facebook.com' || rawHost === 'lm.facebook.com') return null;
+    const host = rawHost.replace(/^(?:www\.|m\.|mbasic\.|web\.|mobile\.)/, '');
+    if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return null;
+    if (parsed.searchParams.has('comment_id') || parsed.searchParams.has('reply_comment_id')) {
+      return null;
+    }
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const lowerPath = path.toLowerCase();
+    if (/\/(sharer|compose|submit|upload|publish|edit|login|signin)\b/.test(lowerPath)) {
+      return null;
+    }
+    const storyFbid = parsed.searchParams.get('story_fbid');
+    if (storyFbid && /^[A-Za-z0-9_-]{6,}$/.test(storyFbid)) {
+      const ownerId = parsed.searchParams.get('id');
+      return ownerId && /^[A-Za-z0-9._-]+$/.test(ownerId)
+        ? `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}&id=${encodeURIComponent(ownerId)}`
+        : `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(storyFbid)}`;
+    }
+    const groupMatch = /^\/groups\/([^/]+)$/i.exec(path);
+    const multi = parsed.searchParams.get('multi_permalinks');
+    if (groupMatch?.[1] && multi && /^\d{6,}$/.test(multi)) {
+      return `https://www.facebook.com/groups/${groupMatch[1]}/posts/${multi}/`;
+    }
+    const postMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
+    if (postMatch) {
+      return `https://www.facebook.com${path}`;
+    }
+    const slugPostMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/([^/]+)$/i.exec(path);
+    if (
+      slugPostMatch?.[1] &&
+      !/^(pending|queued|scheduled|drafts?|spam|manage|moderation|flagged|activity)$/i.test(slugPostMatch[1])
+    ) {
+      return `https://www.facebook.com${path}`;
+    }
+    const shareMatch = /^\/share\/(p|r|v)\/([A-Za-z0-9_-]+)/i.exec(path);
+    if (shareMatch) {
+      return `https://www.facebook.com/share/${shareMatch[1].toLowerCase()}/${shareMatch[2]}/`;
+    }
+    if (!allowMediaLinks) return null;
+    const watchV = parsed.searchParams.get('v');
+    if (/^\/watch$/i.test(path) && watchV && /^\d{6,}$/.test(watchV)) {
+      return `https://www.facebook.com/watch/?v=${encodeURIComponent(watchV)}`;
+    }
+    const videoMatch = /\/(videos|reel)\/(\d{6,})/i.exec(path);
+    if (videoMatch) {
+      return `https://www.facebook.com${path}`;
+    }
+    const fbid = parsed.searchParams.get('fbid');
+    if (fbid && /^\/(?:photo\.php|photo)$/i.test(path) && /^\d{6,}$/.test(fbid)) {
+      return `https://www.facebook.com/photo/?fbid=${encodeURIComponent(fbid)}`;
+    }
+    return null;
+  }
+
   function resolveCapturedPostUrl(platform, rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
     if (platform === 'xiaohongshu') {
       return extractXhsNoteUrl(rawUrl);
+    }
+    if (platform === 'facebook') {
+      return extractFacebookPostUrl(rawUrl, true);
     }
     return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
   }
@@ -2987,6 +3053,9 @@
     if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
     if (platform === 'xiaohongshu') {
       return Boolean(extractXhsNoteUrl(rawUrl));
+    }
+    if (platform === 'facebook') {
+      return Boolean(extractFacebookPostUrl(rawUrl, true));
     }
     let parsed;
     try {
@@ -3009,12 +3078,7 @@
           (path.includes('/feed/update/urn:li:') || /\/posts\/[^/]+/.test(path))
         );
       case 'facebook':
-        return (
-          host.endsWith('facebook.com') &&
-          (/\/posts\/[^/]+/.test(path) ||
-            /\/permalink\/[^/]+/.test(path) ||
-            parsed.searchParams.has('story_fbid'))
-        );
+        return Boolean(extractFacebookPostUrl(rawUrl, true));
       case 'instagram':
         return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
       case 'tiktok':
@@ -3042,6 +3106,199 @@
         return host === 'mp.weixin.qq.com' && path.startsWith('/s');
       default:
         return false;
+    }
+  }
+
+  function cleanFacebookInvisibleText(raw) {
+    return String(raw || '')
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function normalizeFacebookBodyKey(raw) {
+    return cleanFacebookInvisibleText(raw)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  function isFacebookCommentArticle(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const label = cleanFacebookInvisibleText(el.getAttribute('aria-label') || '').toLowerCase();
+    return /^(comment|reply|top fan|评论|回复)/.test(label) || /\bcomment by\b/.test(label);
+  }
+
+  function isFacebookComposerDialog(el) {
+    const dlg = el?.closest?.('[role="dialog"], [aria-modal="true"]');
+    return Boolean(dlg && dlg.querySelector('[contenteditable="true"], textarea, input[type="file"]'));
+  }
+
+  function isFacebookConfirmationContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.closest('[role="alert"], [role="status"], [data-pagelet*="Toast"], [data-pagelet*="Notification"]')) {
+      return !isFacebookComposerDialog(el);
+    }
+    const dlg = el.closest('[role="dialog"], [aria-modal="true"]');
+    return Boolean(dlg && !dlg.querySelector('[contenteditable="true"], textarea, input[type="file"]'));
+  }
+
+  function extractFacebookUnitMessage(unit) {
+    if (!unit) return '';
+    const msgEl = unit.querySelector(
+      '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
+    );
+    if (msgEl) return cleanFacebookInvisibleText(msgEl.innerText || msgEl.textContent || '');
+    return cleanFacebookInvisibleText(unit.innerText || unit.textContent || '').slice(0, 400);
+  }
+
+  function collectFacebookUnits() {
+    const candidates = [];
+    const scope =
+      document.querySelector('[role="feed"], [data-pagelet^="ProfileTimeline"]') ||
+      document.querySelector('[role="main"]') ||
+      document;
+    for (const el of scope.querySelectorAll('[data-pagelet^="FeedUnit"], [role="article"]')) {
+      if (el.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+      if (isFacebookComposerDialog(el)) continue;
+      if (el.getAttribute('role') === 'article' && isFacebookCommentArticle(el)) continue;
+      const parentArticle = el.parentElement?.closest?.('[role="article"]');
+      if (parentArticle && !isFacebookCommentArticle(parentArticle) && parentArticle !== el) continue;
+      candidates.push(el);
+    }
+    // Fallback for Facebook layouts where feed units don't carry role="article" / FeedUnit data-pagelet
+    if (candidates.length === 0) {
+      for (const msg of scope.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]')) {
+        if (msg.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+        if (isFacebookComposerDialog(msg)) continue;
+        let cur = msg;
+        for (let i = 0; i < 10 && cur.parentElement && cur.parentElement !== scope && cur.parentElement.tagName !== 'BODY'; i++) {
+          cur = cur.parentElement;
+          if (cur.querySelector('[data-ad-rendering-role="like_button"], [aria-label*="Like" i], [aria-label*="赞"]')) {
+            break;
+          }
+        }
+        candidates.push(cur);
+      }
+    }
+    const unique = Array.from(new Set(candidates));
+    const set = new Set(unique);
+    return unique.filter((el) => {
+      let parent = el.parentElement;
+      while (parent) {
+        if (set.has(parent)) return false;
+        parent = parent.parentElement;
+      }
+      return true;
+    });
+  }
+
+  function isFacebookFreshTimestampText(raw) {
+    const t = cleanFacebookInvisibleText(raw).toLowerCase();
+    if (!t || t.length > 40) return false;
+    return /^(just now|now|a few seconds?( ago)?|\d+\s*s(ec(ond)?s?)?(\s*ago)?|[12]\s*m(in(ute)?s?)?(\s*ago)?|刚刚|刚才|几秒前|[12]\s*分钟前|[12]\s*分鐘前)$/.test(t);
+  }
+
+  function isFacebookOldTimestampText(raw) {
+    const t = cleanFacebookInvisibleText(raw).toLowerCase();
+    if (!t || t.length > 48) return false;
+    return /\b(\d+\s*(h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|month|months|y|yr|yrs|year|years)|yesterday)\b|小时前|小時前|天前|周前|週前|个月前|個月前|年前|昨天/.test(t);
+  }
+
+  function unitHasFacebookTimestamp(unit, predicate) {
+    if (!unit) return false;
+    for (const a of unit.querySelectorAll('a[href="#"], a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="], a[href*="/share/"]')) {
+      if (a.querySelector('img, svg, image')) continue;
+      const lbl = a.getAttribute('aria-label') || a.getAttribute('title') || '';
+      const txt = a.innerText || a.textContent || '';
+      if (predicate(lbl) || predicate(txt)) return true;
+    }
+    return false;
+  }
+
+  function extractFacebookLinkFromUnit(unit, allowMediaLinks) {
+    if (!unit) return null;
+    const dataFtRaw = unit.getAttribute?.('data-ft') || unit.querySelector?.('[data-ft]')?.getAttribute?.('data-ft') || '';
+    if (dataFtRaw) {
+      const idMatch = /"(?:top_level_post_id|mf_story_key)"\s*:\s*"?(\d{6,})"?/.exec(dataFtRaw);
+      if (idMatch) {
+        return `https://www.facebook.com/permalink.php?story_fbid=${encodeURIComponent(idMatch[1])}`;
+      }
+    }
+    let mediaCandidate = null;
+    for (const a of unit.querySelectorAll('a[href]')) {
+      if (a.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+      const closestArticle = a.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentArticle(closestArticle)) continue;
+      let abs;
+      try {
+        abs = new URL(a.getAttribute('href'), window.location.origin).toString();
+      } catch {
+        continue;
+      }
+      const strong = extractFacebookPostUrl(abs, false);
+      if (strong) return strong;
+      if (allowMediaLinks && !mediaCandidate) {
+        if (a.closest('h1, h2, h3, h4, [data-ad-rendering-role="profile_name"]')) continue;
+        const media = extractFacebookPostUrl(abs, true);
+        if (media) mediaCandidate = media;
+      }
+    }
+    return mediaCandidate;
+  }
+
+  function findFacebookTimestampPlaceholderAnchor(unit) {
+    if (!unit) return null;
+    for (const a of unit.querySelectorAll('a[href="#"]')) {
+      if (a.closest('h1, h2, h3, h4, form, nav, [data-ad-rendering-role="profile_name"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"], [data-ad-rendering-role="share_button"]')) {
+        continue;
+      }
+      const closestArticle = a.closest('[role="article"]');
+      if (closestArticle && closestArticle !== unit && isFacebookCommentArticle(closestArticle)) continue;
+      if (a.querySelector('img, svg, image')) continue;
+      const rect = a.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      const lbl = a.getAttribute('aria-label') || a.getAttribute('title') || '';
+      const txt = a.innerText || a.textContent || '';
+      const cleanTxt = cleanFacebookInvisibleText(txt);
+      if (cleanTxt.length > 40) continue;
+      if (
+        isFacebookFreshTimestampText(lbl) ||
+        isFacebookFreshTimestampText(cleanTxt) ||
+        (!isFacebookOldTimestampText(lbl) && !isFacebookOldTimestampText(cleanTxt) && /\d|\bnow\b|刚刚|刚才/.test(`${lbl} ${cleanTxt}`.toLowerCase()))
+      ) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  async function hydrateFacebookAnchorUrl(unit, anchor) {
+    try {
+      anchor.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, cancelable: true }));
+      anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
+      await sleep(180);
+      const rawHref = anchor.getAttribute('href') || '';
+      if (rawHref && rawHref !== '#') {
+        try {
+          const abs = new URL(rawHref, window.location.origin).toString();
+          const resolved = extractFacebookPostUrl(abs, true);
+          if (resolved) return resolved;
+        } catch {
+          // ignore
+        }
+      }
+      return extractFacebookLinkFromUnit(unit, true);
+    } catch {
+      return null;
+    } finally {
+      try {
+        anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true }));
+        anchor.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, cancelable: true }));
+        anchor.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, cancelable: true }));
+        anchor.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false, cancelable: true }));
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -3077,11 +3334,21 @@
     return set;
   }
 
-  function isPublishButtonTarget(target) {
+  function snapshotFacebookUnitKeys() {
+    const keys = new Set();
+    for (const unit of collectFacebookUnits()) {
+      const key = normalizeFacebookBodyKey(extractFacebookUnitMessage(unit)).slice(0, 80);
+      if (key) keys.add(key);
+    }
+    return keys;
+  }
+
+  function isPublishButtonTarget(target, platform) {
     if (!target || typeof target.closest !== 'function') return false;
     if (target.closest('#postrouter-fill-banner')) return false;
     const btn = target.closest('button, input[type="submit"], div[role="button"], a[role="button"], [data-testid="tweetButton"], [data-testid="tweetButtonInline"]');
     if (!btn) return false;
+    if (btn.getAttribute('aria-disabled') === 'true' || btn.disabled) return false;
     const label = (
       btn.getAttribute('aria-label') ||
       btn.textContent ||
@@ -3094,7 +3361,14 @@
     if (/cancel|draft|save|discard|back|next|close|preview|delete|取消|草稿|暂存|保存|返回|下一步|关闭|预览|删除/i.test(label)) {
       return false;
     }
-    return /^(post|publish|share|submit|tweet|post now|publish now|立即发布|发布|发表|投稿|发帖|發佈|發表|發布筆記|发布笔记|发布图文|发布视频|立即投稿)$/i.test(
+    if (
+      platform === 'facebook' &&
+      /^(share|分享)$/i.test(label) &&
+      !btn.closest('[role="dialog"], [aria-modal="true"], form')
+    ) {
+      return false;
+    }
+    return /^(post|publish|share|share now|post to facebook|submit|tweet|post now|publish now|立即发布|立即发帖|发布|发表|投稿|发帖|發佈|發表|發帖|立即發佈|發布筆記|发布笔记|发布图文|发布视频|发布帖子|發布貼文|发布动态|發布動態|立即分享|立即投稿)$/i.test(
       label
     );
   }
@@ -3110,7 +3384,12 @@
     const platform = payload?.platform;
     if (!platform) return;
     const initialUrl = window.location.href;
+    const fbBodyNeedle = platform === 'facebook' ? normalizeFacebookBodyKey(payload?.body || '').slice(0, 28) : '';
     let baselineLinks = snapshotCreatedLinks(platform);
+    let baselineFbUnitKeys = platform === 'facebook' ? snapshotFacebookUnitKeys() : new Set();
+    let fbAttemptedAnchors = new WeakMap();
+    let fbScanning = false;
+    let publishStartedAt = 0;
     let captured = false;
     let pollTimer = null;
 
@@ -3148,6 +3427,84 @@
       );
     };
 
+    const scanFacebookOnce = async () => {
+      if (captured || fbScanning) return;
+      fbScanning = true;
+      try {
+        // 1. Confirmation toast / alert / status / non-composer dialog
+        for (const a of document.querySelectorAll('a[href]')) {
+          if (a.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+          if (!isFacebookConfirmationContainer(a)) continue;
+          try {
+            const href = new URL(a.getAttribute('href'), window.location.origin).toString();
+            const resolved = extractFacebookPostUrl(href, true);
+            if (resolved && !baselineLinks.has(resolved)) {
+              finishCapture(resolved);
+              return;
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        // 2. Feed / profile timeline units matching posted text or newly appeared with fresh timestamp
+        const units = collectFacebookUnits();
+        const prioritized = [];
+        for (let i = 0; i < units.length; i++) {
+          const unit = units[i];
+          const unitKey = normalizeFacebookBodyKey(extractFacebookUnitMessage(unit)).slice(0, 80);
+          const bodyMatches = Boolean(fbBodyNeedle.length >= 8 && unitKey && unitKey.includes(fbBodyNeedle));
+          const isNewUnit = Boolean(unitKey && !baselineFbUnitKeys.has(unitKey));
+          const isFresh = unitHasFacebookTimestamp(unit, isFacebookFreshTimestampText);
+          const isOld = unitHasFacebookTimestamp(unit, isFacebookOldTimestampText);
+
+          if (bodyMatches || (isNewUnit && isFresh) || (i === 0 && isNewUnit && !isOld)) {
+            prioritized.push({ unit, allowMedia: bodyMatches || isFresh });
+          }
+        }
+
+        for (const { unit, allowMedia } of prioritized) {
+          const direct = extractFacebookLinkFromUnit(unit, allowMedia);
+          if (direct && !baselineLinks.has(direct)) {
+            finishCapture(direct);
+            return;
+          }
+        }
+
+        // 3. Hydrate lazy <a href="#"> timestamp anchors on up to top 3 matching/new units
+        const now = Date.now();
+        let hydratedCount = 0;
+        for (const { unit } of prioritized) {
+          if (hydratedCount >= 3 || captured) break;
+          const anchor = findFacebookTimestampPlaceholderAnchor(unit);
+          if (!anchor) continue;
+          const lastTry = fbAttemptedAnchors.get(anchor) || 0;
+          if (now - lastTry < 2500) continue;
+          fbAttemptedAnchors.set(anchor, now);
+          hydratedCount++;
+          const hydratedUrl = await hydrateFacebookAnchorUrl(unit, anchor);
+          if (hydratedUrl && !baselineLinks.has(hydratedUrl)) {
+            finishCapture(hydratedUrl);
+            return;
+          }
+        }
+
+        // 4. After 2.5s, allow a strong permalink appearing on the top feed unit if it isn't old
+        if (publishStartedAt && now - publishStartedAt > 2500 && units.length > 0) {
+          const topUnit = units[0];
+          if (!unitHasFacebookTimestamp(topUnit, isFacebookOldTimestampText)) {
+            const topStrong = extractFacebookLinkFromUnit(topUnit, false);
+            if (topStrong && !baselineLinks.has(topStrong)) {
+              finishCapture(topStrong);
+              return;
+            }
+          }
+        }
+      } finally {
+        fbScanning = false;
+      }
+    };
+
     const scanOnce = () => {
       if (captured) return;
       const currentUrl = window.location.href;
@@ -3157,6 +3514,10 @@
           finishCapture(resolvedCurrent);
           return;
         }
+      }
+      if (platform === 'facebook') {
+        void scanFacebookOnce();
+        return;
       }
       for (const root of collectDeepRoots(document)) {
         for (const a of root.querySelectorAll('a[href]')) {
@@ -3198,16 +3559,20 @@
     const onClick = (ev) => {
       if (captured) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
-      const clickedBtn = path.some((node) => node && node.nodeType === 1 && isPublishButtonTarget(node));
+      const clickedBtn = path.some((node) => node && node.nodeType === 1 && isPublishButtonTarget(node, platform));
       if (!clickedBtn) return;
 
+      publishStartedAt = Date.now();
       baselineLinks = snapshotCreatedLinks(platform);
+      if (platform === 'facebook') {
+        baselineFbUnitKeys = snapshotFacebookUnitKeys();
+        fbAttemptedAnchors = new WeakMap();
+      }
       chrome.runtime.sendMessage({ type: 'POSTROUTER_PUBLISH_CLICKED' });
 
       if (pollTimer) clearInterval(pollTimer);
-      const startedAt = Date.now();
       pollTimer = setInterval(() => {
-        if (captured || Date.now() - startedAt > 90000) {
+        if (captured || Date.now() - publishStartedAt > 90000) {
           if (pollTimer) clearInterval(pollTimer);
           pollTimer = null;
           return;

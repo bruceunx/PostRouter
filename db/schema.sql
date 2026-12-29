@@ -347,3 +347,32 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- Lightweight cookieless website analytics (tracks external sites like matrixmenu.simplecoder.dev)
+CREATE TABLE IF NOT EXISTS analytics_sites (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  site_key TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_sites_workspace ON analytics_sites(workspace_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES analytics_sites(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  referrer_host TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT 'XX',
+  region TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  device_type TEXT NOT NULL DEFAULT 'desktop' CHECK (device_type IN ('desktop', 'mobile', 'tablet')),
+  browser TEXT NOT NULL DEFAULT 'Other',
+  os TEXT NOT NULL DEFAULT 'Other',
+  duration_sec INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created ON analytics_events(site_id, created_at DESC);

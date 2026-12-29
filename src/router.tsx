@@ -19,6 +19,7 @@ import { MediaLibraryPage } from './pages/MediaLibraryPage';
 import { MaterialsPage } from './pages/MaterialsPage';
 import { PlatformsPage } from './pages/PlatformsPage';
 import { ExtensionPage } from './pages/ExtensionPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { type Platform, PlatformSchema } from './lib/schemas';
 
@@ -159,6 +160,12 @@ const platformsRoute = createRoute({
   component: PlatformsPage,
 });
 
+const analyticsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/analytics',
+  component: AnalyticsPage,
+});
+
 const extensionRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/extension',
@@ -184,6 +191,7 @@ const routeTree = rootRoute.addChildren([
     calendarRoute,
     tasksRoute,
     feedRoute,
+    analyticsRoute,
     mediaRoute,
     platformsRoute,
     extensionRoute,

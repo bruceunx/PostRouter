@@ -28,6 +28,21 @@ import {
 import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from './shared/aiCrypto';
 import { fetchNewsFeed, validateFeedFetchRequest } from './shared/newsFeeds';
 import { runFeedCurationPipeline, validateFeedCurateRequest } from './shared/feedCuration';
+import {
+  buildAnalyticsStats,
+  generateSiteKey,
+  isBotUserAgent,
+  isOriginAllowedForSite,
+  normalizeAnalyticsRange,
+  normalizeSiteDomain,
+  parseUserAgent,
+  resolveGeoFromRequest,
+  sanitizeReferrerHost,
+  sanitizeSiteName,
+  validateBeaconPayload,
+  type AnalyticsEventRow,
+  type AnalyticsSite,
+} from './shared/analytics';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 import {
   ADMIN_STACK_INFO,
@@ -197,6 +212,35 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
         ON handoff_sessions(workspace_id, consumed_at, expires_at);
       CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
         ON handoff_events(handoff_id);
+      CREATE TABLE IF NOT EXISTS analytics_sites (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        site_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_analytics_sites_workspace
+        ON analytics_sites(workspace_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS analytics_events (
+        id TEXT PRIMARY KEY,
+        site_id TEXT NOT NULL REFERENCES analytics_sites(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        referrer_host TEXT NOT NULL DEFAULT '',
+        country TEXT NOT NULL DEFAULT 'XX',
+        region TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
+        device_type TEXT NOT NULL DEFAULT 'desktop' CHECK (device_type IN ('desktop', 'mobile', 'tablet')),
+        browser TEXT NOT NULL DEFAULT 'Other',
+        os TEXT NOT NULL DEFAULT 'Other',
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created
+        ON analytics_events(site_id, created_at DESC);
     `);
     const aiTableRow = sqlite
       .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
@@ -2246,6 +2290,292 @@ async function startServer(): Promise<void> {
       return;
     }
     res.json({ ok: true, ...out.result });
+  });
+
+  // -------------------------------------------------------------------------
+  // Lightweight Website Analytics (public beacon + authenticated workspace APIs)
+  // -------------------------------------------------------------------------
+  app.options('/api/analytics/collect', (req, res) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    res.setHeader('Vary', 'Origin');
+    if (origin && /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.status(204).end();
+  });
+
+  app.post(
+    '/api/analytics/collect',
+    express.text({ type: 'text/*', limit: '8kb' }),
+    (req, res) => {
+      const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+      if (isBotUserAgent(ua)) {
+        res.status(204).end();
+        return;
+      }
+      let parsedBody: unknown = req.body;
+      if (typeof req.body === 'string') {
+        if (!req.body || req.body.length > 8192) {
+          res.status(req.body ? 413 : 400).end();
+          return;
+        }
+        try {
+          parsedBody = JSON.parse(req.body);
+        } catch {
+          res.status(400).end();
+          return;
+        }
+      }
+      const validated = validateBeaconPayload(parsedBody);
+      if (!validated.ok) {
+        res.status(400).end();
+        return;
+      }
+      const beacon = validated.data;
+      let siteRow: { id: string; workspace_id: string; domain: string } | undefined;
+      try {
+        siteRow = sqlite
+          .prepare('SELECT id, workspace_id, domain FROM analytics_sites WHERE site_key = ?')
+          .get(beacon.siteKey) as { id: string; workspace_id: string; domain: string } | undefined;
+      } catch {
+        res.status(204).end();
+        return;
+      }
+      if (!siteRow) {
+        res.status(404).end();
+        return;
+      }
+      const originRaw = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      const refererRaw = typeof req.headers.referer === 'string' ? req.headers.referer : undefined;
+      if (!isOriginAllowedForSite(originRaw || refererRaw, siteRow.domain)) {
+        res.status(403).end();
+        return;
+      }
+      res.setHeader('Vary', 'Origin');
+      if (originRaw && isOriginAllowedForSite(originRaw, siteRow.domain)) {
+        res.setHeader('Access-Control-Allow-Origin', originRaw);
+      }
+
+      const eventRowId = `${siteRow.id}:${beacon.eventId}`;
+      if (beacon.type === 'duration') {
+        sqlite
+          .prepare(
+            `UPDATE analytics_events
+             SET duration_sec = CASE WHEN ? > duration_sec THEN ? ELSE duration_sec END
+             WHERE id = ? AND site_id = ?`
+          )
+          .run(beacon.durationSec, beacon.durationSec, eventRowId, siteRow.id);
+        res.status(204).end();
+        return;
+      }
+
+      const geo = resolveGeoFromRequest(null, (name) => {
+        const val = req.headers[name.toLowerCase()];
+        return typeof val === 'string' ? val : null;
+      });
+      const { deviceType, browser, os } = parseUserAgent(ua, beacon.screenWidth);
+      const refHost = sanitizeReferrerHost(beacon.referrerHost, siteRow.domain);
+      const nowIso = new Date().toISOString();
+
+      sqlite
+        .prepare(
+          `INSERT OR IGNORE INTO analytics_events
+            (id, site_id, workspace_id, session_id, path, referrer_host, country, region, city, device_type, browser, os, duration_sec, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          eventRowId,
+          siteRow.id,
+          siteRow.workspace_id,
+          beacon.sessionId,
+          beacon.path,
+          refHost,
+          geo.country,
+          geo.region,
+          geo.city,
+          deviceType,
+          browser,
+          os,
+          beacon.durationSec,
+          nowIso
+        );
+      res.status(204).end();
+    }
+  );
+
+  app.get('/api/analytics/sites', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const rows = sqlite
+      .prepare(
+        `SELECT s.id, s.name, s.domain, s.site_key, s.created_at, s.updated_at,
+                COUNT(e.id) AS pageviews_24h,
+                COUNT(DISTINCT e.session_id) AS visitors_24h
+         FROM analytics_sites s
+         LEFT JOIN analytics_events e
+           ON e.site_id = s.id AND e.created_at >= ?
+         WHERE s.workspace_id = ?
+         GROUP BY s.id
+         ORDER BY s.created_at DESC`
+      )
+      .all(since24h, wsId) as Array<{
+      id: string;
+      name: string;
+      domain: string;
+      site_key: string;
+      created_at: string;
+      updated_at: string;
+      pageviews_24h: number;
+      visitors_24h: number;
+    }>;
+    const sites: AnalyticsSite[] = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      domain: r.domain,
+      siteKey: r.site_key,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      visitors24h: Number(r.visitors_24h) || 0,
+      pageviews24h: Number(r.pageviews_24h) || 0,
+    }));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ sites });
+  });
+
+  app.post('/api/analytics/sites', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = (req.body ?? {}) as { name?: unknown; domain?: unknown };
+    const name = sanitizeSiteName(body.name);
+    const domain = normalizeSiteDomain(body.domain);
+    if (!name) {
+      res.status(400).json({ error: 'Please enter a valid site name.' });
+      return;
+    }
+    if (!domain) {
+      res.status(400).json({ error: 'Please enter a valid domain (e.g. matrixmenu.simplecoder.dev).' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const countRow = sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM analytics_sites WHERE workspace_id = ?')
+      .get(wsId) as { cnt: number } | undefined;
+    if ((countRow?.cnt ?? 0) >= 30) {
+      res.status(400).json({ error: 'Maximum of 30 analytics sites reached.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const id = `as_${crypto.randomBytes(8).toString('hex')}`;
+    const siteKey = generateSiteKey();
+    sqlite
+      .prepare(
+        `INSERT INTO analytics_sites (id, workspace_id, name, domain, site_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, wsId, name, domain, siteKey, now, now);
+    const site: AnalyticsSite = {
+      id,
+      name,
+      domain,
+      siteKey,
+      createdAt: now,
+      updatedAt: now,
+      visitors24h: 0,
+      pageviews24h: 0,
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ site });
+  });
+
+  app.delete('/api/analytics/sites/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const siteId = String(req.params.id || '').trim();
+    if (!/^[A-Za-z0-9_-]+$/.test(siteId)) {
+      res.status(400).json({ error: 'Invalid site ID.' });
+      return;
+    }
+    sqlite.prepare('DELETE FROM analytics_sites WHERE id = ? AND workspace_id = ?').run(siteId, wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/analytics/stats', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const siteId = typeof req.query.siteId === 'string' ? req.query.siteId.trim() : '';
+    if (!siteId) {
+      res.status(400).json({ error: 'siteId is required.' });
+      return;
+    }
+    const siteRow = sqlite
+      .prepare(
+        `SELECT id, name, domain, site_key, created_at, updated_at
+         FROM analytics_sites WHERE id = ? AND workspace_id = ?`
+      )
+      .get(siteId, wsId) as
+      | {
+          id: string;
+          name: string;
+          domain: string;
+          site_key: string;
+          created_at: string;
+          updated_at: string;
+        }
+      | undefined;
+    if (!siteRow) {
+      res.status(404).json({ error: 'Site not found.' });
+      return;
+    }
+    const startParam = typeof req.query.start === 'string' ? req.query.start : null;
+    const endParam = typeof req.query.end === 'string' ? req.query.end : null;
+    const range = normalizeAnalyticsRange(startParam, endParam);
+    const eventRows = sqlite
+      .prepare(
+        `SELECT session_id, path, referrer_host, country, region, city, device_type, browser, os, duration_sec, created_at
+         FROM analytics_events
+         WHERE site_id = ? AND workspace_id = ? AND created_at >= ? AND created_at < ?
+         ORDER BY created_at DESC
+         LIMIT 50000`
+      )
+      .all(siteRow.id, wsId, range.startIso, range.endIsoExclusive) as unknown as AnalyticsEventRow[];
+    const site: AnalyticsSite = {
+      id: siteRow.id,
+      name: siteRow.name,
+      domain: siteRow.domain,
+      siteKey: siteRow.site_key,
+      createdAt: siteRow.created_at,
+      updatedAt: siteRow.updated_at,
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildAnalyticsStats(site, range, eventRows));
   });
 
   // API 404 fallback

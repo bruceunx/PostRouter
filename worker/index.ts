@@ -23,6 +23,22 @@ import { decryptAiSecret, encryptAiSecret, maskAiApiKey } from '../shared/aiCryp
 import { fetchNewsFeed, validateFeedFetchRequest } from '../shared/newsFeeds';
 import { runFeedCurationPipeline, validateFeedCurateRequest } from '../shared/feedCuration';
 import {
+  ANALYTICS_RETENTION_DAYS,
+  buildAnalyticsStats,
+  generateSiteKey,
+  isBotUserAgent,
+  isOriginAllowedForSite,
+  normalizeAnalyticsRange,
+  normalizeSiteDomain,
+  parseUserAgent,
+  resolveGeoFromRequest,
+  sanitizeReferrerHost,
+  sanitizeSiteName,
+  validateBeaconPayload,
+  type AnalyticsEventRow,
+  type AnalyticsSite,
+} from '../shared/analytics';
+import {
   ADMIN_STACK_INFO,
   ALLOWED_MEDIA_MIME_TYPES,
   DEMO_EMAIL,
@@ -241,6 +257,43 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     await db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_handoff_events_handoff_id
        ON handoff_events(handoff_id)`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS analytics_sites (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        site_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_analytics_sites_workspace
+       ON analytics_sites(workspace_id, created_at DESC)`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS analytics_events (
+        id TEXT PRIMARY KEY,
+        site_id TEXT NOT NULL REFERENCES analytics_sites(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        referrer_host TEXT NOT NULL DEFAULT '',
+        country TEXT NOT NULL DEFAULT 'XX',
+        region TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
+        device_type TEXT NOT NULL DEFAULT 'desktop' CHECK (device_type IN ('desktop', 'mobile', 'tablet')),
+        browser TEXT NOT NULL DEFAULT 'Other',
+        os TEXT NOT NULL DEFAULT 'Other',
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created
+       ON analytics_events(site_id, created_at DESC)`
     ).run();
     mediaSchemaReady = true;
   }
@@ -2755,6 +2808,275 @@ export default {
       return jsonResponse({ ok: true, ...out.result }, 200, { 'cache-control': 'no-store' });
     }
 
+    // -----------------------------------------------------------------------
+    // Lightweight Website Analytics (public beacon + authenticated workspace APIs)
+    // -----------------------------------------------------------------------
+    if (url.pathname === '/api/analytics/collect' && request.method === 'OPTIONS') {
+      const origin = request.headers.get('origin');
+      const headers: Record<string, string> = {
+        'access-control-allow-methods': 'POST, OPTIONS',
+        'access-control-allow-headers': 'Content-Type',
+        'access-control-max-age': '86400',
+        vary: 'Origin',
+      };
+      if (origin && /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)) {
+        headers['access-control-allow-origin'] = origin;
+      }
+      return new Response(null, { status: 204, headers });
+    }
+
+    if (url.pathname === '/api/analytics/collect' && request.method === 'POST') {
+      if (!env.DB) return new Response(null, { status: 204 });
+      const ua = request.headers.get('user-agent') || '';
+      if (isBotUserAgent(ua)) {
+        return new Response(null, { status: 204 });
+      }
+      let rawText = '';
+      try {
+        rawText = await request.text();
+      } catch {
+        return new Response(null, { status: 400 });
+      }
+      if (!rawText || rawText.length > 8192) {
+        return new Response(null, { status: 413 });
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        return new Response(null, { status: 400 });
+      }
+      const validated = validateBeaconPayload(parsedJson);
+      if (!validated.ok) {
+        return new Response(null, { status: 400 });
+      }
+      const beacon = validated.data;
+      let siteRow: { id: string; workspace_id: string; domain: string } | null = null;
+      try {
+        siteRow = await env.DB.prepare(
+          'SELECT id, workspace_id, domain FROM analytics_sites WHERE site_key = ?1'
+        )
+          .bind(beacon.siteKey)
+          .first<{ id: string; workspace_id: string; domain: string }>();
+      } catch {
+        return new Response(null, { status: 204 });
+      }
+      if (!siteRow) {
+        return new Response(null, { status: 404 });
+      }
+      const originHeader = request.headers.get('origin') || request.headers.get('referer');
+      if (!isOriginAllowedForSite(originHeader, siteRow.domain)) {
+        return new Response(null, { status: 403 });
+      }
+      const corsHeaders: Record<string, string> = { vary: 'Origin' };
+      const exactOrigin = request.headers.get('origin');
+      if (exactOrigin && isOriginAllowedForSite(exactOrigin, siteRow.domain)) {
+        corsHeaders['access-control-allow-origin'] = exactOrigin;
+      }
+
+      const eventRowId = `${siteRow.id}:${beacon.eventId}`;
+      if (beacon.type === 'duration') {
+        await env.DB.prepare(
+          `UPDATE analytics_events
+           SET duration_sec = CASE WHEN ?1 > duration_sec THEN ?1 ELSE duration_sec END
+           WHERE id = ?2 AND site_id = ?3`
+        )
+          .bind(beacon.durationSec, eventRowId, siteRow.id)
+          .run();
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
+
+      const cf = (request as unknown as { cf?: { country?: unknown; region?: unknown; city?: unknown } }).cf;
+      const geo = resolveGeoFromRequest(cf, (name) => request.headers.get(name));
+      const { deviceType, browser, os } = parseUserAgent(ua, beacon.screenWidth);
+      const refHost = sanitizeReferrerHost(beacon.referrerHost, siteRow.domain);
+      const nowIso = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO analytics_events
+          (id, site_id, workspace_id, session_id, path, referrer_host, country, region, city, device_type, browser, os, duration_sec, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`
+      )
+        .bind(
+          eventRowId,
+          siteRow.id,
+          siteRow.workspace_id,
+          beacon.sessionId,
+          beacon.path,
+          refHost,
+          geo.country,
+          geo.region,
+          geo.city,
+          deviceType,
+          browser,
+          os,
+          beacon.durationSec,
+          nowIso
+        )
+        .run();
+
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    if (url.pathname === '/api/analytics/sites' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const rows = await env.DB.prepare(
+        `SELECT s.id, s.name, s.domain, s.site_key, s.created_at, s.updated_at,
+                COUNT(e.id) AS pageviews_24h,
+                COUNT(DISTINCT e.session_id) AS visitors_24h
+         FROM analytics_sites s
+         LEFT JOIN analytics_events e
+           ON e.site_id = s.id AND e.created_at >= ?2
+         WHERE s.workspace_id = ?1
+         GROUP BY s.id
+         ORDER BY s.created_at DESC`
+      )
+        .bind(wsId, since24h)
+        .all<{
+          id: string;
+          name: string;
+          domain: string;
+          site_key: string;
+          created_at: string;
+          updated_at: string;
+          pageviews_24h: number;
+          visitors_24h: number;
+        }>();
+      const sites: AnalyticsSite[] = rows.results.map((r) => ({
+        id: r.id,
+        name: r.name,
+        domain: r.domain,
+        siteKey: r.site_key,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        visitors24h: Number(r.visitors_24h) || 0,
+        pageviews24h: Number(r.pageviews_24h) || 0,
+      }));
+      return jsonResponse({ sites }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/analytics/sites' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      let body: { name?: unknown; domain?: unknown } = {};
+      try {
+        body = (await request.json()) as { name?: unknown; domain?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const name = sanitizeSiteName(body.name);
+      const domain = normalizeSiteDomain(body.domain);
+      if (!name) return jsonResponse({ error: 'Please enter a valid site name.' }, 400);
+      if (!domain) return jsonResponse({ error: 'Please enter a valid domain (e.g. matrixmenu.simplecoder.dev).' }, 400);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const countRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM analytics_sites WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{ cnt: number }>();
+      if ((countRow?.cnt ?? 0) >= 30) {
+        return jsonResponse({ error: 'Maximum of 30 analytics sites reached.' }, 400);
+      }
+      const now = new Date().toISOString();
+      const id = `as_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const siteKey = generateSiteKey();
+      await env.DB.prepare(
+        `INSERT INTO analytics_sites (id, workspace_id, name, domain, site_key, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+      )
+        .bind(id, wsId, name, domain, siteKey, now, now)
+        .run();
+      const site: AnalyticsSite = {
+        id,
+        name,
+        domain,
+        siteKey,
+        createdAt: now,
+        updatedAt: now,
+        visitors24h: 0,
+        pageviews24h: 0,
+      };
+      return jsonResponse({ site }, 201, { 'cache-control': 'no-store' });
+    }
+
+    const analyticsDeleteMatch = /^\/api\/analytics\/sites\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+    if (analyticsDeleteMatch && request.method === 'DELETE') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const siteId = analyticsDeleteMatch[1];
+      await env.DB.prepare('DELETE FROM analytics_sites WHERE id = ?1 AND workspace_id = ?2')
+        .bind(siteId, wsId)
+        .run();
+      return jsonResponse({ ok: true }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/analytics/stats' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const siteId = (url.searchParams.get('siteId') || '').trim();
+      if (!siteId) return jsonResponse({ error: 'siteId is required.' }, 400);
+      const siteRow = await env.DB.prepare(
+        `SELECT id, name, domain, site_key, created_at, updated_at
+         FROM analytics_sites WHERE id = ?1 AND workspace_id = ?2`
+      )
+        .bind(siteId, wsId)
+        .first<{
+          id: string;
+          name: string;
+          domain: string;
+          site_key: string;
+          created_at: string;
+          updated_at: string;
+        }>();
+      if (!siteRow) return jsonResponse({ error: 'Site not found.' }, 404);
+
+      const range = normalizeAnalyticsRange(url.searchParams.get('start'), url.searchParams.get('end'));
+      const eventRows = await env.DB.prepare(
+        `SELECT session_id, path, referrer_host, country, region, city, device_type, browser, os, duration_sec, created_at
+         FROM analytics_events
+         WHERE site_id = ?1 AND workspace_id = ?2 AND created_at >= ?3 AND created_at < ?4
+         ORDER BY created_at DESC
+         LIMIT 50000`
+      )
+        .bind(siteRow.id, wsId, range.startIso, range.endIsoExclusive)
+        .all<AnalyticsEventRow>();
+
+      const site: AnalyticsSite = {
+        id: siteRow.id,
+        name: siteRow.name,
+        domain: siteRow.domain,
+        siteKey: siteRow.site_key,
+        createdAt: siteRow.created_at,
+        updatedAt: siteRow.updated_at,
+      };
+      return jsonResponse(buildAnalyticsStats(site, range, eventRows.results), 200, {
+        'cache-control': 'no-store',
+      });
+    }
+
     // Delegate all non-API routes to Workers Static Assets (SPA fallback handled by wrangler.jsonc)
     if (!url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
@@ -2788,6 +3110,17 @@ export default {
         )
           .bind(now, item.id)
           .run();
+      }
+      // Retain raw website analytics events for 90 days to keep D1 compact
+      try {
+        const analyticsCutoff = new Date(
+          Date.now() - ANALYTICS_RETENTION_DAYS * 86_400_000
+        ).toISOString();
+        await env.DB.prepare('DELETE FROM analytics_events WHERE created_at < ?1')
+          .bind(analyticsCutoff)
+          .run();
+      } catch {
+        // Table may not exist yet before first analytics visit
       }
       return;
     }

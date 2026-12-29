@@ -7,6 +7,7 @@ import {
   Clock,
   Code2,
   Copy,
+  ExternalLink,
   Eye,
   Globe,
   Link2,
@@ -51,6 +52,17 @@ function formatShortDate(dateKey: string): string {
   const parts = dateKey.split('-');
   if (parts.length !== 3) return dateKey;
   return `${Number(parts[1])}/${Number(parts[2])}`;
+}
+
+function buildSafeSiteUrl(domain: string, pagePath = ''): string | null {
+  const cleanDomain = (domain || '').trim().toLowerCase();
+  if (!cleanDomain) return null;
+  const isLocal = cleanDomain === 'localhost' || cleanDomain === '127.0.0.1';
+  if (!isLocal && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(cleanDomain)) {
+    return null;
+  }
+  const safePath = pagePath && pagePath.startsWith('/') && !pagePath.startsWith('//') ? pagePath : '';
+  return `${isLocal ? 'http' : 'https'}://${cleanDomain}${safePath}`;
 }
 
 export function AnalyticsPage() {
@@ -184,7 +196,11 @@ export function AnalyticsPage() {
   const renderBreakdownList = (
     items: AnalyticsBreakdownItem[],
     labelFn: (item: AnalyticsBreakdownItem) => string,
-    opts?: { showDuration?: boolean; iconFn?: (item: AnalyticsBreakdownItem) => React.ReactNode }
+    opts?: {
+      showDuration?: boolean;
+      iconFn?: (item: AnalyticsBreakdownItem) => React.ReactNode;
+      hrefFn?: (item: AnalyticsBreakdownItem) => string | null;
+    }
   ) => {
     if (!items.length) {
       return (
@@ -199,6 +215,7 @@ export function AnalyticsPage() {
         {items.map((item) => {
           const val = opts?.showDuration ? item.pageviews : item.visitors;
           const pct = Math.max(4, Math.round((val / maxCount) * 100));
+          const href = opts?.hrefFn?.(item) ?? null;
           return (
             <div key={`${item.country ?? ''}:${item.name}`} className="relative overflow-hidden rounded-lg">
               <div
@@ -208,9 +225,22 @@ export function AnalyticsPage() {
               <div className="relative flex items-center justify-between gap-3 px-2.5 py-1.5 text-sm">
                 <div className="flex min-w-0 items-center gap-2 text-[#101828] dark:text-[#F1F5F9]">
                   {opts?.iconFn?.(item)}
-                  <span className="truncate font-medium" title={labelFn(item)}>
-                    {labelFn(item)}
-                  </span>
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:text-[#1D4ED8] hover:underline dark:hover:text-[#93C5FD]"
+                      title={href}
+                    >
+                      <span className="truncate">{labelFn(item)}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
+                    </a>
+                  ) : (
+                    <span className="truncate font-medium" title={labelFn(item)}>
+                      {labelFn(item)}
+                    </span>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-3 tabular-nums text-xs">
                   {opts?.showDuration && typeof item.avgDurationSec === 'number' && (
@@ -315,12 +345,28 @@ export function AnalyticsPage() {
                   </option>
                 ))}
               </Select>
-              {activeSite && (
-                <span className="text-xs text-[#667085] tabular-nums dark:text-[#94A3B8]">
-                  {t.analytics.last24h}: {(activeSite.visitors24h ?? 0).toLocaleString()} {t.analytics.visitorsShort} ·{' '}
-                  {(activeSite.pageviews24h ?? 0).toLocaleString()} {t.analytics.viewsShort}
-                </span>
-              )}
+              {activeSite && (() => {
+                const siteUrl = buildSafeSiteUrl(activeSite.domain);
+                return (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {siteUrl && (
+                      <a
+                        href={siteUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-medium text-[#344054] transition-colors hover:bg-[#F9FAFB] hover:text-[#1D4ED8] dark:border-[#334155] dark:bg-[#111827] dark:text-[#E2E8F0] dark:hover:bg-[#1E293B] dark:hover:text-[#93C5FD]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        <span>{t.analytics.openSite}</span>
+                      </a>
+                    )}
+                    <span className="text-xs text-[#667085] tabular-nums dark:text-[#94A3B8]">
+                      {t.analytics.last24h}: {(activeSite.visitors24h ?? 0).toLocaleString()} {t.analytics.visitorsShort} ·{' '}
+                      {(activeSite.pageviews24h ?? 0).toLocaleString()} {t.analytics.viewsShort}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-2">
               <DateRangePicker
@@ -545,7 +591,10 @@ export function AnalyticsPage() {
                   {t.analytics.avgTimeShort} · {t.analytics.viewsShort}
                 </span>
               </div>
-              {renderBreakdownList(stats?.pages ?? [], (item) => item.name, { showDuration: true })}
+              {renderBreakdownList(stats?.pages ?? [], (item) => item.name, {
+                showDuration: true,
+                hrefFn: (item) => (activeSite ? buildSafeSiteUrl(activeSite.domain, item.name) : null),
+              })}
             </Surface>
 
             {/* Referrers */}
@@ -646,9 +695,25 @@ export function AnalyticsPage() {
                 <Trash2 className="h-3.5 w-3.5" />
                 {t.analytics.deleteSite}
               </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={() => setSnippetSite(null)}>
-                {lang === 'zh' ? '关闭' : 'Close'}
-              </Button>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const snippetUrl = buildSafeSiteUrl(snippetSite.domain);
+                  return snippetUrl ? (
+                    <a
+                      href={snippetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D0D5DD] bg-white px-3 py-1.5 text-xs font-medium text-[#101828] transition-colors hover:bg-[#F9FAFB] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F1F5F9] dark:hover:bg-[#1E293B]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {t.analytics.openSite}
+                    </a>
+                  ) : null;
+                })()}
+                <Button type="button" variant="secondary" size="sm" onClick={() => setSnippetSite(null)}>
+                  {lang === 'zh' ? '关闭' : 'Close'}
+                </Button>
+              </div>
             </div>
           </div>
         )}

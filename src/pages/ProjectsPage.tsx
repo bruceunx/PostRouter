@@ -15,6 +15,7 @@ import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { useI18n } from '@/src/lib/i18n';
+import { createDefaultLaunchChannels } from '@/src/lib/launchChannels';
 import {
   computeProjectProgress,
   sanitizeProjectUrl,
@@ -125,6 +126,7 @@ export function ProjectsPage() {
           ]
         : [],
       milestones: [],
+      launchChannels: createDefaultLaunchChannels(),
       notes: '',
       targetLaunchAt: targetLaunchAt || null,
     });

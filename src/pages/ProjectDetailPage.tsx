@@ -26,9 +26,11 @@ import {
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { TaskFormModal } from '@/src/components/TaskFormModal';
+import { ProjectLaunchTab } from '@/src/components/ProjectLaunchTab';
 import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { fetchAnalyticsStats, listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { addDaysToDateKey, getTodayDateKey } from '@/src/lib/datePickerUtils';
+import { resolveProjectLaunchChannels } from '@/src/lib/launchChannels';
 import { formatRepeatSummary, resolveEffectiveTaskDueAt } from '@/src/lib/taskRepeat';
 import { useI18n } from '@/src/lib/i18n';
 import {
@@ -90,7 +92,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     [data.projects, projectId]
   );
 
-  const [tab, setTab] = useState<'overview' | 'posts' | 'tasks' | 'materials'>('overview');
+  const [tab, setTab] = useState<'overview' | 'launch' | 'posts' | 'tasks' | 'materials'>('overview');
   const [notesDraft, setNotesDraft] = useState(project?.notes ?? '');
   const [newMilestone, setNewMilestone] = useState('');
   const [newLinkLabel, setNewLinkLabel] = useState('');
@@ -164,6 +166,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const linkedMaterials = (data.materials ?? []).filter((m) => m.projectId === project.id);
   const unlinkedMaterials = (data.materials ?? []).filter((m) => m.projectId !== project.id);
 
+  const launchChannels = resolveProjectLaunchChannels(project);
+  const launchLiveCount = launchChannels.filter((c) => c.status === 'live').length;
+  const launchActiveTotal = launchChannels.filter((c) => c.status !== 'skipped').length;
   const progress = computeProjectProgress(project, linkedTasks);
   const safePrimaryUrl = sanitizeProjectUrl(project.primaryUrl);
 
@@ -487,6 +492,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         {(
           [
             { id: 'overview', label: t.projects.overviewTab },
+            { id: 'launch', label: `${t.projects.launchTab} (${launchLiveCount}/${launchActiveTotal})` },
             { id: 'posts', label: `${t.projects.postsTab} (${linkedPosts.length})` },
             { id: 'tasks', label: `${t.projects.tasksTab} (${linkedTasks.length})` },
             { id: 'materials', label: `${t.projects.materialsTab} (${linkedMaterials.length})` },
@@ -497,7 +503,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             type="button"
             onClick={() => setTab(item.id)}
             className={cn(
-              '-mb-px border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer',
+              '-mb-px border-b-2 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums',
               tab === item.id
                 ? 'border-[#C94B26] text-[#C94B26] dark:border-[#F07C56] dark:text-[#F6A082]'
                 : 'border-transparent text-[#71717A] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
@@ -507,6 +513,18 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </button>
         ))}
       </div>
+
+      {/* Launch Tab */}
+      {tab === 'launch' && (
+        <ProjectLaunchTab
+          project={project}
+          timezone={data.timezone}
+          onUpdateChannels={(nextChannels) =>
+            updateProject(project.id, { launchChannels: nextChannels })
+          }
+          onNotify={notify}
+        />
+      )}
 
       {/* Overview Tab */}
       {tab === 'overview' && (

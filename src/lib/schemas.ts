@@ -323,6 +323,32 @@ export interface ProjectMilestone {
   done: boolean;
 }
 
+export const LaunchChannelStatusSchema = z.enum(['planned', 'submitted', 'live', 'skipped']);
+export type LaunchChannelStatus = z.infer<typeof LaunchChannelStatusSchema>;
+
+export const LaunchChannelCategorySchema = z.enum([
+  'directory',
+  'review',
+  'community',
+  'marketplace',
+  'china',
+  'custom',
+]);
+export type LaunchChannelCategory = z.infer<typeof LaunchChannelCategorySchema>;
+
+export interface ProjectLaunchChannel {
+  id: string;
+  name: string;
+  url: string;
+  category: LaunchChannelCategory;
+  status: LaunchChannelStatus;
+  listingUrl?: string;
+  notes?: string;
+  launchedAt?: string | null;
+  isDefault?: boolean;
+  isCustom?: boolean;
+}
+
 export interface ProjectItem {
   id: string;
   name: string;
@@ -332,6 +358,7 @@ export interface ProjectItem {
   analyticsSiteId?: string | null;
   links: ProjectLink[];
   milestones: ProjectMilestone[];
+  launchChannels?: ProjectLaunchChannel[];
   notes: string;
   targetLaunchAt?: string | null;
   createdAt: string;

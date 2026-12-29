@@ -17,24 +17,28 @@ import {
   Palette,
   Pencil,
   Plus,
+  Repeat,
   ShoppingBag,
   Trash2,
   Unlink,
 } from 'lucide-react';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
+import { TaskFormModal } from '@/src/components/TaskFormModal';
 import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { fetchAnalyticsStats, listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { addDaysToDateKey, getTodayDateKey } from '@/src/lib/datePickerUtils';
+import { formatRepeatSummary, resolveEffectiveTaskDueAt } from '@/src/lib/taskRepeat';
 import { useI18n } from '@/src/lib/i18n';
 import {
   computeProjectProgress,
   sanitizeProjectUrl,
   type ProjectLinkKind,
   type ProjectStatus,
+  type WorkTask,
 } from '@/src/lib/schemas';
 import { useWorkspace } from '@/src/lib/workspaceStore';
-import { cn } from '@/src/lib/utils';
+import { cn, formatDateTimeInTz } from '@/src/lib/utils';
 
 const ALL_STATUSES: ProjectStatus[] = ['idea', 'building', 'launched', 'growing', 'paused'];
 const ALL_LINK_KINDS: ProjectLinkKind[] = [
@@ -93,6 +97,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [newLinkKind, setNewLinkKind] = useState<ProjectLinkKind>('other');
   const [linkError, setLinkError] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<WorkTask | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -753,38 +759,55 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       {/* Tasks Tab */}
       {tab === 'tasks' && (
         <Surface className="p-5 space-y-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <form onSubmit={handleAddProjectTask} className="flex flex-1 items-center gap-2 max-w-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setEditingTask(null);
+                  setTaskModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t.tasks.newTask}
+              </Button>
+              {unlinkedTasks.length > 0 && (
+                <Select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (!id) return;
+                    updateTask(id, { projectId: project.id });
+                    e.target.value = '';
+                  }}
+                  className="h-8 max-w-[260px] py-1 text-xs"
+                >
+                  <option value="">{t.projects.linkExistingTask}</option>
+                  {unlinkedTasks.map((tk) => (
+                    <option key={tk.id} value={tk.id}>
+                      {tk.title}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleAddProjectTask}
+              className="flex w-full items-center gap-2 sm:w-auto sm:min-w-[260px]"
+            >
               <Input
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
                 placeholder={t.projects.newTaskPlaceholder}
-                className="text-xs"
+                className="h-8 py-1 text-xs"
               />
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="secondary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
                 {t.projects.addTask}
               </Button>
             </form>
-            {unlinkedTasks.length > 0 && (
-              <Select
-                defaultValue=""
-                onChange={(e) => {
-                  const id = e.target.value;
-                  if (!id) return;
-                  updateTask(id, { projectId: project.id });
-                  e.target.value = '';
-                }}
-                className="max-w-[260px] text-xs"
-              >
-                <option value="">{t.projects.linkExistingTask}</option>
-                {unlinkedTasks.map((tk) => (
-                  <option key={tk.id} value={tk.id}>
-                    {tk.title}
-                  </option>
-                ))}
-              </Select>
-            )}
           </div>
 
           {linkedTasks.length === 0 ? (
@@ -795,19 +818,36 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             <div className="space-y-2">
               {linkedTasks.map((task) => {
                 const isDone = task.status === 'done';
+                const effectiveDue = isDone
+                  ? task.dueAt
+                  : resolveEffectiveTaskDueAt(task, data.timezone);
+                const repeatText = task.repeat
+                  ? formatRepeatSummary(task.repeat, lang)
+                  : null;
                 return (
                   <div
                     key={task.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3.5 py-2.5 dark:border-[#1E293B]"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3.5 py-2.5 dark:border-[#1E293B]"
                   >
                     <button
                       type="button"
-                      onClick={() => updateTask(task.id, { status: isDone ? 'todo' : 'done' })}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                      onClick={() => {
+                        const res = updateTask(task.id, { status: isDone ? 'todo' : 'done' });
+                        if (res.rolledOver && res.nextDueAt) {
+                          const nextLabel = formatDateTimeInTz(res.nextDueAt, data.timezone);
+                          notify(
+                            lang === 'zh'
+                              ? `已完成，下次重复已安排至 ${nextLabel}`
+                              : `Completed — next repeat: ${nextLabel}`,
+                            'success'
+                          );
+                        }
+                      }}
+                      className="flex min-w-0 flex-1 items-start gap-2.5 text-left cursor-pointer"
                     >
                       <span
                         className={cn(
-                          'flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
+                          'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
                           isDone
                             ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white dark:border-[#3B82F6] dark:bg-[#3B82F6]'
                             : 'border-[#D0D5DD] dark:border-[#475569]'
@@ -815,25 +855,73 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                       >
                         {isDone && <Check className="h-3 w-3" />}
                       </span>
-                      <span
-                        className={cn(
-                          'truncate text-sm',
-                          isDone
-                            ? 'text-[#667085] line-through dark:text-[#64748B]'
-                            : 'text-[#101828] dark:text-[#F1F5F9]'
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={cn(
+                            'truncate text-sm font-medium',
+                            isDone
+                              ? 'text-[#667085] line-through dark:text-[#64748B]'
+                              : 'text-[#101828] dark:text-[#F1F5F9]'
+                          )}
+                        >
+                          {task.title}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                          <span>{t.taskCategory[task.category]}</span>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-medium',
+                              task.priority === 'high'
+                                ? 'bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]'
+                                : task.priority === 'medium'
+                                  ? 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#78350F]/40 dark:text-[#FCD34D]'
+                                  : 'bg-[#F2F4F7] text-[#475467] dark:bg-[#1E293B] dark:text-[#CBD5E1]'
+                            )}
+                          >
+                            {t.common[task.priority]}
+                          </span>
+                          {effectiveDue && (
+                            <span className="font-mono tabular-nums">
+                              {formatDateTimeInTz(effectiveDue, data.timezone)}
+                            </span>
+                          )}
+                          {repeatText && (
+                            <span className="inline-flex items-center gap-1 text-[#1D4ED8] dark:text-[#93C5FD]">
+                              <Repeat className="h-3 w-3" />
+                              {repeatText}
+                            </span>
+                          )}
+                        </div>
+                        {task.notes && (
+                          <p className="mt-1 line-clamp-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                            {task.notes}
+                          </p>
                         )}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTask(task);
+                          setTaskModalOpen(true);
+                        }}
+                        className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#101828] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]"
+                        aria-label={lang === 'zh' ? '编辑任务' : 'Edit task'}
+                        title={lang === 'zh' ? '编辑任务' : 'Edit task'}
                       >
-                        {task.title}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateTask(task.id, { projectId: null })}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#667085] hover:bg-[#F2F4F7] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
-                    >
-                      <Unlink className="h-3.5 w-3.5" />
-                      {t.projects.unlink}
-                    </button>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateTask(task.id, { projectId: null })}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-[#667085] hover:bg-[#F2F4F7] hover:text-[#B91C1C] cursor-pointer dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
+                        title={t.projects.unlink}
+                      >
+                        <Unlink className="h-3.5 w-3.5" />
+                        {t.projects.unlink}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1046,6 +1134,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         }
         confirmLabel={t.projects.delete}
         cancelLabel={t.projects.cancel}
+      />
+
+      <TaskFormModal
+        open={taskModalOpen}
+        onClose={() => {
+          setTaskModalOpen(false);
+          setEditingTask(null);
+        }}
+        editingTask={editingTask}
+        defaultProjectId={project.id}
+        defaultCategory="Campaign"
       />
     </div>
   );

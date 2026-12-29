@@ -11,22 +11,12 @@ import {
 } from '@tanstack/react-table';
 import { ArrowUpDown, Calendar, Check, Pencil, Plus, Repeat, Trash2 } from 'lucide-react';
 import {
-  type TaskCategory,
-  type TaskPriority,
-  type TaskRepeatFrequency,
-  type TaskRepeatRule,
   type TaskStatus,
   type WorkTask,
 } from '@/src/lib/schemas';
 import {
-  computeNextRepeatDueAt,
   formatRepeatSummary,
-  getTzDateTimeParts,
-  isoToZonedInputValue,
-  MONDAY_FIRST_WEEKDAYS,
   resolveEffectiveTaskDueAt,
-  zonedDateTimeToIso,
-  zonedInputValueToIso,
 } from '@/src/lib/taskRepeat';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -39,50 +29,16 @@ import {
   type TimeframeValue,
 } from '@/src/lib/timeframe';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
-import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
-import { Button, Input, Modal, PageHeader, Select, Surface, Textarea } from '@/src/components/ui';
+import { Button, PageHeader, Select, Surface } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
+import { TaskFormModal } from '@/src/components/TaskFormModal';
 
 const col = createColumnHelper<WorkTask>();
 
-const WEEKDAY_BTN_EN: Record<number, string> = {
-  0: 'Sun',
-  1: 'Mon',
-  2: 'Tue',
-  3: 'Wed',
-  4: 'Thu',
-  5: 'Fri',
-  6: 'Sat',
-};
-
-const WEEKDAY_BTN_ZH: Record<number, string> = {
-  0: '日',
-  1: '一',
-  2: '二',
-  3: '三',
-  4: '四',
-  5: '五',
-  6: '六',
-};
-
-const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function getDefaultDueInput(timeZone: string): string {
-  const parts = getTzDateTimeParts(new Date(), timeZone);
-  const iso = zonedDateTimeToIso(parts.year, parts.month, parts.day, 9, 0, timeZone);
-  return isoToZonedInputValue(iso, timeZone);
-}
-
-function getAnchorPartsFromInput(dueLocal: string, timeZone: string) {
-  const iso = zonedInputValueToIso(dueLocal, timeZone);
-  const ref = iso ? new Date(iso) : new Date();
-  return getTzDateTimeParts(ref, timeZone);
-}
-
 export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { lang, t } = useI18n();
-  const { data, addTask, updateTask, deleteTask, notify } = useWorkspace();
+  const { data, updateTask, deleteTask, notify } = useWorkspace();
   const [scope, setScope] = useState<'open' | 'finished'>('open');
   const [view, setView] = useState<'table' | 'board'>('table');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'content' | 'personal' | 'admin'>('all');
@@ -102,66 +58,15 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   }, [data.timezone]);
   const [customRange, setCustomRange] = useState<DateRangeValue>(defaultCustomRange);
 
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState('');
-  const [category, setCategory] = useState<TaskCategory>('Personal Focus');
-  const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [dueLocal, setDueLocal] = useState('');
-  const [linkedPostId, setLinkedPostId] = useState('');
-  const [repeatFrequency, setRepeatFrequency] = useState<TaskRepeatFrequency>('none');
-  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>([1]);
-  const [repeatMonthDay, setRepeatMonthDay] = useState<number>(1);
-  const [repeatYearMonth, setRepeatYearMonth] = useState<number>(1);
-  const [repeatYearDay, setRepeatYearDay] = useState<number>(1);
-  const [repeatCustomized, setRepeatCustomized] = useState(false);
-
   const openCreateModal = useCallback(() => {
-    const defaultDue = getDefaultDueInput(data.timezone);
-    const anchor = getAnchorPartsFromInput(defaultDue, data.timezone);
     setEditingTask(null);
-    setTitle('');
-    setNotes('');
-    setCategory('Personal Focus');
-    setPriority('medium');
-    setDueLocal(defaultDue);
-    setLinkedPostId('');
-    setRepeatFrequency('none');
-    setRepeatWeekdays([anchor.weekday]);
-    setRepeatMonthDay(anchor.day);
-    setRepeatYearMonth(anchor.month);
-    setRepeatYearDay(anchor.day);
-    setRepeatCustomized(false);
     setModalOpen(true);
-  }, [data.timezone]);
+  }, []);
 
-  const openEditModal = useCallback(
-    (task: WorkTask) => {
-      const effectiveDueIso =
-        task.status === 'done' ? task.dueAt : resolveEffectiveTaskDueAt(task, data.timezone);
-      const dueVal = effectiveDueIso ? isoToZonedInputValue(effectiveDueIso, data.timezone) : '';
-      const anchor = dueVal
-        ? getAnchorPartsFromInput(dueVal, data.timezone)
-        : getTzDateTimeParts(new Date(), data.timezone);
-      const freq = task.repeat?.frequency ?? 'none';
-      setEditingTask(task);
-      setTitle(task.title);
-      setNotes(task.notes);
-      setCategory(task.category);
-      setPriority(task.priority);
-      setDueLocal(dueVal);
-      setLinkedPostId(task.linkedPostId ?? '');
-      setRepeatFrequency(freq);
-      setRepeatWeekdays(
-        task.repeat?.weekdays && task.repeat.weekdays.length > 0 ? task.repeat.weekdays : [anchor.weekday]
-      );
-      setRepeatMonthDay(task.repeat?.monthDay ?? anchor.day);
-      setRepeatYearMonth(task.repeat?.yearMonth ?? anchor.month);
-      setRepeatYearDay(task.repeat?.yearDay ?? anchor.day);
-      setRepeatCustomized(freq !== 'none');
-      setModalOpen(true);
-    },
-    [data.timezone]
-  );
+  const openEditModal = useCallback((task: WorkTask) => {
+    setEditingTask(task);
+    setModalOpen(true);
+  }, []);
 
   const handledInitialTaskRef = useRef<string | null>(null);
   useEffect(() => {
@@ -176,95 +81,6 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
     setScope(target.status === 'done' ? 'finished' : 'open');
     openEditModal(target);
   }, [data.tasks, initialTaskId, openEditModal]);
-
-  const handleDueLocalChange = (nextVal: string) => {
-    setDueLocal(nextVal);
-    if (!repeatCustomized && nextVal) {
-      const anchor = getAnchorPartsFromInput(nextVal, data.timezone);
-      setRepeatWeekdays([anchor.weekday]);
-      setRepeatMonthDay(anchor.day);
-      setRepeatYearMonth(anchor.month);
-      setRepeatYearDay(anchor.day);
-    }
-  };
-
-  const toggleWeekday = (wd: number) => {
-    setRepeatCustomized(true);
-    setRepeatWeekdays((prev) => {
-      if (prev.includes(wd)) {
-        if (prev.length === 1) return prev;
-        return prev.filter((d) => d !== wd);
-      }
-      return [...prev, wd].sort(
-        (a, b) => MONDAY_FIRST_WEEKDAYS.indexOf(a as 0) - MONDAY_FIRST_WEEKDAYS.indexOf(b as 0)
-      );
-    });
-  };
-
-  const handleSubmitTask = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      notify(lang === 'zh' ? '请输入任务标题' : 'Please enter a task title', 'error');
-      return;
-    }
-
-    let repeatRule: TaskRepeatRule | undefined;
-    if (repeatFrequency === 'weekly') {
-      repeatRule = {
-        frequency: 'weekly',
-        weekdays: repeatWeekdays.length > 0 ? repeatWeekdays : [1],
-      };
-    } else if (repeatFrequency === 'monthly') {
-      repeatRule = {
-        frequency: 'monthly',
-        monthDay: repeatMonthDay,
-      };
-    } else if (repeatFrequency === 'yearly') {
-      repeatRule = {
-        frequency: 'yearly',
-        yearMonth: repeatYearMonth,
-        yearDay: repeatYearDay,
-      };
-    }
-
-    let dueAt = dueLocal ? zonedInputValueToIso(dueLocal, data.timezone) : null;
-    if (repeatRule) {
-      if (!dueAt) {
-        // Default repeating tasks without an explicit due date/time to next occurrence at 09:00
-        dueAt = computeNextRepeatDueAt(null, repeatRule, data.timezone);
-      } else if (repeatRule.frequency === 'weekly' && repeatRule.weekdays && repeatRule.weekdays.length > 0) {
-        const pickedParts = getTzDateTimeParts(new Date(dueAt), data.timezone);
-        if (!repeatRule.weekdays.includes(pickedParts.weekday)) {
-          dueAt = computeNextRepeatDueAt(dueAt, repeatRule, data.timezone);
-        }
-      }
-    }
-
-    if (editingTask) {
-      updateTask(editingTask.id, {
-        title: title.trim(),
-        notes: notes.trim(),
-        category,
-        priority,
-        dueAt,
-        linkedPostId: linkedPostId || null,
-        repeat: repeatRule,
-      });
-      notify(lang === 'zh' ? '任务已更新' : 'Task updated', 'success');
-    } else {
-      addTask({
-        title: title.trim(),
-        notes: notes.trim(),
-        category,
-        priority,
-        status: 'todo',
-        dueAt,
-        linkedPostId: linkedPostId || null,
-        repeat: repeatRule,
-      });
-    }
-    setModalOpen(false);
-  };
 
   const handleTaskStatusChange = useCallback(
     (task: WorkTask, nextStatus: TaskStatus) => {
@@ -855,235 +671,11 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
         </div>
       )}
 
-      {/* Add / Edit Task Modal */}
-      <Modal
+      <TaskFormModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingTask ? t.tasks.editTaskTitle : t.tasks.addTaskTitle}
-        description={editingTask ? t.tasks.editTaskDesc : t.tasks.addTaskDesc}
-      >
-        <form onSubmit={handleSubmitTask} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-              {t.tasks.taskTitle}
-            </label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={lang === 'zh' ? '例如：每周内容数据复盘' : 'e.g. Weekly content metrics review'}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.tasks.colCategory}
-              </label>
-              <Select
-                className="w-full"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as TaskCategory)}
-              >
-                <option value="Personal Focus">{t.taskCategory['Personal Focus']}</option>
-                <option value="Campaign">{t.taskCategory.Campaign}</option>
-                <option value="Content Review">{t.taskCategory['Content Review']}</option>
-                <option value="Compliance">{t.taskCategory.Compliance}</option>
-                <option value="Admin">{t.taskCategory.Admin}</option>
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.tasks.colPriority}
-              </label>
-              <Select
-                className="w-full"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
-              >
-                <option value="high">{t.common.high}</option>
-                <option value="medium">{t.common.medium}</option>
-                <option value="low">{t.common.low}</option>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.tasks.dueDateTime}
-              </label>
-              <DateTimePicker
-                value={dueLocal}
-                onChange={handleDueLocalChange}
-                ariaLabel={t.tasks.dueDateTime}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.tasks.linkToPost}
-              </label>
-              <Select
-                className="w-full"
-                value={linkedPostId}
-                onChange={(e) => setLinkedPostId(e.target.value)}
-              >
-                <option value="">{t.common.none}</option>
-                {data.posts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          {/* Repeat Schedule */}
-          <div className="space-y-3 rounded-lg border border-[#E4E7EC] bg-[#F9FAFB] p-3 dark:border-[#1E293B] dark:bg-[#0F172A]">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                {t.tasks.repeatLabel}
-              </label>
-              <Select
-                className="w-full"
-                value={repeatFrequency}
-                onChange={(e) => setRepeatFrequency(e.target.value as TaskRepeatFrequency)}
-              >
-                <option value="none">{t.tasks.repeatNone}</option>
-                <option value="weekly">{t.tasks.repeatWeekly}</option>
-                <option value="monthly">{t.tasks.repeatMonthly}</option>
-                <option value="yearly">{t.tasks.repeatYearly}</option>
-              </Select>
-            </div>
-
-            {repeatFrequency === 'weekly' && (
-              <div>
-                <div className="mb-1.5 text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                  {t.tasks.repeatWeekdaysLabel}
-                </div>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {MONDAY_FIRST_WEEKDAYS.map((wd) => {
-                    const active = repeatWeekdays.includes(wd);
-                    return (
-                      <button
-                        key={wd}
-                        type="button"
-                        onClick={() => toggleWeekday(wd)}
-                        aria-pressed={active}
-                        className={cn(
-                          'rounded-md border py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                          active
-                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                            : 'border-[#D0D5DD] bg-white text-[#475467] hover:bg-[#F2F4F7] dark:border-[#334155] dark:bg-[#111827] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]'
-                        )}
-                      >
-                        {lang === 'zh' ? WEEKDAY_BTN_ZH[wd] : WEEKDAY_BTN_EN[wd]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {repeatFrequency === 'monthly' && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                  {t.tasks.repeatMonthDayLabel}
-                </label>
-                <Select
-                  className="w-full"
-                  value={String(repeatMonthDay)}
-                  onChange={(e) => {
-                    setRepeatCustomized(true);
-                    setRepeatMonthDay(Number(e.target.value));
-                  }}
-                >
-                  {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dayNum) => (
-                    <option key={dayNum} value={String(dayNum)}>
-                      {lang === 'zh' ? `${dayNum} 日` : `Day ${dayNum}`}
-                    </option>
-                  ))}
-                </Select>
-                {repeatMonthDay >= 29 && (
-                  <p className="mt-1 text-[11px] text-[#667085] dark:text-[#94A3B8]">
-                    {t.tasks.repeatMonthDayHint}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {repeatFrequency === 'yearly' && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    {t.tasks.repeatYearMonthLabel}
-                  </label>
-                  <Select
-                    className="w-full"
-                    value={String(repeatYearMonth)}
-                    onChange={(e) => {
-                      setRepeatCustomized(true);
-                      setRepeatYearMonth(Number(e.target.value));
-                    }}
-                  >
-                    {Array.from({ length: 12 }, (_, idx) => idx + 1).map((mNum) => (
-                      <option key={mNum} value={String(mNum)}>
-                        {lang === 'zh' ? `${mNum} 月` : MONTH_NAMES_EN[mNum - 1]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-                    {t.tasks.repeatYearDayLabel}
-                  </label>
-                  <Select
-                    className="w-full"
-                    value={String(repeatYearDay)}
-                    onChange={(e) => {
-                      setRepeatCustomized(true);
-                      setRepeatYearDay(Number(e.target.value));
-                    }}
-                  >
-                    {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dNum) => (
-                      <option key={dNum} value={String(dNum)}>
-                        {lang === 'zh' ? `${dNum} 日` : String(dNum)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-            )}
-
-            {repeatFrequency !== 'none' && (
-              <p className="text-[11px] text-[#667085] dark:text-[#94A3B8]">
-                {t.tasks.repeatAutoHint}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#475467] dark:text-[#94A3B8]">
-              {t.tasks.notes}
-            </label>
-            <Textarea
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder={lang === 'zh' ? '补充背景、链接或核对清单...' : 'Context, links, or checklist details...'}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button type="submit" variant="primary">
-              {editingTask ? t.tasks.saveTask : t.tasks.newTask}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        editingTask={editingTask}
+      />
 
       <ConfirmModal
         open={Boolean(pendingDeleteTask)}

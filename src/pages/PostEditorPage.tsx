@@ -247,11 +247,9 @@ export function PostEditorPage({
     [activePlatform, existingPost]
   );
 
-  // Keep the published link input synced when the global capture poller saves a live URL
+  // Keep the published link input synced to the active platform variant
   useEffect(() => {
-    if (activeVariant?.publishedUrl) {
-      setPublishUrlInput(activeVariant.publishedUrl);
-    }
+    setPublishUrlInput(activeVariant?.publishedUrl ?? '');
   }, [activeVariant?.id, activeVariant?.publishedUrl]);
 
   // Poll handoff status while modal is open so real extension fill events update the workspace

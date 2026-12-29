@@ -433,7 +433,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                   : '—'}
               </div>
               <Link
-                to="/analytics"
+                to="/analytics/$siteId"
+                params={{ siteId: project.analyticsSiteId }}
                 className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
               >
                 {t.projects.viewAnalytics}

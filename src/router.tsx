@@ -19,7 +19,7 @@ import { MediaLibraryPage } from './pages/MediaLibraryPage';
 import { MaterialsPage } from './pages/MaterialsPage';
 import { PlatformsPage } from './pages/PlatformsPage';
 import { ExtensionPage } from './pages/ExtensionPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
+import { AnalyticsPage, AnalyticsSiteDetailPage } from './pages/AnalyticsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -187,6 +187,15 @@ const analyticsRoute = createRoute({
   component: AnalyticsPage,
 });
 
+const analyticsSiteDetailRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/analytics/$siteId',
+  component: function AnalyticsSiteDetailRouteComponent() {
+    const { siteId } = analyticsSiteDetailRoute.useParams();
+    return <AnalyticsSiteDetailPage siteId={siteId} />;
+  },
+});
+
 const extensionRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: '/extension',
@@ -215,6 +224,7 @@ const routeTree = rootRoute.addChildren([
     tasksRoute,
     feedRoute,
     analyticsRoute,
+    analyticsSiteDetailRoute,
     mediaRoute,
     platformsRoute,
     extensionRoute,

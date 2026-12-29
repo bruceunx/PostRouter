@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bookmark,
   CalendarDays,
   CheckSquare,
+  ChevronRight,
   FileText,
   FolderKanban,
   FolderOpen,
@@ -23,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { AVATAR_ASSET } from '@/src/lib/seedData';
+import { listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -86,12 +89,34 @@ export function AppShell({ children }: { children: ReactNode }) {
     '/settings': t.nav.settings,
   };
 
+  const isProjectDetail = pathname.startsWith('/projects/') && pathname.length > '/projects/'.length;
+  const isAnalyticsDetail = pathname.startsWith('/analytics/') && pathname.length > '/analytics/'.length;
+  const activeProjectId = isProjectDetail ? decodeURIComponent(pathname.slice('/projects/'.length).split('/')[0] || '') : '';
+  const activeAnalyticsSiteId = isAnalyticsDetail ? decodeURIComponent(pathname.slice('/analytics/'.length).split('/')[0] || '') : '';
+
+  const analyticsSitesQuery = useQuery({
+    queryKey: ['analytics-sites'],
+    queryFn: listAnalyticsSites,
+    enabled: isAnalyticsDetail,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const activeProject = isProjectDetail
+    ? (data.projects ?? []).find((p) => p.id === activeProjectId) ?? null
+    : null;
+  const activeAnalyticsSite = isAnalyticsDetail
+    ? (analyticsSitesQuery.data ?? []).find((s) => s.id === activeAnalyticsSiteId) ?? null
+    : null;
+
   const breadcrumbLabel =
     pathname.startsWith('/posts/') && pathname !== '/posts/new'
       ? t.nav.postEditor
-      : pathname.startsWith('/projects/')
+      : isProjectDetail
         ? t.nav.projects
-        : routeTitles[pathname] ?? t.nav.workspace;
+        : isAnalyticsDetail
+          ? t.nav.analytics
+          : routeTitles[pathname] ?? t.nav.workspace;
 
   const groups: NavItem['group'][] = ['workspace', 'distribution', 'system'];
 
@@ -237,11 +262,39 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex min-w-0 items-center text-sm">
-              <span className="truncate font-medium text-[#101828] whitespace-nowrap dark:text-[#F8FAFC]">
-                {breadcrumbLabel}
-              </span>
-            </div>
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+              {isProjectDetail ? (
+                <>
+                  <Link
+                    to="/projects"
+                    className="shrink-0 whitespace-nowrap font-medium text-[#667085] transition-colors hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+                  >
+                    {t.nav.projects}
+                  </Link>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#98A2B3] dark:text-[#475569]" />
+                  <span className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                    {activeProject?.name ?? t.projects.notFound}
+                  </span>
+                </>
+              ) : isAnalyticsDetail ? (
+                <>
+                  <Link
+                    to="/analytics"
+                    className="shrink-0 whitespace-nowrap font-medium text-[#667085] transition-colors hover:text-[#101828] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
+                  >
+                    {t.nav.analytics}
+                  </Link>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#98A2B3] dark:text-[#475569]" />
+                  <span className="truncate font-medium text-[#101828] dark:text-[#F8FAFC]">
+                    {activeAnalyticsSite?.name ?? (analyticsSitesQuery.isLoading ? '…' : t.analytics.siteNotFound)}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate font-medium text-[#101828] whitespace-nowrap dark:text-[#F8FAFC]">
+                  {breadcrumbLabel}
+                </span>
+              )}
+            </nav>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">

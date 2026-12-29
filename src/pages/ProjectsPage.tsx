@@ -295,7 +295,8 @@ export function ProjectsPage() {
                       </span>
                       {site && (
                         <Link
-                          to="/analytics"
+                          to="/analytics/$siteId"
+                          params={{ siteId: site.id }}
                           className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
                           title={`${t.projects.traffic24h}: ${site.domain}`}
                         >

@@ -741,10 +741,10 @@ export async function runFeedCurationPipeline(params: {
         system,
         user,
         temperature: 0.2,
-        maxTokens: 4096,
-        timeoutMs: 45_000,
+        maxTokens: 2800,
+        timeoutMs: 25_000,
         jsonMode: true,
-        maxRetries: 2,
+        maxRetries: 1,
       });
       if (!completion.ok) {
         chunkResults[currentIdx] = { ok: false, error: completion.error, status: completion.status };
@@ -842,10 +842,10 @@ export async function runFeedCurationPipeline(params: {
       system: pass2Prompts.system,
       user: pass2Prompts.user,
       temperature: 0.25,
-      maxTokens: 4096,
-      timeoutMs: 45_000,
+      maxTokens: 3200,
+      timeoutMs: 25_000,
       jsonMode: true,
-      maxRetries: 2,
+      maxRetries: 1,
     });
 
     const parsedPass2 = pass2Res.ok ? parsePass2Response(pass2Res.text, shortlist.length) : null;

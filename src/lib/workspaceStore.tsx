@@ -398,10 +398,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const notify = useCallback(
     (message: string, tone: ToastItem['tone'] = 'neutral') => {
       const id = uid('toast');
+      const durationMs = tone === 'error' ? 15_000 : tone === 'warning' ? 6_000 : 3_600;
       setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, durationMs);
     },
     []
   );

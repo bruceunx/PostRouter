@@ -254,14 +254,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {toasts.length > 0 && (
         <div
-          className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2"
+          className="fixed bottom-4 right-4 z-[60] flex max-w-[min(460px,calc(100vw-2rem))] flex-col items-end gap-2"
           aria-live="polite"
         >
           {toasts.map((toast) => (
             <div
               key={toast.id}
               className={cn(
-                'flex items-center gap-3 rounded-lg border px-4 py-2.5 text-sm shadow-lg transition-all',
+                'flex w-full items-start justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm shadow-lg transition-all',
                 toast.tone === 'success' &&
                   'border-[#BBF7D0] bg-white text-[#14532D] dark:border-[#166534] dark:bg-[#0F172A] dark:text-[#86EFAC]',
                 toast.tone === 'warning' &&
@@ -272,12 +272,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                   'border-[#E4E7EC] bg-white text-[#101828] dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9]'
               )}
             >
-              <span>{toast.message}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-snug">
+                {toast.message}
+              </span>
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label={t.common.dismiss}
-                className="text-current opacity-60 hover:opacity-100 cursor-pointer"
+                className="mt-0.5 shrink-0 text-current opacity-60 hover:opacity-100 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

@@ -492,7 +492,8 @@ function parseRetryAfterMs(headerVal: string | null): number | null {
 
 function isRetryableNetworkError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
-  if (err.name === 'AbortError') return true;
+  // Never retry request timeouts (AbortError) so slow endpoints fail fast instead of stacking waits.
+  if (err.name === 'AbortError') return false;
   const msg = err.message.toLowerCase();
   return (
     msg.includes('fetch failed') ||
@@ -503,6 +504,14 @@ function isRetryableNetworkError(err: unknown): boolean {
     msg.includes('und_err') ||
     msg.includes('connection')
   );
+}
+
+function getEndpointHost(endpointUrl: string): string {
+  try {
+    return new URL(endpointUrl).hostname;
+  } catch {
+    return endpointUrl.slice(0, 80);
+  }
 }
 
 interface ParsedProviderPayload {
@@ -565,10 +574,12 @@ export async function completeWithConfiguredAi(params: {
 
   const provider = params.provider ?? DEFAULT_AI_PROVIDER;
   const endpointUrl = resolveEndpointUrl(provider, params.baseUrl);
+  const endpointHost = getEndpointHost(endpointUrl);
   const model = params.model?.trim() || AI_PROVIDER_PRESETS[provider].defaultModel || DEFAULT_DEEPSEEK_MODEL;
+  const contextTag = `${provider}/${model} @ ${endpointHost}`;
   const baseTemperature = params.temperature ?? 0.3;
-  const timeoutMs = params.timeoutMs ?? 45_000;
-  const maxRetries = Math.max(0, Math.min(3, params.maxRetries ?? 2));
+  const timeoutMs = params.timeoutMs ?? 25_000;
+  const maxRetries = Math.max(0, Math.min(1, params.maxRetries ?? 1));
 
   const lowerModel = model.toLowerCase();
   const isDeepSeekTarget =
@@ -580,7 +591,7 @@ export async function completeWithConfiguredAi(params: {
   let includeResponseFormat = params.jsonMode !== false && provider !== 'claude';
   let includeTemperature = true;
   let useMaxCompletionTokens = false;
-  let currentMaxTokens = params.maxTokens ?? 4096;
+  let currentMaxTokens = params.maxTokens ?? 2048;
   let paramFallbackAttempts = 0;
 
   const sendSingleRequest = async (): Promise<{
@@ -660,13 +671,14 @@ export async function completeWithConfiguredAi(params: {
 
   while (true) {
     try {
-      const { response, payload } = await sendSingleRequest();
+      const { response, payload, rawText: httpBodyText } = await sendSingleRequest();
 
       if (response.status === 401 || response.status === 403) {
+        const reason = sanitizeUpstreamError(payload?.error?.message || payload?.message || '', apiKey);
         return {
           ok: false,
           status: 502,
-          error: 'AI provider rejected the configured API key. Check your key in Settings → AI Model Setup.',
+          error: `AI authentication failed [HTTP ${response.status} · ${contextTag}]${reason ? `: ${reason}` : ' — check your API key in Settings.'}`,
         };
       }
 
@@ -721,29 +733,30 @@ export async function completeWithConfiguredAi(params: {
 
       if (TRANSIENT_HTTP_STATUSES.has(response.status) && retryAttempt < maxRetries) {
         const retryAfter = parseRetryAfterMs(response.headers.get('retry-after'));
-        const delayMs = retryAfter ?? Math.round(700 * Math.pow(2, retryAttempt) + Math.random() * 250);
+        const delayMs = Math.min(2_000, retryAfter ?? Math.round(600 + Math.random() * 250));
         retryAttempt += 1;
         await sleep(delayMs);
         continue;
       }
 
       if (response.status === 429) {
+        const reason = sanitizeUpstreamError(payload?.error?.message || payload?.message || '', apiKey);
         return {
           ok: false,
           status: 429,
-          error: 'AI provider rate limit reached. Please wait a few seconds and try again.',
+          error: `AI rate limit [HTTP 429 · ${contextTag}]${reason ? `: ${reason}` : ' — wait a few seconds and try again.'}`,
         };
       }
 
       if (!response.ok) {
         const detail = sanitizeUpstreamError(
-          payload?.error?.message || payload?.message || `AI provider request failed (${response.status}).`,
+          payload?.error?.message || payload?.message || httpBodyText || '',
           apiKey
         );
         return {
           ok: false,
           status: response.status >= 400 && response.status < 600 ? response.status : 502,
-          error: detail || `AI provider request failed (${response.status}).`,
+          error: `AI request failed [HTTP ${response.status} · ${contextTag}]${detail ? `: ${detail}` : ''}`,
         };
       }
 
@@ -758,24 +771,25 @@ export async function completeWithConfiguredAi(params: {
           : extractOpenAiContent(payload?.choices?.[0]);
 
       if (typeof rawText !== 'string' || !rawText.trim()) {
-        const finishReason = payload?.choices?.[0]?.finish_reason;
-        if (finishReason === 'length' && !emptyLengthRetried && currentMaxTokens < 8192) {
+        const choice = payload?.choices?.[0];
+        const finishReason = choice?.finish_reason || 'unknown';
+        const hasReasoningOnly = Boolean(
+          typeof choice?.message?.reasoning_content === 'string' &&
+            choice.message.reasoning_content.trim()
+        );
+        if (finishReason === 'length' && !emptyLengthRetried && currentMaxTokens < 4096) {
           emptyLengthRetried = true;
-          currentMaxTokens = Math.min(8192, currentMaxTokens * 2);
+          currentMaxTokens = Math.min(4096, currentMaxTokens * 2);
           continue;
         }
-        if (retryAttempt < maxRetries) {
-          retryAttempt += 1;
-          await sleep(600);
-          continue;
-        }
+        const bodyHint =
+          !payload.choices && !payload.content && httpBodyText
+            ? `; raw: ${sanitizeUpstreamError(httpBodyText, apiKey).slice(0, 120)}`
+            : '';
         return {
           ok: false,
           status: 502,
-          error:
-            finishReason === 'length'
-              ? 'AI model ran out of output tokens (often caused by thinking mode). Try a shorter prompt or switch to a non-reasoning model.'
-              : 'AI provider returned an empty response. Please try again.',
+          error: `AI returned empty output [HTTP ${response.status} · ${contextTag} · finish_reason: ${finishReason}${hasReasoningOnly ? ' · reasoning_only' : ''}]${bodyHint}`,
         };
       }
 
@@ -786,9 +800,8 @@ export async function completeWithConfiguredAi(params: {
       };
     } catch (err) {
       if (retryAttempt < maxRetries && isRetryableNetworkError(err)) {
-        const delayMs = Math.round(700 * Math.pow(2, retryAttempt) + Math.random() * 250);
         retryAttempt += 1;
-        await sleep(delayMs);
+        await sleep(600);
         continue;
       }
       const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -797,10 +810,8 @@ export async function completeWithConfiguredAi(params: {
         ok: false,
         status: isAbort ? 504 : 502,
         error: isAbort
-          ? `AI request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`
-          : detail
-            ? `Unable to reach AI provider from server (${detail}).`
-            : 'Unable to reach AI provider from server.',
+          ? `AI request timed out after ${Math.round(timeoutMs / 1000)}s [${contextTag}]. Try a faster model or shorter text.`
+          : `Unable to reach AI provider [${contextTag}]${detail ? `: ${detail}` : ''}`,
       };
     }
   }
@@ -825,10 +836,10 @@ export async function runDeepSeekAiAssist(params: {
     system,
     user,
     temperature: params.input.action === 'translate' ? 0.2 : 0.6,
-    maxTokens: 4096,
-    timeoutMs: 45_000,
+    maxTokens: 2048,
+    timeoutMs: 25_000,
     jsonMode: true,
-    maxRetries: 2,
+    maxRetries: 1,
   });
 
   if (!completed.ok) {
@@ -879,9 +890,9 @@ export async function testAiModelConnection(params: {
     user: 'Reply with OK.',
     temperature: 0,
     maxTokens: 64,
-    timeoutMs: 25_000,
+    timeoutMs: 15_000,
     jsonMode: false,
-    maxRetries: 1,
+    maxRetries: 0,
   });
   if (!completed.ok) {
     return completed;

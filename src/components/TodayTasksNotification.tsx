@@ -1,0 +1,373 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
+import {
+  Bell,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Repeat,
+} from 'lucide-react';
+import { useI18n } from '@/src/lib/i18n';
+import { useWorkspace } from '@/src/lib/workspaceStore';
+import { getDateKeyInTz } from '@/src/lib/timeframe';
+import {
+  formatRepeatSummary,
+  getTzDateTimeParts,
+  resolveEffectiveTaskDueAt,
+} from '@/src/lib/taskRepeat';
+import { cn, formatDateTimeInTz } from '@/src/lib/utils';
+import type { TaskPriority, WorkTask } from '@/src/lib/schemas';
+
+interface NotifiedTaskEntry {
+  task: WorkTask;
+  effectiveDueAt: string;
+  dueMs: number;
+  dateKey: string;
+  isOverdue: boolean;
+  repeatLabel: string | null;
+}
+
+const PRIORITY_RANK: Record<TaskPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+function formatTimeInTz(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts = getTzDateTimeParts(date, timeZone);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
+}
+
+function formatTodayHeaderDate(date: Date, timeZone: string, lang: 'en' | 'zh'): string {
+  try {
+    return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-US', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      weekday: 'short',
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+      weekday: 'short',
+    }).format(date);
+  }
+}
+
+export function TodayTasksNotification() {
+  const { lang, t } = useI18n();
+  const { data, updateTask, notify } = useWorkspace();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const [open, setOpen] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Refresh current time periodically so midnight rollovers stay accurate.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Close popover on navigation.
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  // Close popover on outside click or Escape key.
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (containerRef.current && target && !containerRef.current.contains(target)) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [open]);
+
+  const { overdueEntries, todayEntries, totalCount, todayLabel } = useMemo(() => {
+    const now = new Date(nowTick);
+    const todayKey = getDateKeyInTz(now, data.timezone);
+    const overdue: NotifiedTaskEntry[] = [];
+    const today: NotifiedTaskEntry[] = [];
+
+    for (const task of data.tasks) {
+      if (task.status === 'done') continue;
+      const effectiveDueAt = resolveEffectiveTaskDueAt(task, data.timezone, now);
+      if (!effectiveDueAt) continue;
+      const parsed = new Date(effectiveDueAt);
+      const dueMs = parsed.getTime();
+      if (!Number.isFinite(dueMs)) continue;
+
+      const dateKey = getDateKeyInTz(parsed, data.timezone);
+      if (dateKey > todayKey) continue;
+
+      const entry: NotifiedTaskEntry = {
+        task,
+        effectiveDueAt,
+        dueMs,
+        dateKey,
+        isOverdue: dateKey < todayKey,
+        repeatLabel: formatRepeatSummary(task.repeat, lang),
+      };
+
+      if (entry.isOverdue) {
+        overdue.push(entry);
+      } else {
+        today.push(entry);
+      }
+    }
+
+    const sortEntries = (a: NotifiedTaskEntry, b: NotifiedTaskEntry) => {
+      if (a.dueMs !== b.dueMs) return a.dueMs - b.dueMs;
+      return PRIORITY_RANK[a.task.priority] - PRIORITY_RANK[b.task.priority];
+    };
+
+    overdue.sort(sortEntries);
+    today.sort(sortEntries);
+
+    return {
+      overdueEntries: overdue,
+      todayEntries: today,
+      totalCount: overdue.length + today.length,
+      todayLabel: formatTodayHeaderDate(now, data.timezone, lang),
+    };
+  }, [data.tasks, data.timezone, lang, nowTick]);
+
+  const hasOverdue = overdueEntries.length > 0;
+
+  const handleCompleteTask = (entry: NotifiedTaskEntry) => {
+    const patch: Partial<WorkTask> = { status: 'done' };
+    // Anchor repeating tasks with no stored dueAt to their effective occurrence
+    // so completing today's task early advances to the next scheduled day.
+    if (!entry.task.dueAt && entry.repeatLabel) {
+      patch.dueAt = entry.effectiveDueAt;
+    }
+    const res = updateTask(entry.task.id, patch);
+    if (res.rolledOver && res.nextDueAt) {
+      const nextLabel = formatDateTimeInTz(res.nextDueAt, data.timezone);
+      notify(
+        lang === 'zh'
+          ? `已完成，下次重复已安排至 ${nextLabel}`
+          : `Completed — next repeat: ${nextLabel}`,
+        'success'
+      );
+    } else {
+      notify(t.notifications.completedNotice, 'success');
+    }
+  };
+
+  const renderEntry = (entry: NotifiedTaskEntry) => {
+    const { task, effectiveDueAt, isOverdue, repeatLabel } = entry;
+    const timeText = isOverdue
+      ? formatDateTimeInTz(effectiveDueAt, data.timezone)
+      : formatTimeInTz(effectiveDueAt, data.timezone);
+
+    return (
+      <div
+        key={task.id}
+        className="group flex items-start gap-2.5 px-3.5 py-2.5 transition-colors hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B]/60"
+      >
+        <button
+          type="button"
+          onClick={() => handleCompleteTask(entry)}
+          aria-label={`${t.notifications.markDone}: ${task.title}`}
+          title={t.notifications.markDone}
+          className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-[#D0D5DD] bg-white text-transparent transition-colors hover:border-[#16A34A] hover:bg-[#F0FDF4] hover:text-[#16A34A] cursor-pointer dark:border-[#475569] dark:bg-[#0F172A] dark:hover:border-[#4ADE80] dark:hover:bg-[#14532D]/40 dark:hover:text-[#4ADE80]"
+        >
+          <Check className="h-3 w-3 stroke-[2.5]" />
+        </button>
+
+        <Link
+          to="/tasks"
+          search={{ taskId: task.id }}
+          onClick={() => setOpen(false)}
+          className="min-w-0 flex-1"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <span className="truncate text-sm font-medium text-[#101828] group-hover:text-[#1D4ED8] dark:text-[#F1F5F9] dark:group-hover:text-[#93C5FD]">
+              {task.title}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 text-[11px] font-medium tabular-nums pt-0.5',
+                isOverdue
+                  ? 'text-[#DC2626] dark:text-[#F87171]'
+                  : 'text-[#667085] dark:text-[#94A3B8]'
+              )}
+            >
+              {timeText}
+            </span>
+          </div>
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#667085] dark:text-[#94A3B8]">
+            <span className="inline-flex items-center gap-1">
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  task.priority === 'high' && 'bg-[#DC2626] dark:bg-[#F87171]',
+                  task.priority === 'medium' && 'bg-[#D97706] dark:bg-[#FBBF24]',
+                  task.priority === 'low' && 'bg-[#98A2B3] dark:bg-[#64748B]'
+                )}
+              />
+              {t.taskCategory[task.category]}
+            </span>
+
+            {task.status === 'in_progress' && (
+              <span className="text-[#1D4ED8] dark:text-[#60A5FA]">
+                {t.taskStatus.in_progress}
+              </span>
+            )}
+
+            {repeatLabel && (
+              <span className="inline-flex items-center gap-1 truncate max-w-[180px]">
+                <Repeat className="h-3 w-3 shrink-0" />
+                <span className="truncate">{repeatLabel}</span>
+              </span>
+            )}
+          </div>
+        </Link>
+      </div>
+    );
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={
+          totalCount > 0
+            ? `${t.notifications.title} (${totalCount})`
+            : t.notifications.title
+        }
+        title={t.notifications.title}
+        className={cn(
+          'relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[#475467] transition-colors cursor-pointer hover:bg-[#F2F4F7] hover:text-[#101828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F1F5F9]',
+          open && 'bg-[#F2F4F7] text-[#101828] dark:bg-[#1E293B] dark:text-[#F1F5F9]'
+        )}
+      >
+        <Bell className="h-[18px] w-[18px]" />
+        {totalCount > 0 && (
+          <span
+            className={cn(
+              'absolute -right-0.5 -top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-white dark:ring-[#0F172A] tabular-nums',
+              hasOverdue
+                ? 'bg-[#DC2626] dark:bg-[#EF4444]'
+                : 'bg-[#1D4ED8] dark:bg-[#2563EB]'
+            )}
+          >
+            {totalCount > 99 ? '99+' : totalCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label={t.notifications.title}
+          className="fixed inset-x-3 top-16 z-50 mt-1.5 overflow-hidden rounded-xl border border-[#E4E7EC] bg-white shadow-xl shadow-[#101828]/10 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[360px] dark:border-[#1E293B] dark:bg-[#0F172A] dark:shadow-black/40"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] px-3.5 py-2.5 dark:border-[#1E293B]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="h-4 w-4 shrink-0 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                <h3 className="truncate text-sm font-semibold text-[#101828] dark:text-[#F8FAFC]">
+                  {t.notifications.title}
+                </h3>
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#667085] dark:text-[#94A3B8]">
+                {todayLabel}
+                {totalCount > 0 && (
+                  <>
+                    {' · '}
+                    {totalCount} {t.notifications.pendingSuffix}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* Content */}
+          {totalCount === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-8 text-center">
+              <CheckCircle2 className="h-8 w-8 text-[#16A34A] dark:text-[#4ADE80]" />
+              <p className="mt-2.5 text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
+                {t.notifications.emptyTitle}
+              </p>
+              <p className="mt-1 text-xs text-[#667085] dark:text-[#94A3B8]">
+                {t.notifications.emptyDesc}
+              </p>
+            </div>
+          ) : (
+            <div className="max-h-[min(380px,60vh)] overflow-y-auto divide-y divide-[#F2F4F7] dark:divide-[#1E293B]/70">
+              {overdueEntries.length > 0 && (
+                <div>
+                  <div className="sticky top-0 flex items-center justify-between border-b border-[#FEE2E2] bg-[#FEF2F2]/90 px-3.5 py-1.5 text-[11px] font-semibold text-[#B91C1C] backdrop-blur-xs dark:border-[#7F1D1D]/50 dark:bg-[#450A0A]/70 dark:text-[#FCA5A5]">
+                    <span>{t.notifications.overdueSection}</span>
+                    <span className="tabular-nums">{overdueEntries.length}</span>
+                  </div>
+                  <div className="divide-y divide-[#F2F4F7] dark:divide-[#1E293B]/70">
+                    {overdueEntries.map(renderEntry)}
+                  </div>
+                </div>
+              )}
+
+              {todayEntries.length > 0 && (
+                <div>
+                  {overdueEntries.length > 0 && (
+                    <div className="sticky top-0 flex items-center justify-between border-b border-[#E4E7EC] bg-[#F9FAFB]/95 px-3.5 py-1.5 text-[11px] font-semibold text-[#475467] backdrop-blur-xs dark:border-[#1E293B] dark:bg-[#111827]/95 dark:text-[#94A3B8]">
+                      <span>{t.notifications.todaySection}</span>
+                      <span className="tabular-nums">{todayEntries.length}</span>
+                    </div>
+                  )}
+                  <div className="divide-y divide-[#F2F4F7] dark:divide-[#1E293B]/70">
+                    {todayEntries.map(renderEntry)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer */}
+          <div className="flex items-center justify-between border-t border-[#E4E7EC] bg-[#F9FAFB] px-3.5 py-2 dark:border-[#1E293B] dark:bg-[#0B1220]">
+            <Link
+              to="/tasks"
+              onClick={() => setOpen(false)}
+              className="inline-flex w-full items-center justify-between text-xs font-medium text-[#1D4ED8] transition-colors hover:text-[#1E40AF] dark:text-[#60A5FA] dark:hover:text-[#93C5FD]"
+            >
+              <span>{t.notifications.viewAllTasks}</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -26,6 +26,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn } from '@/src/lib/utils';
 import { BrandLogo } from './BrandMark';
+import { TodayTasksNotification } from './TodayTasksNotification';
 import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
@@ -235,7 +236,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <TodayTasksNotification />
             <Link to="/posts/new">
               <Button variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />

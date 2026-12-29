@@ -13,6 +13,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  GripVertical,
   Link2,
   Palette,
   Pencil,
@@ -96,6 +97,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [newLinkUrl, setNewLinkUrl] = useState('');
   const [newLinkKind, setNewLinkKind] = useState<ProjectLinkKind>('other');
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [draggingLinkId, setDraggingLinkId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<WorkTask | null>(null);
@@ -257,6 +260,29 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     updateProject(project.id, {
       links: project.links.filter((l) => l.id !== linkId),
     });
+  };
+
+  const handleReorderLink = (sourceId: string, targetId: string, position: 'before' | 'after') => {
+    if (sourceId === targetId) return;
+    const items = [...project.links];
+    const fromIndex = items.findIndex((l) => l.id === sourceId);
+    if (fromIndex === -1) return;
+    const [moved] = items.splice(fromIndex, 1);
+    const targetIndex = items.findIndex((l) => l.id === targetId);
+    if (targetIndex === -1) return;
+    const insertIndex = position === 'before' ? targetIndex : targetIndex + 1;
+    items.splice(insertIndex, 0, moved);
+    updateProject(project.id, { links: items });
+  };
+
+  const handleMoveLinkByOffset = (linkId: string, delta: -1 | 1) => {
+    const items = [...project.links];
+    const fromIndex = items.findIndex((l) => l.id === linkId);
+    const toIndex = fromIndex + delta;
+    if (fromIndex === -1 || toIndex < 0 || toIndex >= items.length) return;
+    const [moved] = items.splice(fromIndex, 1);
+    items.splice(toIndex, 0, moved);
+    updateProject(project.id, { links: items });
   };
 
   const handleAddMilestone = (e: React.FormEvent) => {
@@ -495,12 +521,77 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               <div className="space-y-2">
                 {project.links.map((link) => {
                   const safeHref = sanitizeProjectUrl(link.url);
+                  const canSort = project.links.length > 1;
+                  const isDragging = draggingLinkId === link.id;
+                  const showBefore = dropTarget?.id === link.id && dropTarget.position === 'before' && draggingLinkId !== link.id;
+                  const showAfter = dropTarget?.id === link.id && dropTarget.position === 'after' && draggingLinkId !== link.id;
                   return (
                     <div
                       key={link.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3 py-2 dark:border-[#1E293B]"
+                      draggable={canSort}
+                      onDragStart={(e) => {
+                        if (!canSort) return;
+                        setDraggingLinkId(link.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', link.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!draggingLinkId || draggingLinkId === link.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                        if (dropTarget?.id !== link.id || dropTarget.position !== position) {
+                          setDropTarget({ id: link.id, position });
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setDropTarget((prev) => (prev?.id === link.id ? null : prev));
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId = draggingLinkId || e.dataTransfer.getData('text/plain');
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                        if (sourceId) {
+                          handleReorderLink(sourceId, link.id, position);
+                        }
+                        setDraggingLinkId(null);
+                        setDropTarget(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingLinkId(null);
+                        setDropTarget(null);
+                      }}
+                      className={cn(
+                        'relative flex items-center justify-between gap-3 rounded-lg border border-[#E4E7EC] px-3 py-2 transition-opacity dark:border-[#1E293B]',
+                        isDragging && 'opacity-50',
+                        showBefore && 'border-t-2 border-t-[#1D4ED8] dark:border-t-[#60A5FA]',
+                        showAfter && 'border-b-2 border-b-[#1D4ED8] dark:border-b-[#60A5FA]'
+                      )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
+                        {canSort && (
+                          <button
+                            type="button"
+                            onKeyDown={(e) => {
+                              if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                handleMoveLinkByOffset(link.id, -1);
+                              } else if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                handleMoveLinkByOffset(link.id, 1);
+                              }
+                            }}
+                            aria-label={lang === 'zh' ? '拖动排序（也可用上下方向键）' : 'Drag to reorder (or use Arrow Up/Down)'}
+                            title={lang === 'zh' ? '拖动排序' : 'Drag to reorder'}
+                            className="-ml-1 shrink-0 rounded p-0.5 text-[#98A2B3] hover:bg-[#F2F4F7] hover:text-[#475467] cursor-grab active:cursor-grabbing dark:text-[#64748B] dark:hover:bg-[#1E293B] dark:hover:text-[#CBD5E1]"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {renderLinkIcon(link.kind)}
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-[#101828] dark:text-[#F1F5F9]">
@@ -511,6 +602,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                               href={safeHref}
                               target="_blank"
                               rel="noopener noreferrer"
+                              draggable={false}
                               className="block truncate text-xs text-[#1D4ED8] hover:underline dark:text-[#93C5FD]"
                             >
                               {link.url}
@@ -526,6 +618,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                             href={safeHref}
                             target="_blank"
                             rel="noopener noreferrer"
+                            draggable={false}
                             className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F2F4F7] hover:text-[#1D4ED8] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
                             aria-label={t.projects.openSite}
                           >

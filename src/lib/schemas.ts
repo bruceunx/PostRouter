@@ -304,7 +304,7 @@ export const SavedMaterialSchema = z.object({
   mediaType: z.enum(['text', 'image', 'video']).optional(),
   publishedAt: z.string().max(64).optional(),
   metrics: MaterialMetricsSchema.optional(),
-  tags: z.array(z.string().max(40)).max(12).default([]),
+  tags: z.array(z.string().max(40)).max(24).default([]),
   notes: z.string().max(2000).default(''),
   projectId: z.string().nullable().optional(),
   savedAt: z.string(),

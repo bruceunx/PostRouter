@@ -88,7 +88,11 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
       } else {
         nodes.push(token);
       }
-    } else if (token.startsWith('#')) {
+    } else if (
+      token.startsWith('#') &&
+      !/^#\d+$/.test(token) &&
+      /[A-Za-z\u4e00-\u9fa5]/.test(token.slice(1))
+    ) {
       nodes.push(
         <span key={key} className="font-medium text-[#C94B26] dark:text-[#F07C56]">
           {token}

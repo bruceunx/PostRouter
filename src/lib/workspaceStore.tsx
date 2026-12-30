@@ -1143,6 +1143,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const idx = nextList.findIndex((m) => normalizeMaterialUrl(m.sourceUrl) === normCand);
             if (idx >= 0) {
               const existing = nextList[idx];
+              const cleanedExistingTags = (existing.tags ?? []).filter((tag) => !/^\d+$/.test(tag.trim()));
               nextList[idx] = {
                 ...existing,
                 title: cand.title || existing.title,
@@ -1165,6 +1166,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                       bookmarks: cand.metrics.bookmarks ?? existing.metrics?.bookmarks,
                     }
                   : existing.metrics,
+                tags: cand.tags.length > 0 ? cand.tags : cleanedExistingTags,
                 platform: cand.platform || existing.platform,
                 sourceType: cand.sourceType,
                 updatedAt: now,
@@ -1685,9 +1687,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           const sourceType = raw.sourceType === 'platform' || platform ? 'platform' : 'blog';
           const tags = Array.isArray(raw.tags)
             ? raw.tags
-                .filter((tag: unknown): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+                .filter(
+                  (tag: unknown): tag is string =>
+                    typeof tag === 'string' &&
+                    tag.trim().length > 0 &&
+                    !/^\d+$/.test(tag.trim()) &&
+                    /[A-Za-z\u4e00-\u9fa5]/.test(tag.trim())
+                )
                 .map((tag: string) => tag.trim().slice(0, 40))
-                .slice(0, 12)
+                .slice(0, 24)
             : [];
           const sanitizeEmbedUrl = (u: unknown) => {
             const safe = sanitizeUrl(u, true);

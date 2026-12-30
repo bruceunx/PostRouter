@@ -1000,6 +1000,7 @@
     let extractedDate = null;
     const mediaRoots = [];
     const extractedTags = [];
+    let isGitHubPage = false;
     const metrics = { ...jsonLdMetrics };
 
     const addMetric = (key, val) => {
@@ -1358,6 +1359,7 @@
         )
       );
     } else if (host === 'github.com' || host.endsWith('.github.com') || host === 'gist.github.com') {
+      isGitHubPage = true;
       const isGist = host === 'gist.github.com';
       extractedSite = isGist ? 'GitHub Gist' : 'GitHub';
       const pathParts = window.location.pathname.split('/').filter(Boolean);
@@ -1475,10 +1477,12 @@
             extractedTitle = aboutDesc ? `${repoSlug}: ${aboutDesc}` : repoSlug;
           }
 
-          for (const topicEl of document.querySelectorAll('a.topic-tag, .topic-tag-link, [data-octo-click="topic_click"]')) {
+          for (const topicEl of document.querySelectorAll(
+            'a.topic-tag, .topic-tag-link, [data-octo-click="topic_click"], .BorderGrid a[href^="/topics/"], .Layout-sidebar a[href^="/topics/"], aside a[href^="/topics/"], [data-testid="repository-topics"] a'
+          )) {
             const clean = cleanInlineText(topicEl.textContent || '');
             if (clean) extractedTags.push(clean);
-            if (extractedTags.length >= 10) break;
+            if (extractedTags.length >= 24) break;
           }
 
           const readmeBody =
@@ -1684,18 +1688,18 @@
 
     const tagList = [];
     const seenTagsLower = new Set();
-    const isNoiseTag = (tag) => {
-      if (!tag || tag.length < 2) return true;
+    const isNoiseTag = (tag, allowSingleChar = false) => {
+      if (!tag || tag.length < (allowSingleChar ? 1 : 2)) return true;
       if (/^\d+$/.test(tag)) return true;
       if (!/[A-Za-z\u4e00-\u9fa5]/.test(tag)) return true;
       if (/^(?:fff|000|ffffff|000000)$/i.test(tag)) return true;
       if (/^(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(tag) && /\d/.test(tag)) return true;
       return false;
     };
-    const addCleanTag = (rawTag, maxLen = 10) => {
+    const addCleanTag = (rawTag, maxLen = 10, allowSingleChar = false) => {
       if (tagList.length >= maxLen) return;
       const clean = cleanInlineText(String(rawTag || '')).replace(/^#/, '').slice(0, 40);
-      if (isNoiseTag(clean)) return;
+      if (isNoiseTag(clean, allowSingleChar)) return;
       const key = clean.toLowerCase();
       if (seenTagsLower.has(key)) return;
       seenTagsLower.add(key);
@@ -1703,28 +1707,31 @@
     };
 
     for (const rawTopic of extractedTags) {
-      addCleanTag(rawTopic, 8);
+      addCleanTag(rawTopic, 24, true);
     }
     for (const tagEl of document.querySelectorAll('#main-title .crayons-tag, .crayons-article__header__meta .crayons-tag')) {
-      addCleanTag(tagEl.textContent || '', 8);
+      addCleanTag(tagEl.textContent || '', 12, true);
     }
-    if (metaKeywords) {
+    if (metaKeywords && (!isGitHubPage || extractedTags.length === 0)) {
       for (const kw of metaKeywords.split(',')) {
-        addCleanTag(kw, 8);
+        addCleanTag(kw, 12, false);
       }
     }
 
-    // Strip code blocks, inline code, markdown link URLs, and raw URLs before scanning for #hashtags
-    const hashtagSearchText = finalContent
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/`[^`\n]+`/g, ' ')
-      .replace(/!?\[([^\]]*)\]\([^)]+\)/g, ' $1 ')
-      .replace(/\bhttps?:\/\/[^\s)>\]"']+/gi, ' ');
-    const hashtagRegex = /(?:^|[\s([{"'，。！？、：；])#([A-Za-z0-9_\u4e00-\u9fa5]{2,30})(?=$|[\s.,!?;:)\]}"'，。！？、：；])/g;
-    let htMatch;
-    while ((htMatch = hashtagRegex.exec(hashtagSearchText)) !== null) {
-      addCleanTag(htMatch[1], 10);
-      if (tagList.length >= 10) break;
+    // Strip code blocks, inline code, markdown link URLs, and raw URLs before scanning for #hashtags;
+    // skip body hashtag scanning on GitHub pages so issue/PR references (#1332) or anchors never pollute repo topics.
+    if (!isGitHubPage) {
+      const hashtagSearchText = finalContent
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`[^`\n]+`/g, ' ')
+        .replace(/!?\[([^\]]*)\]\([^)]+\)/g, ' $1 ')
+        .replace(/\bhttps?:\/\/[^\s)>\]"']+/gi, ' ');
+      const hashtagRegex = /(?:^|[\s([{"'，。！？、：；])#([A-Za-z0-9_\u4e00-\u9fa5]{2,30})(?=$|[\s.,!?;:)\]}"'，。！？、：；])/g;
+      let htMatch;
+      while ((htMatch = hashtagRegex.exec(hashtagSearchText)) !== null) {
+        addCleanTag(htMatch[1], 10, false);
+        if (tagList.length >= 10) break;
+      }
     }
 
     const hasAnyMetric = Object.values(metrics).some((v) => typeof v === 'number' && v > 0);
@@ -1747,7 +1754,7 @@
         mediaType,
         publishedAt: extractedDate || undefined,
         metrics: hasAnyMetric ? metrics : undefined,
-        tags: tagList.slice(0, 12),
+        tags: tagList.slice(0, 24),
         notes: '',
       },
     };

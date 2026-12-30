@@ -669,27 +669,33 @@ export async function fetchCreemMetricsSnapshot(params: {
   };
 
   try {
+    const formatCreemErr = (errBody: { message?: string | string[]; error?: string }): string | undefined => {
+      if (Array.isArray(errBody?.message)) return errBody.message.filter(Boolean).join('; ');
+      if (typeof errBody?.message === 'string' && errBody.message) return errBody.message;
+      if (typeof errBody?.error === 'string' && errBody.error) return errBody.error;
+      return undefined;
+    };
+
     const allTx: CreemTransactionRaw[] = [];
     for (let page = 1; page <= 2; page += 1) {
       const res = await fetch(
-        `${baseUrl}/transactions/search?pageNumber=${page}&pageSize=50`,
+        `${baseUrl}/transactions/search?page_number=${page}&page_size=50`,
         { headers }
       );
       if (res.status === 401 || res.status === 403) {
-        const errBody = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        const errBody = (await res.json().catch(() => ({}))) as { message?: string | string[]; error?: string };
         return {
           ok: false,
           error:
-            errBody?.message ||
-            errBody?.error ||
+            formatCreemErr(errBody) ||
             'Creem rejected the API key. Check that the key matches Live vs Test mode.',
         };
       }
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        const errBody = (await res.json().catch(() => ({}))) as { message?: string | string[]; error?: string };
         return {
           ok: false,
-          error: errBody?.message || errBody?.error || `Creem API returned HTTP ${res.status}.`,
+          error: formatCreemErr(errBody) || `Creem API returned HTTP ${res.status}.`,
         };
       }
       const data = (await res.json().catch(() => ({}))) as {

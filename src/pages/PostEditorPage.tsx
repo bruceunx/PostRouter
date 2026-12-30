@@ -43,7 +43,7 @@ import { listMediaAssets, uploadMediaFile, type ServerMediaAsset } from '@/src/l
 import { createServerHandoff, getServerHandoffStatus } from '@/src/lib/extensionApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
-import { Button, EmptyState, Input, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { Button, EmptyState, Input, LoadingSkeleton, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
@@ -71,6 +71,7 @@ export function PostEditorPage({
   const { lang, t } = useI18n();
   const {
     data,
+    isLoading,
     createPost,
     updatePost,
     deletePost,
@@ -826,6 +827,10 @@ export function PostEditorPage({
         </Surface>
       </div>
     );
+  }
+
+  if (isLoading) {
+    return <LoadingSkeleton variant="detail" />;
   }
 
   if (!existingPost) {

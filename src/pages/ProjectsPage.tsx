@@ -13,7 +13,7 @@ import {
   Search,
 } from 'lucide-react';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
-import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
+import { Button, Input, LoadingSkeleton, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { formatCurrencyCents, listPaymentConnections } from '@/src/lib/paymentsApi';
 import { useI18n } from '@/src/lib/i18n';
@@ -39,7 +39,7 @@ const ALL_STATUSES: ProjectStatus[] = ['idea', 'building', 'launched', 'growing'
 export function ProjectsPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { data, addProject } = useWorkspace();
+  const { data, isLoading, addProject } = useWorkspace();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | 'all'>('all');
@@ -91,6 +91,47 @@ export function ProjectsPage() {
   };
 
   const projects = data.projects ?? [];
+
+  const linkedCountsByProject = useMemo(() => {
+    const postMap = new Map<string, number>();
+    const taskMap = new Map<string, typeof data.tasks>();
+    const matMap = new Map<string, number>();
+    for (const p of data.posts) {
+      if (!p.projectId) continue;
+      postMap.set(p.projectId, (postMap.get(p.projectId) ?? 0) + 1);
+    }
+    for (const tk of data.tasks) {
+      if (!tk.projectId) continue;
+      const arr = taskMap.get(tk.projectId);
+      if (arr) arr.push(tk);
+      else taskMap.set(tk.projectId, [tk]);
+    }
+    for (const m of data.materials ?? []) {
+      if (!m.projectId) continue;
+      matMap.set(m.projectId, (matMap.get(m.projectId) ?? 0) + 1);
+    }
+    return { postMap, taskMap, matMap };
+  }, [data.materials, data.posts, data.tasks]);
+
+  const paymentConnsByProject = useMemo(() => {
+    const byProject = new Map<string, typeof paymentConns>();
+    const bySite = new Map<string, typeof paymentConns>();
+    for (const c of paymentConns) {
+      if (!c.snapshot) continue;
+      if (c.projectId) {
+        const arr = byProject.get(c.projectId);
+        if (arr) arr.push(c);
+        else byProject.set(c.projectId, [c]);
+      }
+      if (c.siteId) {
+        const arr = bySite.get(c.siteId);
+        if (arr) arr.push(c);
+        else bySite.set(c.siteId, [c]);
+      }
+    }
+    return { byProject, bySite };
+  }, [paymentConns]);
+
   const filteredProjects = useMemo(() => {
     const q = search.trim().toLowerCase();
     return projects.filter((p) => {
@@ -177,7 +218,9 @@ export function ProjectsPage() {
         </Button>
       </div>
 
-      {projects.length === 0 ? (
+      {isLoading ? (
+        <LoadingSkeleton variant="cards" count={6} />
+      ) : projects.length === 0 ? (
         <Surface className="flex flex-col items-center justify-center px-6 py-16 text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#FDF1EC] text-[#B03E1E] dark:bg-[#431A0F]/30 dark:text-[#F6A082]">
             <FolderKanban className="h-6 w-6" />
@@ -230,12 +273,31 @@ export function ProjectsPage() {
           {/* Project Cards */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {filteredProjects.map((project) => {
-              const linkedPosts = data.posts.filter((p) => p.projectId === project.id);
-              const linkedTasks = data.tasks.filter((tk) => tk.projectId === project.id);
-              const linkedMaterials = (data.materials ?? []).filter((m) => m.projectId === project.id);
+              const linkedPostCount = linkedCountsByProject.postMap.get(project.id) ?? 0;
+              const linkedTasks = linkedCountsByProject.taskMap.get(project.id) ?? [];
+              const linkedMaterialCount = linkedCountsByProject.matMap.get(project.id) ?? 0;
               const progress = computeProjectProgress(project, linkedTasks);
               const safeUrl = sanitizeProjectUrl(project.primaryUrl);
               const site = project.analyticsSiteId ? analyticsById.get(project.analyticsSiteId) : undefined;
+              const matchedConns = (() => {
+                const seen = new Set<string>();
+                const out: typeof paymentConns = [];
+                for (const c of paymentConnsByProject.byProject.get(project.id) ?? []) {
+                  if (!seen.has(c.id)) {
+                    seen.add(c.id);
+                    out.push(c);
+                  }
+                }
+                if (project.analyticsSiteId) {
+                  for (const c of paymentConnsByProject.bySite.get(project.analyticsSiteId) ?? []) {
+                    if (!seen.has(c.id)) {
+                      seen.add(c.id);
+                      out.push(c);
+                    }
+                  }
+                }
+                return out;
+              })();
 
               return (
                 <Surface
@@ -296,7 +358,7 @@ export function ProjectsPage() {
                     <div className="flex flex-wrap items-center gap-3 tabular-nums">
                       <span className="inline-flex items-center gap-1" title={t.projects.postsTab}>
                         <FileText className="h-3.5 w-3.5" />
-                        {linkedPosts.length}
+                        {linkedPostCount}
                       </span>
                       <span className="inline-flex items-center gap-1" title={t.projects.tasksTab}>
                         <CheckSquare className="h-3.5 w-3.5" />
@@ -304,7 +366,7 @@ export function ProjectsPage() {
                       </span>
                       <span className="inline-flex items-center gap-1" title={t.projects.materialsTab}>
                         <Bookmark className="h-3.5 w-3.5" />
-                        {linkedMaterials.length}
+                        {linkedMaterialCount}
                       </span>
                       {site && (
                         <Link
@@ -318,12 +380,6 @@ export function ProjectsPage() {
                         </Link>
                       )}
                       {(() => {
-                        const matchedConns = paymentConns.filter(
-                          (c) =>
-                            (c.projectId === project.id ||
-                              (project.analyticsSiteId && c.siteId === project.analyticsSiteId)) &&
-                            c.snapshot
-                        );
                         if (matchedConns.length === 0) return null;
                         const hasSubs = matchedConns.some(
                           (c) =>

@@ -26,7 +26,7 @@ import {
 } from '@/src/lib/timeframe';
 import { resolveSyncedPostThumbnail, useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateShort, formatNumber } from '@/src/lib/utils';
-import { Button, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { Button, Input, LoadingSkeleton, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
@@ -36,7 +36,7 @@ const col = createColumnHelper<SyncedExternalPost>();
 
 export function FeedPage() {
   const { lang, t } = useI18n();
-  const { data, extVersion, requestExtensionSyncPull, deleteSyncedPost, deleteSyncedPosts } = useWorkspace();
+  const { data, isLoading, extVersion, requestExtensionSyncPull, deleteSyncedPost, deleteSyncedPosts } = useWorkspace();
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExternalPostSource>('all');
@@ -565,6 +565,9 @@ export function FeedPage() {
         </div>
       )}
 
+      {isLoading ? (
+        <LoadingSkeleton variant="table" count={6} />
+      ) : (
       <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -637,6 +640,7 @@ export function FeedPage() {
           onPageSizeChange={pagination.setPageSize}
         />
       </Surface>
+      )}
 
       <Modal
         open={syncModalOpen}

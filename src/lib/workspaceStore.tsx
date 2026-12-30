@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from './auth';
+import { onSignOut, useAuth } from './auth';
 import {
   extractCanonicalPostId,
   normalizeSocialPostUrl,
@@ -53,7 +53,74 @@ const LEGACY_STORAGE_KEYS = [
 const THEME_KEY = 'postrouter_theme';
 const PENDING_CAPTURES_KEY = 'postrouter_pending_captures';
 const PENDING_CAPTURE_TTL_MS = 35 * 60 * 1000;
+const WORKSPACE_CACHE_PREFIX = 'postrouter_ws_cache_v1:';
+const MAX_WORKSPACE_CACHE_CHARS = 1_800_000;
 export const WORKSPACE_QUERY_KEY = ['workspace'] as const;
+
+interface CachedWorkspaceEnvelope {
+  savedAt: number;
+  state: WorkspaceState;
+}
+
+function readCachedWorkspace(userId: string | null): CachedWorkspaceEnvelope | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${WORKSPACE_CACHE_PREFIX}${userId}`);
+    if (!raw || raw.length > MAX_WORKSPACE_CACHE_CHARS) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedWorkspaceEnvelope>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.state || typeof parsed.state !== 'object') {
+      return null;
+    }
+    const state = parsed.state as WorkspaceState;
+    if (!Array.isArray(state.posts) || !Array.isArray(state.tasks)) {
+      return null;
+    }
+    return {
+      savedAt: typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0,
+      state: {
+        ...state,
+        projects: Array.isArray(state.projects) ? state.projects : [],
+        materials: Array.isArray(state.materials) ? state.materials : [],
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWorkspace(userId: string | null, state: WorkspaceState): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    const payload = JSON.stringify({ savedAt: Date.now(), state });
+    if (payload.length > MAX_WORKSPACE_CACHE_CHARS) {
+      window.localStorage.removeItem(`${WORKSPACE_CACHE_PREFIX}${userId}`);
+      return;
+    }
+    window.localStorage.setItem(`${WORKSPACE_CACHE_PREFIX}${userId}`, payload);
+  } catch {
+    // Ignore quota or privacy-mode storage errors
+  }
+}
+
+export function clearWorkspaceCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(WORKSPACE_CACHE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+onSignOut(clearWorkspaceCaches);
 
 export function resolveVariantThumbnailUrl(
   variant: Pick<PostVariant, 'coverAssetId' | 'mediaAssetIds'>,
@@ -147,6 +214,7 @@ function clearLegacyWorkspaceStorage(): void {
 interface WorkspaceContextValue {
   data: WorkspaceState;
   isLoading: boolean;
+  isSyncing: boolean;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   toasts: ToastItem[];
@@ -249,7 +317,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     clearLegacyWorkspaceStorage();
-  }, []);
+    return onSignOut(() => {
+      hasHydratedRef.current = false;
+      pendingSaveRef.current = null;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      queryClient.clear();
+    });
+  }, [queryClient]);
 
   useEffect(() => {
     activeUserIdRef.current = userId;
@@ -320,38 +397,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const cachedEnvelope = useMemo(() => readCachedWorkspace(userId), [userId]);
+
   const query = useQuery({
     queryKey,
     enabled: Boolean(userId),
-    staleTime: 30_000,
+    staleTime: 60_000,
+    gcTime: 30 * 60_000,
     retry: 2,
     refetchOnWindowFocus: false,
+    placeholderData: cachedEnvelope?.state,
     queryFn: async () => {
+      const targetUserId = userId;
       const res = await fetchWorkspaceSnapshot();
       if (!res.ok) {
         throw new Error(res.error || 'Failed to load workspace.');
       }
+      let nextState: WorkspaceState;
       if (res.state) {
-        return {
+        nextState = {
           ...res.state,
           projects: Array.isArray(res.state.projects) ? res.state.projects : [],
           materials: Array.isArray(res.state.materials) ? res.state.materials : [],
         };
+      } else if (res.isDemo) {
+        nextState = createSeedWorkspace();
+        void saveWorkspaceSnapshot(nextState);
+      } else {
+        nextState = createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined);
       }
-      if (res.isDemo) {
-        const seed = createSeedWorkspace();
-        void saveWorkspaceSnapshot(seed);
-        return seed;
+      if (activeUserIdRef.current === targetUserId) {
+        hasHydratedRef.current = true;
       }
-      return createEmptyWorkspace(user ? { name: user.name, role: user.role } : undefined);
+      writeCachedWorkspace(targetUserId, nextState);
+      return nextState;
     },
   });
 
   useEffect(() => {
-    if (userId && query.isSuccess) {
+    if (userId && query.isSuccess && !query.isPlaceholderData) {
       hasHydratedRef.current = true;
     }
-  }, [userId, query.isSuccess]);
+  }, [userId, query.isPlaceholderData, query.isSuccess]);
 
   const notifyRef = useRef<(message: string, tone?: ToastItem['tone']) => void>(() => {});
   const loadErrorNotifiedRef = useRef<string | null>(null);
@@ -391,6 +478,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const current = queryClient.getQueryData<WorkspaceState>(queryKey) ?? emptyFallback;
       const next = updater(current);
       queryClient.setQueryData(queryKey, next);
+      writeCachedWorkspace(userId, next);
       scheduleServerSave(next, userId);
     },
     [emptyFallback, queryClient, queryKey, scheduleServerSave, userId]
@@ -431,7 +519,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
     return {
       data,
-      isLoading: Boolean(userId) && query.isLoading,
+      isLoading: Boolean(userId) && !query.data,
+      isSyncing: Boolean(userId) && query.isFetching,
       theme,
       toggleTheme,
       toasts,
@@ -1476,12 +1565,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           }
           const seed = createSeedWorkspace();
           queryClient.setQueryData(queryKey, seed);
+          writeCachedWorkspace(capturedUserId, seed);
           void saveWorkspaceSnapshot(seed);
           notify('Demo workspace reset to starter dataset', 'success');
         });
       },
     };
-  }, [addPendingCapture, commit, dismissToast, emptyFallback, extVersion, isDemoUser, notify, query.data, query.isLoading, queryClient, queryKey, removePendingCapture, requestExtensionSyncPull, theme, toggleTheme, toasts, user, userId]);
+  }, [addPendingCapture, commit, dismissToast, emptyFallback, extVersion, isDemoUser, notify, query.data, query.isFetching, queryClient, queryKey, removePendingCapture, requestExtensionSyncPull, theme, toggleTheme, toasts, user, userId]);
 
   const recordPublishEventRef = useRef(value.recordPublishEvent);
   recordPublishEventRef.current = value.recordPublishEvent;
@@ -1491,7 +1581,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   saveMaterialsRef.current = value.saveMaterials;
   const accountsRef = useRef(value.data.accounts);
   accountsRef.current = value.data.accounts;
-  const hasWorkspaceData = Boolean(query.data);
+  const hasWorkspaceData = Boolean(query.data && !query.isPlaceholderData);
 
   // Global listener for extension readiness and read-only single-page sync batches + saved materials
   useEffect(() => {

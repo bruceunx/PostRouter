@@ -18,7 +18,7 @@ import {
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, exportRowsToCsv, formatDateTimeInTz } from '@/src/lib/utils';
-import { Button, EmptyState, Input, PageHeader, Surface } from '@/src/components/ui';
+import { Button, EmptyState, Input, LoadingSkeleton, PageHeader, Surface } from '@/src/components/ui';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const col = createColumnHelper<MasterPost>();
@@ -55,7 +55,7 @@ function getDerivedPostStatus(
 }
 
 export function PostsListPage() {
-  const { data, notify } = useWorkspace();
+  const { data, isLoading, notify } = useWorkspace();
   const { lang, t } = useI18n();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -303,7 +303,9 @@ export function PostsListPage() {
         </div>
       </div>
 
-      {filteredPosts.length === 0 ? (
+      {isLoading ? (
+        <LoadingSkeleton variant="table" count={6} />
+      ) : filteredPosts.length === 0 ? (
         <EmptyState
           title={t.posts.emptyTitle}
           description={t.posts.emptyDesc}

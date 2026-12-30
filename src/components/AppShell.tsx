@@ -64,7 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const navigate = useNavigate();
   const { user, isAdmin, signOut } = useAuth();
-  const { data, theme, toggleTheme, toasts, dismissToast } = useWorkspace();
+  const { data, isLoading, theme, toggleTheme, toasts, dismissToast } = useWorkspace();
   const { lang, toggleLang, t } = useI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
@@ -275,7 +275,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </Link>
                   <ChevronRight className="h-4 w-4 shrink-0 text-[#A1A1AA] dark:text-[#475569]" />
                   <span className="truncate font-medium text-[#18181B] dark:text-[#FAFAFA]">
-                    {activeProject?.name ?? t.projects.notFound}
+                    {activeProject?.name ?? (isLoading ? '…' : t.projects.notFound)}
                   </span>
                 </>
               ) : isAnalyticsDetail ? (

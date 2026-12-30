@@ -30,7 +30,7 @@ import {
 } from '@/src/lib/timeframe';
 import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRangePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
-import { Button, PageHeader, Select, Surface } from '@/src/components/ui';
+import { Button, LoadingSkeleton, PageHeader, Select, Surface } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { TaskFormModal } from '@/src/components/TaskFormModal';
 
@@ -38,7 +38,7 @@ const col = createColumnHelper<WorkTask>();
 
 export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { lang, t } = useI18n();
-  const { data, updateTask, deleteTask, notify } = useWorkspace();
+  const { data, isLoading, updateTask, deleteTask, notify } = useWorkspace();
   const [scope, setScope] = useState<'open' | 'finished'>('open');
   const [view, setView] = useState<'table' | 'board'>('table');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'project' | 'content' | 'personal' | 'admin'>('all');
@@ -499,7 +499,9 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
         </div>
       </div>
 
-      {scope === 'finished' || view === 'table' ? (
+      {isLoading ? (
+        <LoadingSkeleton variant="table" count={6} />
+      ) : scope === 'finished' || view === 'table' ? (
         <Surface className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">

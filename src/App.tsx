@@ -13,7 +13,8 @@ import { BrandMark } from './components/BrandMark';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      staleTime: 60_000,
+      gcTime: 15 * 60_000,
       refetchOnWindowFocus: false,
     },
   },

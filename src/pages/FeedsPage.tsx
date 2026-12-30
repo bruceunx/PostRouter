@@ -39,7 +39,7 @@ import { curateFeedsOnServer, fetchFeedsFromServer } from '@/src/lib/feedsApi';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
-import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
+import { Button, EmptyState, Input, LoadingSkeleton, Modal, PageHeader, SafeImage, Select, Surface } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 
@@ -186,6 +186,7 @@ export function FeedsPage() {
   const { settings: aiSettings, isLoading: aiSettingsLoading } = useAiSettings();
   const {
     data,
+    isLoading,
     addMaterial,
     addFeedSubscription,
     updateFeedSubscription,
@@ -1190,7 +1191,9 @@ export function FeedsPage() {
       </div>
 
       {/* Article List */}
-      {feedItems.length === 0 ? (
+      {isLoading ? (
+        <LoadingSkeleton variant="table" count={6} />
+      ) : feedItems.length === 0 ? (
         <EmptyState
           title={t.feeds.emptyTitle}
           description={t.feeds.emptyDesc}

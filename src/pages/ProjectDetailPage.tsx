@@ -28,7 +28,7 @@ import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { TaskFormModal } from '@/src/components/TaskFormModal';
 import { PaymentRevenueSection } from '@/src/components/PaymentRevenueSection';
 import { ProjectLaunchTab } from '@/src/components/ProjectLaunchTab';
-import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
+import { Button, Input, LoadingSkeleton, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { fetchAnalyticsStats, listAnalyticsSites } from '@/src/lib/analyticsApi';
 import { addDaysToDateKey, getTodayDateKey } from '@/src/lib/datePickerUtils';
 import { resolveProjectLaunchChannels } from '@/src/lib/launchChannels';
@@ -79,6 +79,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const { lang, t } = useI18n();
   const {
     data,
+    isLoading,
     updateProject,
     deleteProject,
     updatePost,
@@ -146,6 +147,46 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     retry: false,
   });
 
+  const {
+    linkedPosts,
+    unlinkedPosts,
+    linkedTasks,
+    unlinkedTasks,
+    linkedMaterials,
+    unlinkedMaterials,
+  } = useMemo(() => {
+    const lp: typeof data.posts = [];
+    const up: typeof data.posts = [];
+    for (const p of data.posts) {
+      if (p.projectId === projectId) lp.push(p);
+      else up.push(p);
+    }
+    const lt: typeof data.tasks = [];
+    const ut: typeof data.tasks = [];
+    for (const tk of data.tasks) {
+      if (tk.projectId === projectId) lt.push(tk);
+      else ut.push(tk);
+    }
+    const lm: NonNullable<typeof data.materials> = [];
+    const um: NonNullable<typeof data.materials> = [];
+    for (const m of data.materials ?? []) {
+      if (m.projectId === projectId) lm.push(m);
+      else um.push(m);
+    }
+    return {
+      linkedPosts: lp,
+      unlinkedPosts: up,
+      linkedTasks: lt,
+      unlinkedTasks: ut,
+      linkedMaterials: lm,
+      unlinkedMaterials: um,
+    };
+  }, [data.materials, data.posts, data.tasks, projectId]);
+
+  if (isLoading) {
+    return <LoadingSkeleton variant="detail" />;
+  }
+
   if (!project) {
     return (
       <Surface className="flex flex-col items-center justify-center py-16 text-center">
@@ -159,13 +200,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       </Surface>
     );
   }
-
-  const linkedPosts = data.posts.filter((p) => p.projectId === project.id);
-  const unlinkedPosts = data.posts.filter((p) => p.projectId !== project.id);
-  const linkedTasks = data.tasks.filter((tk) => tk.projectId === project.id);
-  const unlinkedTasks = data.tasks.filter((tk) => tk.projectId !== project.id);
-  const linkedMaterials = (data.materials ?? []).filter((m) => m.projectId === project.id);
-  const unlinkedMaterials = (data.materials ?? []).filter((m) => m.projectId !== project.id);
 
   const launchChannels = resolveProjectLaunchChannels(project);
   const launchLiveCount = launchChannels.filter((c) => c.status === 'live').length;

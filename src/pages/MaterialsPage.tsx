@@ -25,7 +25,7 @@ import { useI18n } from '@/src/lib/i18n';
 import { extractSvgFromText, isSvgImageUrl } from '@/src/lib/safeSvg';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatDateTimeInTz, formatNumber } from '@/src/lib/utils';
-import { Button, EmptyState, Input, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
+import { Button, EmptyState, Input, LoadingSkeleton, Modal, PageHeader, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { FormattedMaterialContent, FormattedMaterialPreview } from '@/src/components/FormattedMaterialText';
@@ -469,7 +469,7 @@ function MaterialVideoPlayer({
 
 export function MaterialsPage() {
   const navigate = useNavigate();
-  const { data, theme, addMaterial, updateMaterial, deleteMaterial, deleteMaterials, notify } = useWorkspace();
+  const { data, isLoading, theme, addMaterial, updateMaterial, deleteMaterial, deleteMaterials, notify } = useWorkspace();
   const { lang, t } = useI18n();
 
   const materials = data.materials ?? [];
@@ -878,7 +878,9 @@ export function MaterialsPage() {
       )}
 
       {/* Materials Grid */}
-      {filteredMaterials.length === 0 ? (
+      {isLoading ? (
+        <LoadingSkeleton variant="cards" count={4} />
+      ) : filteredMaterials.length === 0 ? (
         <Surface>
           <EmptyState
             title={t.materials.emptyTitle}

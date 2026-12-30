@@ -2,28 +2,32 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
+import { LoadingSkeleton } from './components/ui';
 import { isAuthenticated } from './lib/auth';
-import { OverviewPage } from './pages/OverviewPage';
-import { LoginPage } from './pages/LoginPage';
-import { PostsListPage } from './pages/PostsListPage';
-import { PostEditorPage } from './pages/PostEditorPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { TasksPage } from './pages/TasksPage';
-import { FeedPage } from './pages/FeedPage';
-import { FeedsPage } from './pages/FeedsPage';
-import { MediaLibraryPage } from './pages/MediaLibraryPage';
-import { MaterialsPage } from './pages/MaterialsPage';
-import { PlatformsPage } from './pages/PlatformsPage';
-import { ExtensionPage } from './pages/ExtensionPage';
-import { AnalyticsPage, AnalyticsSiteDetailPage } from './pages/AnalyticsPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { ProjectDetailPage } from './pages/ProjectDetailPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { type Platform, PlatformSchema } from './lib/schemas';
+
+const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage');
+const LoginPage = lazyRouteComponent(() => import('./pages/LoginPage'), 'LoginPage');
+const PostsListPage = lazyRouteComponent(() => import('./pages/PostsListPage'), 'PostsListPage');
+const PostEditorPage = lazyRouteComponent(() => import('./pages/PostEditorPage'), 'PostEditorPage');
+const CalendarPage = lazyRouteComponent(() => import('./pages/CalendarPage'), 'CalendarPage');
+const TasksPage = lazyRouteComponent(() => import('./pages/TasksPage'), 'TasksPage');
+const FeedPage = lazyRouteComponent(() => import('./pages/FeedPage'), 'FeedPage');
+const FeedsPage = lazyRouteComponent(() => import('./pages/FeedsPage'), 'FeedsPage');
+const MediaLibraryPage = lazyRouteComponent(() => import('./pages/MediaLibraryPage'), 'MediaLibraryPage');
+const MaterialsPage = lazyRouteComponent(() => import('./pages/MaterialsPage'), 'MaterialsPage');
+const PlatformsPage = lazyRouteComponent(() => import('./pages/PlatformsPage'), 'PlatformsPage');
+const ExtensionPage = lazyRouteComponent(() => import('./pages/ExtensionPage'), 'ExtensionPage');
+const AnalyticsPage = lazyRouteComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsPage');
+const AnalyticsSiteDetailPage = lazyRouteComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsSiteDetailPage');
+const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage');
+const ProjectDetailPage = lazyRouteComponent(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
+const SettingsPage = lazyRouteComponent(() => import('./pages/SettingsPage'), 'SettingsPage');
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
@@ -235,6 +239,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  defaultPendingMs: 150,
+  defaultPendingComponent: () => <LoadingSkeleton variant="cards" count={3} />,
 });
 
 declare module '@tanstack/react-router' {

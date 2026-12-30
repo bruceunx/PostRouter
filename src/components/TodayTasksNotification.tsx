@@ -60,7 +60,7 @@ function formatTodayHeaderDate(date: Date, timeZone: string, lang: 'en' | 'zh'):
 
 export function TodayTasksNotification() {
   const { lang, t } = useI18n();
-  const { data, updateTask, notify } = useWorkspace();
+  const { data, isLoading, updateTask, notify } = useWorkspace();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const [open, setOpen] = useState(false);
@@ -315,7 +315,11 @@ export function TodayTasksNotification() {
           </div>
 
           {/* Content */}
-          {totalCount === 0 ? (
+          {isLoading ? (
+            <div className="px-6 py-8 text-center text-xs text-[#71717A] dark:text-[#A1A1AA]">
+              …
+            </div>
+          ) : totalCount === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-8 text-center">
               <CheckCircle2 className="h-8 w-8 text-[#16A34A] dark:text-[#4ADE80]" />
               <p className="mt-2.5 text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">

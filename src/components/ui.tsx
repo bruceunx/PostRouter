@@ -471,3 +471,73 @@ export function EmptyState({
     </div>
   );
 }
+
+export function LoadingSkeleton({
+  variant = 'cards',
+  count = 6,
+}: {
+  variant?: 'cards' | 'table' | 'detail';
+  count?: number;
+}) {
+  if (variant === 'detail') {
+    return (
+      <div className="space-y-4 animate-pulse" aria-busy="true" aria-live="polite">
+        <div className="h-7 w-56 rounded-lg bg-[#E6E4E0]/70 dark:bg-[#27272A]" />
+        <div className="h-4 w-80 max-w-full rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-28 rounded-xl border border-[#E6E4E0] bg-white p-5 dark:border-[#27272A] dark:bg-[#161619]"
+            >
+              <div className="h-3.5 w-24 rounded bg-[#E6E4E0]/70 dark:bg-[#27272A]" />
+              <div className="mt-4 h-7 w-20 rounded bg-[#E6E4E0]/70 dark:bg-[#27272A]" />
+            </div>
+          ))}
+        </div>
+        <div className="h-64 rounded-xl border border-[#E6E4E0] bg-white p-5 dark:border-[#27272A] dark:bg-[#161619]" />
+      </div>
+    );
+  }
+
+  if (variant === 'table') {
+    return (
+      <Surface className="overflow-hidden">
+        <div className="divide-y divide-[#E6E4E0] animate-pulse dark:divide-[#27272A]" aria-busy="true" aria-live="polite">
+          {Array.from({ length: count }).map((_, i) => (
+            <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+              <div className="h-4 w-4 rounded bg-[#E6E4E0]/70 dark:bg-[#27272A]" />
+              <div className="h-4 flex-1 max-w-sm rounded bg-[#E6E4E0]/70 dark:bg-[#27272A]" />
+              <div className="hidden h-4 w-24 rounded bg-[#E6E4E0]/60 sm:block dark:bg-[#27272A]/80" />
+              <div className="hidden h-4 w-20 rounded bg-[#E6E4E0]/60 md:block dark:bg-[#27272A]/80" />
+            </div>
+          ))}
+        </div>
+      </Surface>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 animate-pulse" aria-busy="true" aria-live="polite">
+      {Array.from({ length: count }).map((_, i) => (
+        <div
+          key={i}
+          className="rounded-xl border border-[#E6E4E0] bg-white p-5 dark:border-[#27272A] dark:bg-[#161619]"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="h-5 w-40 rounded bg-[#E6E4E0]/80 dark:bg-[#27272A]" />
+            <div className="h-5 w-16 rounded-md bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+          </div>
+          <div className="mt-3 h-3.5 w-full rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+          <div className="mt-2 h-3.5 w-2/3 rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+          <div className="mt-5 h-2 w-full rounded-full bg-[#F0EEEA] dark:bg-[#27272A]" />
+          <div className="mt-4 flex items-center gap-3 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
+            <div className="h-3.5 w-10 rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+            <div className="h-3.5 w-10 rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+            <div className="h-3.5 w-10 rounded bg-[#E6E4E0]/60 dark:bg-[#27272A]/80" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -42,6 +42,7 @@ import {
   updatePaymentSettings,
 } from '@/src/lib/paymentsApi';
 import { AVATAR_ASSET, DEFAULT_AVATAR_PRESETS } from '@/src/lib/seedData';
+import { normalizeGithubUsername } from '@/src/lib/githubApi';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, downloadTextFile, formatDateTimeInTz, getTimezoneOptions } from '@/src/lib/utils';
@@ -109,6 +110,7 @@ export function SettingsPage() {
   const [ownerName, setOwnerName] = useState(data.ownerName);
   const [ownerRole, setOwnerRole] = useState(data.ownerRole);
   const [timezone, setTimezone] = useState(data.timezone);
+  const [githubProfile, setGithubProfile] = useState(data.githubUsername || '');
   const timezoneOptions = useMemo(() => getTimezoneOptions(data.timezone), [data.timezone]);
 
   // Admin-only server-fetched stack info, demo account access, public registration, and user directory
@@ -295,7 +297,8 @@ export function SettingsPage() {
     setOwnerName(data.ownerName);
     setOwnerRole(data.ownerRole);
     setTimezone(data.timezone);
-  }, [data.workspaceName, data.ownerName, data.ownerRole, data.timezone]);
+    setGithubProfile(data.githubUsername || '');
+  }, [data.workspaceName, data.ownerName, data.ownerRole, data.timezone, data.githubUsername]);
 
   useEffect(() => {
     setAiProvider(aiSettings.provider);
@@ -385,11 +388,24 @@ export function SettingsPage() {
 
   const handleSaveWorkspace = (e: React.FormEvent) => {
     e.preventDefault();
+    const rawGithub = githubProfile.trim();
+    const normalizedGithub = rawGithub ? normalizeGithubUsername(rawGithub) : '';
+    if (rawGithub && !normalizedGithub) {
+      notify(
+        lang === 'zh'
+          ? '请输入有效的 GitHub 用户名或主页链接（例如 https://github.com/octocat）。'
+          : 'Enter a valid GitHub username or profile URL (e.g. https://github.com/octocat).',
+        'error'
+      );
+      return;
+    }
+    setGithubProfile(normalizedGithub);
     updateWorkspaceSettings({
       workspaceName: wsName.trim(),
       ownerName: ownerName.trim() || 'Lin Chen',
       ownerRole: ownerRole.trim() || 'Marketing Manager',
       timezone,
+      githubUsername: normalizedGithub,
     });
   };
 
@@ -786,6 +802,40 @@ export function SettingsPage() {
                 </option>
               ))}
             </Select>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="settings-github-profile"
+                className="block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]"
+              >
+                {lang === 'zh' ? 'GitHub 主页（用于总览统计）' : 'GitHub Profile (Overview stats)'}
+              </label>
+              {normalizeGithubUsername(githubProfile) && (
+                <a
+                  href={`https://github.com/${encodeURIComponent(normalizeGithubUsername(githubProfile))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
+                >
+                  {lang === 'zh' ? '查看主页' : 'View profile'}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+            <Input
+              id="settings-github-profile"
+              value={githubProfile}
+              onChange={(e) => setGithubProfile(e.target.value)}
+              placeholder="octocat or https://github.com/octocat"
+              className="font-mono text-xs"
+              maxLength={120}
+            />
+            <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
+              {lang === 'zh'
+                ? '填写 GitHub 用户名或主页链接，保存后即可在总览页面查看提交动态、仓库数、Star 与近期项目。'
+                : 'Accepts a username or https://github.com/username URL. Shown in Overview with commits, repos, stars, and top projects.'}
+            </p>
           </div>
           <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
             <Button type="submit" variant="primary" size="sm">{t.common.saveChanges}</Button>

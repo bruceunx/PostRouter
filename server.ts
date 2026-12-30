@@ -62,6 +62,7 @@ import {
   type StoredSubscriptionRecord,
 } from './shared/payments';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
+import { fetchGithubStats } from './shared/githubStats';
 import {
   ADMIN_STACK_INFO,
   ALLOWED_MEDIA_MIME_TYPES,
@@ -2577,6 +2578,26 @@ async function startServer(): Promise<void> {
       res.status(204).end();
     }
   );
+
+  app.get('/api/github/stats', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
+    const force = req.query.refresh === '1';
+    const result = await fetchGithubStats(rawUsername, {
+      token: process.env.GITHUB_TOKEN,
+      force,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.json({ stats: result.stats });
+  });
 
   app.get('/api/analytics/sites', async (req, res) => {
     const ctx = await getAuthedContext(req);

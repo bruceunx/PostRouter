@@ -369,6 +369,10 @@ export function validateAndSanitizeWorkspaceState(
       typeof input.timezone === 'string' && input.timezone.trim()
         ? input.timezone.trim().slice(0, 64)
         : 'UTC',
+    githubUsername:
+      typeof input.githubUsername === 'string'
+        ? input.githubUsername.trim().replace(/^@+/, '').slice(0, 120)
+        : '',
     mode,
   };
   for (const key of WORKSPACE_ARRAY_KEYS) {

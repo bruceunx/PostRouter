@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  BookOpen,
   Calendar,
   Check,
   Copy,
   ExternalLink,
+  GitCommitHorizontal,
+  Github,
   Plus,
+  RefreshCw,
   Repeat,
+  Settings,
+  Star,
+  Users,
 } from 'lucide-react';
 import {
   buildDirectIntentUrl,
@@ -17,6 +25,11 @@ import {
   VARIANT_STATUS_TONE,
 } from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
+import {
+  fetchGithubStatsApi,
+  normalizeGithubUsername,
+  useGithubStats,
+} from '@/src/lib/githubApi';
 import { listMediaAssets, type ServerMediaAsset } from '@/src/lib/mediaApi';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import { formatRepeatSummary } from '@/src/lib/taskRepeat';
@@ -33,9 +46,43 @@ import { DateRangePicker, type DateRangeValue } from '@/src/components/DateRange
 export function OverviewPage() {
   const { data, updateTask, recordPublishEvent, notify } = useWorkspace();
   const { lang, t } = useI18n();
+  const queryClient = useQueryClient();
   const [timeframe, setTimeframe] = useState<TimeframeValue>('30d');
   const [showAllChannels, setShowAllChannels] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
+  const [githubRefreshing, setGithubRefreshing] = useState(false);
+
+  const githubUsername = useMemo(
+    () => normalizeGithubUsername(data.githubUsername),
+    [data.githubUsername]
+  );
+  const githubQuery = useGithubStats(githubUsername);
+  const githubStats = githubQuery.data;
+  const maxDailyCommits = useMemo(() => {
+    if (!githubStats?.dailyCommits?.length) return 1;
+    return Math.max(1, ...githubStats.dailyCommits.map((d) => d.count));
+  }, [githubStats]);
+
+  const handleRefreshGithub = async () => {
+    if (!githubUsername || githubRefreshing) return;
+    setGithubRefreshing(true);
+    try {
+      const fresh = await fetchGithubStatsApi(githubUsername, { force: true });
+      queryClient.setQueryData(['github-stats', githubUsername.toLowerCase()], fresh);
+      notify(lang === 'zh' ? 'GitHub 数据已刷新' : 'GitHub stats refreshed', 'success');
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : lang === 'zh'
+            ? '刷新 GitHub 数据失败'
+            : 'Could not refresh GitHub stats.',
+        'error'
+      );
+    } finally {
+      setGithubRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -727,6 +774,298 @@ export function OverviewPage() {
             )}
         </Surface>
       </div>
+
+      {/* GitHub Activity */}
+      <Surface className="overflow-hidden">
+        {!githubUsername ? (
+          <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] text-[#3F3F46] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#D4D4D8]">
+                <Github className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+                  {lang === 'zh' ? 'GitHub 活动统计' : 'GitHub Activity'}
+                </h2>
+                <p className="text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                  {lang === 'zh'
+                    ? '在设置中绑定 GitHub 用户名或主页链接，即可在总览中查看提交与仓库动态。'
+                    : 'Link your GitHub username or profile URL in Settings to track commits, repos, and stars here.'}
+                </p>
+              </div>
+            </div>
+            <Link to="/settings" className="shrink-0">
+              <Button variant="secondary" size="sm">
+                <Settings className="h-3.5 w-3.5" />
+                {lang === 'zh' ? '前往设置' : 'Configure in Settings'}
+              </Button>
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E4E0] px-5 py-4 dark:border-[#27272A]">
+              <div className="flex items-center gap-3 min-w-0">
+                {githubStats?.avatarUrl ? (
+                  <img
+                    src={githubStats.avatarUrl}
+                    alt={githubStats.username}
+                    className="h-9 w-9 shrink-0 rounded-full border border-[#E6E4E0] object-cover dark:border-[#3F3F46]"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E6E4E0] bg-[#FAF9F7] text-[#3F3F46] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#D4D4D8]">
+                    <Github className="h-4.5 w-4.5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+                      {lang === 'zh' ? 'GitHub 活动统计' : 'GitHub Activity'}
+                    </h2>
+                    <a
+                      href={
+                        githubStats?.profileUrl ||
+                        `https://github.com/${encodeURIComponent(githubUsername)}`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-xs font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
+                    >
+                      @{githubStats?.username || githubUsername}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                    {githubStats
+                      ? githubStats.commitsSource === 'graphql'
+                        ? lang === 'zh'
+                          ? `GraphQL 贡献统计 · 更新于 ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
+                          : `Contribution calendar · Updated ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
+                        : lang === 'zh'
+                          ? `基于公开 Push 事件 · 更新于 ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
+                          : `Based on recent public push events · Updated ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
+                      : lang === 'zh'
+                        ? '正在加载 GitHub 数据...'
+                        : 'Fetching live profile activity...'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={githubRefreshing || githubQuery.isLoading}
+                  onClick={() => void handleRefreshGithub()}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', githubRefreshing && 'animate-spin')} />
+                  {lang === 'zh' ? '刷新' : 'Refresh'}
+                </Button>
+                <Link to="/settings">
+                  <Button variant="ghost" size="sm">
+                    <Settings className="h-3.5 w-3.5" />
+                    {lang === 'zh' ? '设置' : 'Settings'}
+                  </Button>
+                </Link>
+              </div>
+            </div>
+
+            {githubQuery.isLoading && !githubStats ? (
+              <div className="space-y-4 p-5">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="space-y-2">
+                      <div className="h-3 w-20 animate-pulse rounded bg-[#E6E4E0] dark:bg-[#27272A]" />
+                      <div className="h-7 w-14 animate-pulse rounded bg-[#E6E4E0] dark:bg-[#27272A]" />
+                      <div className="h-3 w-24 animate-pulse rounded bg-[#F0EEEA] dark:bg-[#1F1F23]" />
+                    </div>
+                  ))}
+                </div>
+                <div className="h-16 w-full animate-pulse rounded-lg bg-[#F0EEEA] dark:bg-[#1F1F23]" />
+              </div>
+            ) : githubQuery.isError && !githubStats ? (
+              <div className="flex flex-col items-start justify-between gap-3 px-5 py-6 sm:flex-row sm:items-center">
+                <p className="text-sm text-[#991B1B] dark:text-[#FCA5A5]">
+                  {githubQuery.error instanceof Error
+                    ? githubQuery.error.message
+                    : lang === 'zh'
+                      ? '无法加载 GitHub 数据。'
+                      : 'Could not load GitHub stats.'}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => void githubQuery.refetch()}>
+                    {lang === 'zh' ? '重试' : 'Retry'}
+                  </Button>
+                  <Link to="/settings">
+                    <Button variant="ghost" size="sm">
+                      {lang === 'zh' ? '检查用户名' : 'Edit Profile'}
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ) : githubStats ? (
+              <div>
+                {/* 4-column KPI strip */}
+                <div className="grid grid-cols-2 divide-y divide-[#E6E4E0] border-b border-[#E6E4E0] lg:grid-cols-4 lg:divide-x lg:divide-y-0 dark:divide-[#27272A] dark:border-[#27272A]">
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <GitCommitHorizontal className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      {lang === 'zh' ? '提交 (30 天)' : 'Commits (30d)'}
+                    </div>
+                    <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {formatNumber(githubStats.recentCommits30d)}
+                    </div>
+                    <div className="mt-1 text-xs text-[#71717A] dark:text-[#71717A] tabular-nums">
+                      {githubStats.totalCommitsYear !== undefined
+                        ? lang === 'zh'
+                          ? `近 7 天 ${formatNumber(githubStats.recentCommits7d)} · 年度 ${formatNumber(githubStats.totalCommitsYear)}`
+                          : `${formatNumber(githubStats.recentCommits7d)} last 7d · ${formatNumber(githubStats.totalCommitsYear)} / yr`
+                        : lang === 'zh'
+                          ? `近 7 天 ${formatNumber(githubStats.recentCommits7d)} · PR ${githubStats.recentPrs30d} · Issue ${githubStats.recentIssues30d}`
+                          : `${formatNumber(githubStats.recentCommits7d)} last 7d · ${githubStats.recentPrs30d} PRs · ${githubStats.recentIssues30d} issues`}
+                    </div>
+                  </div>
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <BookOpen className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      {lang === 'zh' ? '公开仓库' : 'Public Repos'}
+                    </div>
+                    <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {formatNumber(githubStats.publicRepos)}
+                    </div>
+                    <div className="mt-1 truncate text-xs text-[#71717A] dark:text-[#71717A]">
+                      {githubStats.lastPushAt
+                        ? lang === 'zh'
+                          ? `最近推送 ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
+                          : `Last push ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
+                        : lang === 'zh'
+                          ? '暂无近期推送记录'
+                          : 'No recent push date'}
+                    </div>
+                  </div>
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <Star className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      {lang === 'zh' ? '累计 Stars' : 'Total Stars'}
+                    </div>
+                    <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {formatNumber(githubStats.totalStars)}
+                    </div>
+                    <div className="mt-1 text-xs text-[#71717A] dark:text-[#71717A]">
+                      {lang === 'zh' ? '非 Fork 公开仓库合计' : 'Across non-fork public repos'}
+                    </div>
+                  </div>
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <Users className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      {lang === 'zh' ? '关注者' : 'Followers'}
+                    </div>
+                    <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {formatNumber(githubStats.followers)}
+                    </div>
+                    <div className="mt-1 text-xs text-[#71717A] dark:text-[#71717A] tabular-nums">
+                      {lang === 'zh'
+                        ? `正在关注 ${formatNumber(githubStats.following)}`
+                        : `${formatNumber(githubStats.following)} following`}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 14-Day Activity Chart & Top Repositories */}
+                <div className="grid grid-cols-1 divide-y divide-[#E6E4E0] lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-[#27272A]">
+                  <div className="p-5 lg:col-span-7">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#52525B] dark:text-[#D4D4D8]">
+                        {lang === 'zh' ? '近 14 天提交分布 (UTC)' : 'Daily commits (last 14 days, UTC)'}
+                      </span>
+                      <span className="font-mono text-xs text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
+                        {lang === 'zh'
+                          ? `峰值 ${maxDailyCommits === 1 && githubStats.dailyCommits.every((d) => d.count === 0) ? 0 : maxDailyCommits}/天`
+                          : `Peak ${githubStats.dailyCommits.every((d) => d.count === 0) ? 0 : maxDailyCommits}/day`}
+                      </span>
+                    </div>
+                    <div className="flex h-20 items-end gap-1.5">
+                      {githubStats.dailyCommits.map((day) => {
+                        const pct = day.count > 0 ? Math.max(12, Math.round((day.count / maxDailyCommits) * 100)) : 4;
+                        return (
+                          <div
+                            key={day.date}
+                            title={`${day.date}: ${day.count} ${day.count === 1 ? 'commit' : 'commits'}`}
+                            className="group flex h-full flex-1 flex-col items-center justify-end"
+                          >
+                            <div
+                              style={{ height: `${pct}%` }}
+                              className={cn(
+                                'w-full rounded-t-sm transition-colors',
+                                day.count > 0
+                                  ? 'bg-[#C94B26]/85 group-hover:bg-[#B03E1E] dark:bg-[#F07C56]/85 dark:group-hover:bg-[#F6A082]'
+                                  : 'bg-[#E6E4E0] dark:bg-[#27272A]'
+                              )}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {githubStats.dailyCommits.length > 0 && (
+                      <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-[#71717A] tabular-nums dark:text-[#71717A]">
+                        <span>{githubStats.dailyCommits[0]?.date.slice(5)}</span>
+                        <span>{githubStats.dailyCommits[githubStats.dailyCommits.length - 1]?.date.slice(5)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-5 lg:col-span-5">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#52525B] dark:text-[#D4D4D8]">
+                        {lang === 'zh' ? '热门仓库' : 'Top Repositories'}
+                      </span>
+                      <a
+                        href={`${githubStats.profileUrl}?tab=repositories`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-medium text-[#C94B26] hover:underline dark:text-[#F07C56]"
+                      >
+                        {lang === 'zh' ? '全部仓库' : 'View all'}
+                      </a>
+                    </div>
+                    {githubStats.topRepos.length === 0 ? (
+                      <p className="py-4 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                        {lang === 'zh' ? '暂无公开非 Fork 仓库。' : 'No public non-fork repositories found.'}
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
+                        {githubStats.topRepos.map((repo) => (
+                          <li key={repo.url} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                            <div className="min-w-0 flex-1">
+                              <a
+                                href={repo.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 truncate text-sm font-medium text-[#18181B] hover:text-[#C94B26] dark:text-[#F4F4F5] dark:hover:text-[#F07C56]"
+                              >
+                                <span className="truncate">{repo.name}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
+                              </a>
+                              {repo.language && (
+                                <div className="text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                                  {repo.language}
+                                </div>
+                              )}
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-[#52525B] tabular-nums dark:text-[#D4D4D8]">
+                              <Star className="h-3 w-3 text-[#C94B26] dark:text-[#F07C56]" />
+                              {formatNumber(repo.stars)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </Surface>
     </div>
   );
 }

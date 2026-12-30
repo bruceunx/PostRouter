@@ -56,6 +56,7 @@ import {
   type PaymentSettingsPublic,
   type StoredSubscriptionRecord,
 } from '../shared/payments';
+import { fetchGithubStats } from '../shared/githubStats';
 import {
   ADMIN_STACK_INFO,
   ALLOWED_MEDIA_MIME_TYPES,
@@ -134,6 +135,7 @@ export interface Env {
   DEMO_LOGIN_ENABLED?: string;
   DISABLE_SIGNUP?: string;
   ADMIN_EMAILS?: string;
+  GITHUB_TOKEN?: string;
 }
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -2990,6 +2992,30 @@ export default {
         .run();
 
       return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    if (url.pathname === '/api/github/stats' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const rawUsername = url.searchParams.get('username') || '';
+      const force = url.searchParams.get('refresh') === '1';
+      const result = await fetchGithubStats(rawUsername, {
+        token: env.GITHUB_TOKEN,
+        force,
+      });
+      if (!result.ok) {
+        return jsonResponse({ error: result.error }, result.status);
+      }
+      return new Response(JSON.stringify({ stats: result.stats }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
     }
 
     if (url.pathname === '/api/analytics/sites' && request.method === 'GET') {

@@ -221,7 +221,7 @@ interface WorkspaceContextValue {
   notify: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
   setWorkspaceMode: (mode: WorkspaceMode) => void;
-  updateWorkspaceSettings: (patch: Partial<Pick<WorkspaceState, 'workspaceName' | 'ownerName' | 'ownerRole' | 'timezone'>>) => void;
+  updateWorkspaceSettings: (patch: Partial<Pick<WorkspaceState, 'workspaceName' | 'ownerName' | 'ownerRole' | 'timezone' | 'githubUsername'>>) => void;
   createPost: (post: Omit<MasterPost, 'id' | 'createdAt' | 'updatedAt' | 'variants'>, initialPlatforms?: Platform[]) => MasterPost;
   updatePost: (postId: string, patch: Partial<Omit<MasterPost, 'id' | 'variants' | 'createdAt'>>) => void;
   deletePost: (postId: string) => void;

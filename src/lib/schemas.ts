@@ -471,6 +471,7 @@ export interface WorkspaceState {
   ownerName: string;
   ownerRole: string;
   timezone: string;
+  githubUsername?: string;
   mode: WorkspaceMode;
   accounts: SocialAccount[];
   media: MediaAsset[];

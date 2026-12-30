@@ -69,9 +69,11 @@ export function MediaLibraryPage() {
   const [savingLink, setSavingLink] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hasLoadedOnceRef = useRef(false);
 
   useEffect(() => {
     const resetDragState = () => {
@@ -87,8 +89,15 @@ export function MediaLibraryPage() {
   }, []);
 
   const loadAssets = useCallback(
-    async (targetTab: 'active' | 'trash' = tab, targetPage: number = page, targetSize: number = pageSize) => {
-      setLoading(true);
+    async (
+      targetTab: 'active' | 'trash' = tab,
+      targetPage: number = page,
+      targetSize: number = pageSize,
+      options?: { silent?: boolean }
+    ) => {
+      if (!options?.silent) {
+        setLoading(true);
+      }
       setLoadError(null);
       const safePage = Math.max(1, targetPage);
       const result = await listMediaAssetsPage({
@@ -97,10 +106,13 @@ export function MediaLibraryPage() {
         offset: (safePage - 1) * targetSize,
       });
       if (!result.ok) {
-        setLoadError(result.error || 'Failed to load media library.');
-        setAssets([]);
-        setTotal(0);
+        if (!options?.silent || !hasLoadedOnceRef.current) {
+          setLoadError(result.error || 'Failed to load media library.');
+          setAssets([]);
+          setTotal(0);
+        }
       } else {
+        hasLoadedOnceRef.current = true;
         const nextTotalPages = Math.max(1, Math.ceil(result.total / Math.max(1, targetSize)));
         if (safePage > nextTotalPages && result.total > 0) {
           setPage(nextTotalPages);
@@ -173,7 +185,7 @@ export function MediaLibraryPage() {
       }
       if (newAssets.length > 0) {
         if (tab === 'active' && page === 1) {
-          await loadAssets('active', 1, pageSize);
+          await loadAssets('active', 1, pageSize, { silent: true });
         } else {
           setTab('active');
           setPage(1);
@@ -281,7 +293,7 @@ export function MediaLibraryPage() {
       setVideoMinutesInput('');
       setLinkModalOpen(false);
       if (tab === 'active' && page === 1) {
-        await loadAssets('active', 1, pageSize);
+        await loadAssets('active', 1, pageSize, { silent: true });
       } else {
         setTab('active');
         setPage(1);
@@ -293,22 +305,64 @@ export function MediaLibraryPage() {
   };
 
   const handleStatusChange = async (mediaId: string, action: 'soft_delete' | 'restore') => {
-    const result = await updateMediaAssetStatus(mediaId, action);
-    if (!result.ok) {
-      notify(result.error || 'Action failed.', 'error');
-      return;
+    if (pendingIds.has(mediaId)) return;
+    const targetAsset = assets.find((a) => a.id === mediaId);
+    if (!targetAsset) return;
+
+    const isExternal = Boolean(targetAsset.externalUrl && targetAsset.externalProvider);
+    const delta = action === 'soft_delete' ? -1 : 1;
+    const nextAssetsLengthEstimate = Math.max(0, assets.length - 1);
+    const nextTotalEstimate = Math.max(0, total - 1);
+
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      next.add(mediaId);
+      return next;
+    });
+
+    setAssets((prev) => prev.filter((a) => a.id !== mediaId));
+    setTotal((prev) => Math.max(0, prev - 1));
+    setSummary((prev) => ({
+      activeCount: Math.max(0, prev.activeCount + delta),
+      trashCount: Math.max(0, prev.trashCount - delta),
+      totalBytes: Math.max(0, prev.totalBytes + delta * (isExternal ? 0 : targetAsset.byteSize)),
+      linkedVideoCount: Math.max(0, prev.linkedVideoCount + delta * (isExternal ? 1 : 0)),
+    }));
+
+    try {
+      const result = await updateMediaAssetStatus(mediaId, action);
+      if (!result.ok) {
+        notify(result.error || 'Action failed.', 'error');
+        await loadAssets(tab, page, pageSize, { silent: true });
+        return;
+      }
+
+      notify(
+        action === 'soft_delete'
+          ? lang === 'zh'
+            ? '已移至待清理队列'
+            : 'Moved to pending cleanup'
+          : lang === 'zh'
+            ? '已恢复素材'
+            : 'Asset restored',
+        'success'
+      );
+
+      // Keep pagination consistent without flashing a full-page loading box
+      const remainingOnLaterPages = nextTotalEstimate > (page - 1) * pageSize + nextAssetsLengthEstimate;
+      if (nextAssetsLengthEstimate === 0 && page > 1) {
+        setPage(page - 1);
+      } else if (remainingOnLaterPages) {
+        void loadAssets(tab, page, pageSize, { silent: true });
+      }
+    } finally {
+      setPendingIds((prev) => {
+        if (!prev.has(mediaId)) return prev;
+        const next = new Set(prev);
+        next.delete(mediaId);
+        return next;
+      });
     }
-    await loadAssets(tab, page, pageSize);
-    notify(
-      action === 'soft_delete'
-        ? lang === 'zh'
-          ? '已移至待清理队列'
-          : 'Moved to pending cleanup'
-        : lang === 'zh'
-          ? '已恢复素材'
-          : 'Asset restored',
-      'success'
-    );
   };
 
   const handleCleanup = async () => {
@@ -320,7 +374,7 @@ export function MediaLibraryPage() {
         return;
       }
       setCleanupModalOpen(false);
-      await loadAssets(tab, 1, pageSize);
+      await loadAssets(tab, 1, pageSize, { silent: true });
       setPage(1);
       notify(
         lang === 'zh'
@@ -685,8 +739,9 @@ export function MediaLibraryPage() {
                     {tab === 'active' ? (
                       <button
                         type="button"
+                        disabled={pendingIds.has(asset.id)}
                         onClick={() => void handleStatusChange(asset.id, 'soft_delete')}
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer disabled:opacity-50 dark:text-[#F87171] dark:hover:bg-[#450A0A]/40"
                       >
                         <Trash2 className="h-3 w-3" />
                         {t.media.softDelete}
@@ -694,8 +749,9 @@ export function MediaLibraryPage() {
                     ) : (
                       <button
                         type="button"
+                        disabled={pendingIds.has(asset.id)}
                         onClick={() => void handleStatusChange(asset.id, 'restore')}
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer dark:text-[#F07C56] dark:hover:bg-[#431A0F]/30"
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#C94B26] hover:bg-[#FDF1EC] cursor-pointer disabled:opacity-50 dark:text-[#F07C56] dark:hover:bg-[#431A0F]/30"
                       >
                         <RotateCcw className="h-3 w-3" />
                         {t.media.restore}

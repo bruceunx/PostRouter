@@ -64,8 +64,10 @@ export function TodayTasksNotification() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const [open, setOpen] = useState(false);
+  const [suppressHover, setSuppressHover] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastClickPosRef = useRef<{ x: number; y: number } | null>(null);
 
   // Refresh current time periodically so midnight rollovers stay accurate.
   useEffect(() => {
@@ -79,6 +81,14 @@ export function TodayTasksNotification() {
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
+
+  // Reset hover suppression whenever the popover closes.
+  useEffect(() => {
+    if (!open) {
+      setSuppressHover(false);
+      lastClickPosRef.current = null;
+    }
+  }, [open]);
 
   // Close popover on outside click or Escape key.
   useEffect(() => {
@@ -159,7 +169,30 @@ export function TodayTasksNotification() {
 
   const hasOverdue = overdueEntries.length > 0;
 
-  const handleCompleteTask = (entry: NotifiedTaskEntry) => {
+  const handleListPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!suppressHover) return;
+    const last = lastClickPosRef.current;
+    if (!last || Math.hypot(event.clientX - last.x, event.clientY - last.y) > 4) {
+      setSuppressHover(false);
+      lastClickPosRef.current = null;
+    }
+  };
+
+  const clearSuppressHover = () => {
+    if (!suppressHover) return;
+    setSuppressHover(false);
+    lastClickPosRef.current = null;
+  };
+
+  const handleCompleteTask = (
+    entry: NotifiedTaskEntry,
+    event: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    event.currentTarget.blur();
+    const isPointerClick = event.clientX !== 0 || event.clientY !== 0;
+    lastClickPosRef.current = isPointerClick ? { x: event.clientX, y: event.clientY } : null;
+    setSuppressHover(true);
+
     const patch: Partial<WorkTask> = { status: 'done' };
     // Anchor repeating tasks with no stored dueAt to their effective occurrence
     // so completing today's task early advances to the next scheduled day.
@@ -189,14 +222,21 @@ export function TodayTasksNotification() {
     return (
       <div
         key={task.id}
-        className="group flex items-start gap-2.5 px-3.5 py-2.5 transition-colors hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/60"
+        className={cn(
+          'group flex items-start gap-2.5 px-3.5 py-2.5 transition-colors',
+          !suppressHover && 'hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/60'
+        )}
       >
         <button
           type="button"
-          onClick={() => handleCompleteTask(entry)}
+          onClick={(e) => handleCompleteTask(entry, e)}
           aria-label={`${t.notifications.markDone}: ${task.title}`}
           title={t.notifications.markDone}
-          className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-[#D8D5CF] bg-white text-transparent transition-colors hover:border-[#16A34A] hover:bg-[#F0FDF4] hover:text-[#16A34A] cursor-pointer dark:border-[#475569] dark:bg-[#121215] dark:hover:border-[#4ADE80] dark:hover:bg-[#14532D]/40 dark:hover:text-[#4ADE80]"
+          className={cn(
+            'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-[#D8D5CF] bg-white text-transparent transition-colors cursor-pointer dark:border-[#475569] dark:bg-[#121215]',
+            !suppressHover &&
+              'hover:border-[#16A34A] hover:text-[#16A34A]/70 focus-visible:border-[#16A34A] focus-visible:text-[#16A34A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A34A]/25 dark:hover:border-[#4ADE80] dark:hover:text-[#4ADE80]/75 dark:focus-visible:border-[#4ADE80] dark:focus-visible:text-[#4ADE80]'
+          )}
         >
           <Check className="h-3 w-3 stroke-[2.5]" />
         </button>
@@ -208,7 +248,12 @@ export function TodayTasksNotification() {
           className="min-w-0 flex-1"
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="truncate text-sm font-medium text-[#18181B] group-hover:text-[#C94B26] dark:text-[#F4F4F5] dark:group-hover:text-[#F6A082]">
+            <span
+              className={cn(
+                'truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]',
+                !suppressHover && 'group-hover:text-[#C94B26] dark:group-hover:text-[#F6A082]'
+              )}
+            >
               {task.title}
             </span>
             <span
@@ -330,7 +375,11 @@ export function TodayTasksNotification() {
               </p>
             </div>
           ) : (
-            <div className="max-h-[min(380px,60vh)] overflow-y-auto divide-y divide-[#F0EEEA] dark:divide-[#27272A]/70">
+            <div
+              onPointerMove={handleListPointerMove}
+              onPointerLeave={clearSuppressHover}
+              className="max-h-[min(380px,60vh)] overflow-y-auto divide-y divide-[#F0EEEA] dark:divide-[#27272A]/70"
+            >
               {overdueEntries.length > 0 && (
                 <div>
                   <div className="sticky top-0 flex items-center justify-between border-b border-[#FEE2E2] bg-[#FEF2F2]/90 px-3.5 py-1.5 text-[12px] font-semibold text-[#B91C1C] backdrop-blur-xs dark:border-[#7F1D1D]/50 dark:bg-[#450A0A]/70 dark:text-[#FCA5A5]">

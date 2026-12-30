@@ -210,7 +210,17 @@ export function AnalyticsPage() {
   }, [data.projects]);
 
   const paymentSummaryBySiteId = useMemo(() => {
-    const map = new Map<string, { mrrCents: number; currency: string; activeSubs: number; count: number }>();
+    const map = new Map<
+      string,
+      {
+        mrrCents: number;
+        rev30dCents: number;
+        currency: string;
+        activeSubs: number;
+        paidCount30d: number;
+        hasSubs: boolean;
+      }
+    >();
     const conns: PaymentConnectionPublic[] = paymentsSummaryQuery.data?.connections ?? [];
     for (const site of sites) {
       const linkedProj = projectBySiteId.get(site.id);
@@ -219,19 +229,27 @@ export function AnalyticsPage() {
       );
       if (matched.length === 0) continue;
       let mrrCents = 0;
+      let rev30dCents = 0;
       let activeSubs = 0;
+      let paidCount30d = 0;
+      let hasSubs = false;
       let currency = 'USD';
       let hasSnap = false;
       for (const c of matched) {
         if (c.snapshot) {
           hasSnap = true;
           mrrCents += c.snapshot.mrrCents;
+          rev30dCents += c.snapshot.revenue30dCents;
           activeSubs += c.snapshot.activeSubscribers;
+          paidCount30d += c.snapshot.paidCount30d;
+          if (c.snapshot.totalSubscriptionsKnown > 0 || c.snapshot.mrrCents > 0) {
+            hasSubs = true;
+          }
           currency = c.snapshot.currency || currency;
         }
       }
       if (hasSnap) {
-        map.set(site.id, { mrrCents, currency, activeSubs, count: matched.length });
+        map.set(site.id, { mrrCents, rev30dCents, currency, activeSubs, paidCount30d, hasSubs });
       }
     }
     return map;
@@ -436,12 +454,18 @@ export function AnalyticsPage() {
                           <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs tabular-nums dark:border-[#27272A] dark:bg-[#121215]/80">
                             <span className="inline-flex items-center gap-1.5 font-medium text-[#52525B] dark:text-[#D4D4D8]">
                               <CreditCard className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                              {t.payments.mrrCardSuffix}
+                              {rev.hasSubs ? t.payments.mrrCardSuffix : t.payments.rev30dCardSuffix}
                             </span>
                             <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
-                              {formatCurrencyCents(rev.mrrCents, rev.currency)}{' '}
+                              {formatCurrencyCents(
+                                rev.hasSubs ? rev.mrrCents : rev.rev30dCents,
+                                rev.currency
+                              )}{' '}
                               <span className="font-normal text-[#71717A] dark:text-[#A1A1AA]">
-                                · {rev.activeSubs} {t.payments.subsCardSuffix}
+                                ·{' '}
+                                {rev.hasSubs
+                                  ? `${rev.activeSubs} ${t.payments.subsCardSuffix}`
+                                  : `${rev.paidCount30d} ${t.payments.salesShort}`}
                               </span>
                             </span>
                           </div>

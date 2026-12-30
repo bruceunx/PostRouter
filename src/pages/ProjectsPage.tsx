@@ -325,8 +325,17 @@ export function ProjectsPage() {
                             c.snapshot
                         );
                         if (matchedConns.length === 0) return null;
-                        const totalMrr = matchedConns.reduce(
-                          (sum, c) => sum + (c.snapshot?.mrrCents ?? 0),
+                        const hasSubs = matchedConns.some(
+                          (c) =>
+                            (c.snapshot?.totalSubscriptionsKnown ?? 0) > 0 ||
+                            (c.snapshot?.mrrCents ?? 0) > 0
+                        );
+                        const totalAmount = matchedConns.reduce(
+                          (sum, c) =>
+                            sum +
+                            (hasSubs
+                              ? (c.snapshot?.mrrCents ?? 0)
+                              : (c.snapshot?.revenue30dCents ?? 0)),
                           0
                         );
                         const cur = matchedConns[0].snapshot?.currency || 'USD';
@@ -335,10 +344,11 @@ export function ProjectsPage() {
                             to="/projects/$projectId"
                             params={{ projectId: project.id }}
                             className="inline-flex items-center gap-1 font-medium text-[#027A48] hover:underline dark:text-[#4ADE80]"
-                            title={t.payments.mrrLabel}
+                            title={hasSubs ? t.payments.mrrLabel : t.payments.revenue30dLabel}
                           >
                             <CreditCard className="h-3.5 w-3.5" />
-                            {formatCurrencyCents(totalMrr, cur)} {t.payments.mrrCardSuffix}
+                            {formatCurrencyCents(totalAmount, cur)}{' '}
+                            {hasSubs ? t.payments.mrrCardSuffix : t.payments.rev30dCardSuffix}
                           </Link>
                         );
                       })()}

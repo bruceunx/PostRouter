@@ -484,79 +484,133 @@ export function PaymentRevenueSection({
           )}
 
           {/* Revenue & Payment State KPI Grid */}
-          {snap && (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
-                <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                  <span>{t.payments.mrrLabel}</span>
-                  <TrendingUp className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                </div>
-                <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
-                  {formatCurrencyCents(snap.mrrCents, snap.currency)}
-                </div>
-                <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
-                  {t.payments.arrSuffix}: {formatCurrencyCents(snap.arrCents, snap.currency)}
-                </div>
-              </div>
+          {snap && (() => {
+            const hasSubscriptions = snap.totalSubscriptionsKnown > 0 || snap.mrrCents > 0;
+            const avgOrderCents =
+              snap.paidCount30d > 0 ? Math.round(snap.revenue30dCents / snap.paidCount30d) : 0;
 
-              <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
-                <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                  <span>{t.payments.revenue30dLabel}</span>
-                  <Wallet className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                </div>
-                <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
-                  {formatCurrencyCents(snap.revenue30dCents, snap.currency)}
-                </div>
-                <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
-                  {t.payments.revenue7dLabel}: {formatCurrencyCents(snap.revenue7dCents, snap.currency)}
-                </div>
-              </div>
+            return (
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {hasSubscriptions ? (
+                  <>
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.mrrLabel}</span>
+                        <TrendingUp className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {formatCurrencyCents(snap.mrrCents, snap.currency)}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.payments.arrSuffix}: {formatCurrencyCents(snap.arrCents, snap.currency)}
+                      </div>
+                    </div>
 
-              <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
-                <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                  <span>{t.payments.activeSubsLabel}</span>
-                  <Users className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                </div>
-                <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
-                  {snap.activeSubscribers.toLocaleString()}
-                </div>
-                <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
-                  {snap.trialingSubscribers} {t.payments.trialingSuffix} · {snap.pastDueSubscribers}{' '}
-                  {t.payments.pastDueShort}
-                </div>
-              </div>
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.revenue30dLabel}</span>
+                        <Wallet className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {formatCurrencyCents(snap.revenue30dCents, snap.currency)}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.payments.revenue7dLabel}: {formatCurrencyCents(snap.revenue7dCents, snap.currency)}
+                      </div>
+                    </div>
 
-              {revPerVisitorCents !== null ? (
-                <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
-                  <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                    <span>{t.payments.revPerVisitorLabel}</span>
-                    <CreditCard className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.activeSubsLabel}</span>
+                        <Users className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {snap.activeSubscribers.toLocaleString()}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {snap.trialingSubscribers} {t.payments.trialingSuffix} · {snap.pastDueSubscribers}{' '}
+                        {t.payments.pastDueShort}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.revenue30dLabel}</span>
+                        <TrendingUp className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {formatCurrencyCents(snap.revenue30dCents, snap.currency)}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {snap.paidCount30d} {t.payments.salesShort}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.revenue7dLabel}</span>
+                        <Wallet className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {formatCurrencyCents(snap.revenue7dCents, snap.currency)}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.payments.sales30dLabel}: {snap.paidCount30d}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                      <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                        <span>{t.payments.aovLabel}</span>
+                        <CreditCard className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                      </div>
+                      <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                        {formatCurrencyCents(avgOrderCents, snap.currency)}
+                      </div>
+                      <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                        {snap.paidCount30d} {t.payments.paidShort}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {revPerVisitorCents !== null ? (
+                  <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <span>{t.payments.revPerVisitorLabel}</span>
+                      <CreditCard className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                    </div>
+                    <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {formatCurrencyCents(revPerVisitorCents, snap.currency)}
+                    </div>
+                    <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                      {snap.paidCount30d} {t.payments.paidShort} · {snap.failedCount30d}{' '}
+                      {t.payments.failedShort}
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
-                    {formatCurrencyCents(revPerVisitorCents, snap.currency)}
+                ) : (
+                  <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                      <span>{t.payments.paymentStatesLabel}</span>
+                      <CreditCard className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                    </div>
+                    <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
+                      {snap.paidCount30d} {t.payments.paidShort}
+                    </div>
+                    <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
+                      {snap.failedCount30d} {t.payments.failedShort} · {snap.refundedCount30d}{' '}
+                      {t.payments.refundedShort}
+                      {hasSubscriptions
+                        ? ` · ${snap.canceledSubscribers} ${t.payments.canceledShort}`
+                        : ''}
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
-                    {snap.paidCount30d} {t.payments.paidShort} · {snap.failedCount30d}{' '}
-                    {t.payments.failedShort}
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-[#E6E4E0] bg-[#FFFFFF] p-3.5 dark:border-[#27272A] dark:bg-[#161619]">
-                  <div className="flex items-center justify-between text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
-                    <span>{t.payments.paymentStatesLabel}</span>
-                    <CreditCard className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                  </div>
-                  <div className="mt-1.5 text-xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
-                    {snap.paidCount30d} {t.payments.paidShort}
-                  </div>
-                  <div className="mt-0.5 text-xs tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
-                    {snap.failedCount30d} {t.payments.failedShort} · {snap.refundedCount30d}{' '}
-                    {t.payments.refundedShort} · {snap.canceledSubscribers} {t.payments.canceledShort}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
 
           {/* Recent Payments List */}
           {snap && (

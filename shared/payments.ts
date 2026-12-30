@@ -375,6 +375,9 @@ export async function fetchStripeMetricsSnapshot(params: {
           `https://api.stripe.com/v1/subscriptions?status=${st}&limit=100&expand[]=data.items.data.price`,
           { headers }
         );
+        if (res.status === 403) {
+          return [];
+        }
         if (!res.ok) {
           const errData = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
           throw new Error(
@@ -503,6 +506,16 @@ export async function fetchStripeMetricsSnapshot(params: {
     let failedCount30d = 0;
     let refundedCount30d = 0;
     const recentPayments: PaymentTransactionItem[] = [];
+
+    if (chargesRes.status === 401 || chargesRes.status === 403) {
+      const errData = (await chargesRes.json().catch(() => ({}))) as { error?: { message?: string } };
+      return {
+        ok: false,
+        error:
+          errData?.error?.message ||
+          'Stripe rejected the API key or lacks Charges read permission.',
+      };
+    }
 
     if (chargesRes.ok) {
       const chargesJson = (await chargesRes.json().catch(() => ({}))) as {
@@ -896,10 +909,6 @@ export async function fetchCreemMetricsSnapshot(params: {
         mrrSource,
         recentPayments,
         fetchedAt: new Date().toISOString(),
-        note:
-          matchedKnownSubs === 0
-            ? 'Showing Creem transaction activity. Add the Creem Webhook URL in Creem Dashboard for real-time subscription MRR.'
-            : undefined,
       },
     };
   } catch (err) {

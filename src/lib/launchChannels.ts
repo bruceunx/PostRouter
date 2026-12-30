@@ -28,16 +28,6 @@ export const DEFAULT_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     isDefault: true,
   },
   {
-    key: 'g2',
-    name: 'G2',
-    url: 'https://sell.g2.com/claim-your-product',
-    category: 'review',
-    region: 'global',
-    noteEn: 'B2B software reviews and category comparison listings',
-    noteZh: '权威软件评价与对比平台，提升信任度与搜索曝光',
-    isDefault: true,
-  },
-  {
     key: 'betterlaunch',
     name: 'BetterLaunch',
     url: 'https://betterlaunch.co/',
@@ -97,6 +87,26 @@ export const DEFAULT_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     noteZh: '海外数字商品与模板交易市场，适合售卖一次性下载与工具模板',
     isDefault: true,
   },
+  {
+    key: 'alternativeto',
+    name: 'AlternativeTo',
+    url: 'https://alternativeto.net/suggest/',
+    category: 'directory',
+    region: 'global',
+    noteEn: 'Get discovered as an alternative to established competitors',
+    noteZh: '作为主流产品的替代品出现在高意图搜索结果中',
+    isDefault: true,
+  },
+  {
+    key: 'macupdate',
+    name: 'MacUpdate',
+    url: 'https://www.macupdate.com/',
+    category: 'directory',
+    region: 'global',
+    noteEn: 'macOS software discovery directory for app listings, reviews, and updates',
+    noteZh: 'macOS 软件发现与更新目录，适合上架 Mac 应用与积累评分',
+    isDefault: true,
+  },
 ];
 
 export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
@@ -138,6 +148,15 @@ export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     noteZh: '适合发布实战案例、验证需求与寻找早期用户',
   },
   {
+    key: 'g2',
+    name: 'G2',
+    url: 'https://sell.g2.com/claim-your-product',
+    category: 'review',
+    region: 'global',
+    noteEn: 'B2B software reviews and category comparison listings',
+    noteZh: '权威软件评价与对比平台，提升信任度与搜索曝光',
+  },
+  {
     key: 'capterra',
     name: 'Capterra',
     url: 'https://www.capterra.com/vendors/sign-up',
@@ -154,6 +173,15 @@ export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     region: 'global',
     noteEn: 'Get discovered as an alternative to established competitors',
     noteZh: '作为主流产品的替代品出现在高意图搜索结果中',
+  },
+  {
+    key: 'macupdate',
+    name: 'MacUpdate',
+    url: 'https://www.macupdate.com/',
+    category: 'directory',
+    region: 'global',
+    noteEn: 'macOS software discovery directory for app listings, reviews, and updates',
+    noteZh: 'macOS 软件发现与更新目录，适合上架 Mac 应用与积累评分',
   },
   {
     key: 'betalist',

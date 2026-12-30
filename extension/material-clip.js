@@ -999,6 +999,7 @@
     let extractedSite = metaSite;
     let extractedDate = null;
     const mediaRoots = [];
+    const extractedTags = [];
     const metrics = { ...jsonLdMetrics };
 
     const addMetric = (key, val) => {
@@ -1356,22 +1357,174 @@
           document.querySelector('#reaction-butt-readinglist .crayons-reaction__count')?.textContent
         )
       );
+    } else if (host === 'github.com' || host.endsWith('.github.com') || host === 'gist.github.com') {
+      const isGist = host === 'gist.github.com';
+      extractedSite = isGist ? 'GitHub Gist' : 'GitHub';
+      const pathParts = window.location.pathname.split('/').filter(Boolean);
+      const reservedRoots = new Set([
+        'about',
+        'account',
+        'apps',
+        'collections',
+        'contact',
+        'copilot',
+        'customer-stories',
+        'enterprise',
+        'events',
+        'explore',
+        'features',
+        'issues',
+        'login',
+        'marketplace',
+        'new',
+        'notifications',
+        'orgs',
+        'pricing',
+        'pulls',
+        'search',
+        'security',
+        'settings',
+        'signup',
+        'sponsors',
+        'team',
+        'topics',
+        'trending',
+        'users',
+      ]);
+
+      const cleanGithubMetaTitle = (raw) =>
+        cleanInlineText(raw)
+          .replace(/^GitHub\s*[-–—:]\s*/i, '')
+          .replace(/\s*(?:·|\||-|–|—)\s*GitHub\s*$/i, '')
+          .trim();
+
+      if (isGist) {
+        if (pathParts[0]) extractedAuthor = cleanInlineText(pathParts[0]);
+        extractedTitle =
+          cleanInlineText(document.querySelector('.repository-meta-content, [itemprop="about"]')?.innerText || '') ||
+          cleanGithubMetaTitle(metaTitle) ||
+          cleanGithubMetaTitle(document.title);
+        const gistRoot = document.querySelector('.gist-content, main');
+        if (gistRoot) mediaRoots.push(gistRoot);
+        const gistMd = document.querySelector('.gist-file .markdown-body, .markdown-body');
+        if (gistMd) {
+          const clone = gistMd.cloneNode(true);
+          for (const el of clone.querySelectorAll(NOISE_SELECTOR)) el.remove();
+          extractedBody = serializeRichContent(clone, {
+            preserveMarkdownLinks: true,
+            skipTitle: extractedTitle,
+          });
+        }
+      } else if (pathParts.length >= 2 && !reservedRoots.has(pathParts[0].toLowerCase())) {
+        const owner = cleanInlineText(pathParts[0]);
+        const repo = cleanInlineText(pathParts[1]);
+        const repoSlug = `${owner}/${repo}`;
+        const subSection = (pathParts[2] || '').toLowerCase();
+        const subId = pathParts[3] || '';
+
+        if ((subSection === 'issues' || subSection === 'pull' || subSection === 'discussions') && /^\d+$/.test(subId)) {
+          const issueTitle = cleanInlineText(
+            document.querySelector(
+              '[data-testid="issue-title"], .gh-header-title .js-issue-title, .gh-header-title .markdown-title, bdi.js-issue-title'
+            )?.innerText || ''
+          );
+          extractedTitle = issueTitle
+            ? `${issueTitle} (${repoSlug}#${subId})`
+            : cleanGithubMetaTitle(metaTitle) || cleanGithubMetaTitle(document.title) || `${repoSlug}#${subId}`;
+          extractedAuthor =
+            cleanInlineText(
+              document.querySelector(
+                '[data-testid="issue-body-header-author"], .gh-header-meta .author, .TimelineItem .author'
+              )?.innerText || ''
+            ) || owner;
+          const timeEl = document.querySelector(
+            '.gh-header-meta relative-time[datetime], .TimelineItem relative-time[datetime], relative-time[datetime], time[datetime]'
+          );
+          extractedDate = parseDateIso(timeEl?.getAttribute('datetime') || timeEl?.textContent);
+          const issueBodyEl = document.querySelector(
+            '[data-testid="issue-body-viewer"] .markdown-body, .comment-body.markdown-body, .markdown-body'
+          );
+          if (issueBodyEl) {
+            mediaRoots.push(issueBodyEl);
+            const clone = issueBodyEl.cloneNode(true);
+            for (const el of clone.querySelectorAll(NOISE_SELECTOR)) el.remove();
+            extractedBody = serializeRichContent(clone, {
+              preserveMarkdownLinks: true,
+              skipTitle: issueTitle || extractedTitle,
+            });
+          }
+        } else {
+          extractedAuthor = owner;
+          const aboutDesc = cleanInlineText(
+            document.querySelector('.BorderGrid .f4.my-3, [data-pjax] .f4.my-3, .f4.my-3')?.innerText || ''
+          );
+          const cleanedOg = cleanGithubMetaTitle(metaTitle);
+          const cleanedDoc = cleanGithubMetaTitle(document.title);
+          if (subSection === 'releases' && subId === 'tag' && pathParts[4]) {
+            const releaseName = cleanInlineText(
+              document.querySelector('.release-header h1, [data-testid="release-title"]')?.innerText || ''
+            );
+            extractedTitle = releaseName
+              ? `${repoSlug} ${releaseName}`
+              : cleanedOg || cleanedDoc || `${repoSlug} ${pathParts.slice(4).join('/')}`;
+          } else if (cleanedOg && cleanedOg.toLowerCase().includes(repoSlug.toLowerCase())) {
+            extractedTitle = cleanedOg;
+          } else if (cleanedDoc && cleanedDoc.toLowerCase().includes(repoSlug.toLowerCase())) {
+            extractedTitle = cleanedDoc;
+          } else {
+            extractedTitle = aboutDesc ? `${repoSlug}: ${aboutDesc}` : repoSlug;
+          }
+
+          for (const topicEl of document.querySelectorAll('a.topic-tag, .topic-tag-link, [data-octo-click="topic_click"]')) {
+            const clean = cleanInlineText(topicEl.textContent || '');
+            if (clean) extractedTags.push(clean);
+            if (extractedTags.length >= 10) break;
+          }
+
+          const readmeBody =
+            document.querySelector('#readme article.markdown-body, #readme .markdown-body') ||
+            document.querySelector('article.markdown-body, .markdown-body');
+          if (readmeBody && !isHiddenElement(readmeBody)) {
+            mediaRoots.push(readmeBody);
+            const clone = readmeBody.cloneNode(true);
+            for (const el of clone.querySelectorAll(NOISE_SELECTOR)) el.remove();
+            extractedBody = serializeRichContent(clone, {
+              preserveMarkdownLinks: true,
+              skipTitle: repo,
+            });
+          } else {
+            const codeViewer = document.querySelector('#read-only-cursor-text-area, .react-code-lines, .blob-wrapper');
+            if (codeViewer && !isHiddenElement(codeViewer)) {
+              mediaRoots.push(codeViewer);
+              extractedBody = serializeRichContent(codeViewer, { preserveMarkdownLinks: false });
+            }
+            if (!extractedBody) {
+              extractedBody = aboutDesc || metaDesc;
+            }
+          }
+          if (!extractedBody && aboutDesc) {
+            extractedBody = aboutDesc;
+          }
+        }
+      }
     }
 
-    // Generic Blog / Newsletter / Web Article extraction fallback (Substack, Medium, Ghost, GitHub, WordPress)
+    // Generic Blog / Newsletter / Web Article extraction fallback (Substack, Medium, Ghost, WordPress)
     const findArticleH1 = () => {
       const h1Nodes = document.querySelectorAll(
         '#main-title h1, h1.post-title, article header h1, article h1, main article h1, main h1, [role="main"] h1'
       );
       for (const h1 of h1Nodes) {
         if (isHiddenElement(h1)) continue;
-        if (h1.closest('nav, [role="navigation"], aside, .sidebar, .topbar')) continue;
+        if (h1.closest('nav, [role="navigation"], [role="banner"], [role="dialog"], aside, .sidebar, .topbar, .AppHeader, .gh-header-sticky')) {
+          continue;
+        }
         const txt = cleanInlineText(h1.innerText || h1.textContent || '');
         if (txt && txt.length >= 3) return txt;
       }
       return '';
     };
-    const h1TitleCandidate = platform ? '' : findArticleH1();
+    const h1TitleCandidate = platform || extractedTitle ? '' : findArticleH1();
     const provisionalTitle = extractedTitle || h1TitleCandidate || jsonLdTitle || metaTitle;
 
     if (!extractedBody || mediaRoots.length === 0) {
@@ -1504,7 +1657,8 @@
       const siteCand = extractedSite || metaSite;
       if (siteCand && rawT.toLowerCase() === siteCand.toLowerCase()) return '';
       return rawT
-        .replace(/\s+(?:-|–|—|\|)\s+DEV Community\s*$/i, '')
+        .replace(/^GitHub\s*[-–—:]\s*/i, '')
+        .replace(/\s+(?:-|–|—|\||·)\s+(?:DEV Community|GitHub)\s*$/i, '')
         .trim();
     };
     const cleanedMetaTitle = stripSiteSuffix(metaTitle);
@@ -1528,24 +1682,49 @@
     ).slice(0, 120);
     const finalSiteName = (extractedSite || host.replace(/^www\./, '')).slice(0, 120);
 
-    const tagSet = new Set();
+    const tagList = [];
+    const seenTagsLower = new Set();
+    const isNoiseTag = (tag) => {
+      if (!tag || tag.length < 2) return true;
+      if (/^\d+$/.test(tag)) return true;
+      if (!/[A-Za-z\u4e00-\u9fa5]/.test(tag)) return true;
+      if (/^(?:fff|000|ffffff|000000)$/i.test(tag)) return true;
+      if (/^(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(tag) && /\d/.test(tag)) return true;
+      return false;
+    };
+    const addCleanTag = (rawTag, maxLen = 10) => {
+      if (tagList.length >= maxLen) return;
+      const clean = cleanInlineText(String(rawTag || '')).replace(/^#/, '').slice(0, 40);
+      if (isNoiseTag(clean)) return;
+      const key = clean.toLowerCase();
+      if (seenTagsLower.has(key)) return;
+      seenTagsLower.add(key);
+      tagList.push(clean);
+    };
+
+    for (const rawTopic of extractedTags) {
+      addCleanTag(rawTopic, 8);
+    }
     for (const tagEl of document.querySelectorAll('#main-title .crayons-tag, .crayons-article__header__meta .crayons-tag')) {
-      const clean = cleanInlineText(tagEl.textContent || '').replace(/^#/, '').slice(0, 40);
-      if (clean) tagSet.add(clean);
-      if (tagSet.size >= 8) break;
+      addCleanTag(tagEl.textContent || '', 8);
     }
     if (metaKeywords) {
       for (const kw of metaKeywords.split(',')) {
-        const clean = kw.trim().replace(/^#/, '').slice(0, 40);
-        if (clean) tagSet.add(clean);
-        if (tagSet.size >= 8) break;
+        addCleanTag(kw, 8);
       }
     }
-    const hashtagMatches = finalContent.match(/#([A-Za-z0-9_\u4e00-\u9fa5]{2,30})/g) || [];
-    for (const rawTag of hashtagMatches) {
-      const clean = rawTag.slice(1).trim();
-      if (clean) tagSet.add(clean);
-      if (tagSet.size >= 10) break;
+
+    // Strip code blocks, inline code, markdown link URLs, and raw URLs before scanning for #hashtags
+    const hashtagSearchText = finalContent
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`[^`\n]+`/g, ' ')
+      .replace(/!?\[([^\]]*)\]\([^)]+\)/g, ' $1 ')
+      .replace(/\bhttps?:\/\/[^\s)>\]"']+/gi, ' ');
+    const hashtagRegex = /(?:^|[\s([{"'，。！？、：；])#([A-Za-z0-9_\u4e00-\u9fa5]{2,30})(?=$|[\s.,!?;:)\]}"'，。！？、：；])/g;
+    let htMatch;
+    while ((htMatch = hashtagRegex.exec(hashtagSearchText)) !== null) {
+      addCleanTag(htMatch[1], 10);
+      if (tagList.length >= 10) break;
     }
 
     const hasAnyMetric = Object.values(metrics).some((v) => typeof v === 'number' && v > 0);
@@ -1568,7 +1747,7 @@
         mediaType,
         publishedAt: extractedDate || undefined,
         metrics: hasAnyMetric ? metrics : undefined,
-        tags: Array.from(tagSet).slice(0, 12),
+        tags: tagList.slice(0, 12),
         notes: '',
       },
     };

@@ -87,6 +87,16 @@ export const DEFAULT_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     noteZh: '适合直接售卖软件买断授权、数字安装包与电子产品',
     isDefault: true,
   },
+  {
+    key: 'etsy',
+    name: 'Etsy',
+    url: 'https://www.etsy.com/your/shops/me/listing-editor/create',
+    category: 'marketplace',
+    region: 'global',
+    noteEn: 'Global digital marketplace for templates, tools, and one-time downloads',
+    noteZh: '海外数字商品与模板交易市场，适合售卖一次性下载与工具模板',
+    isDefault: true,
+  },
 ];
 
 export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
@@ -243,6 +253,15 @@ export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     region: 'global',
     noteEn: 'Sell one-time licenses, digital downloads, and software directly',
     noteZh: '适合直接售卖软件买断授权、数字安装包与电子产品',
+  },
+  {
+    key: 'etsy',
+    name: 'Etsy',
+    url: 'https://www.etsy.com/your/shops/me/listing-editor/create',
+    category: 'marketplace',
+    region: 'global',
+    noteEn: 'Global digital marketplace for templates, tools, and one-time downloads',
+    noteZh: '海外数字商品与模板交易市场，适合售卖一次性下载与工具模板',
   },
 
   // China Launch Channels

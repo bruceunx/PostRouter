@@ -17,7 +17,6 @@ import {
   Loader2,
   Plus,
   RotateCcw,
-  Scissors,
   Search,
   Send,
   Trash2,
@@ -968,16 +967,37 @@ export function PostEditorPage({
   const transferableMediaCount = activeVariant
     ? activeVariant.mediaAssetIds.filter((id) => isMediaTransferable(id)).length
     : 0;
+  const transferableImageCount = activeVariant
+    ? attachedMediaAssets.filter(
+        (asset) => asset.mediaType === 'image' && isMediaTransferable(asset.id)
+      ).length
+    : 0;
+  const isWechatMp = activeVariant?.platform === 'wechat_mp';
+  const wechatTitleMissing = Boolean(isWechatMp && !activeVariant.title.trim());
+  const wechatCoverMissing = Boolean(isWechatMp && transferableImageCount === 0);
   const requiresMediaForFill = Boolean(
     activeVariant &&
       (activeVariant.platform === 'instagram' ||
         activeVariant.platform === 'tiktok' ||
         activeVariant.platform === 'xiaohongshu' ||
-        activeVariant.platform === 'douyin')
+        activeVariant.platform === 'douyin' ||
+        activeVariant.platform === 'wechat_mp')
   );
 
   const handleOpenAndFill = async () => {
     if (!activeVariant || !spec || issuingHandoff) return;
+    if (isWechatMp && (wechatTitleMissing || wechatCoverMissing)) {
+      const missing: string[] = [];
+      if (wechatTitleMissing) missing.push(lang === 'zh' ? '标题' : 'title');
+      if (wechatCoverMissing) missing.push(lang === 'zh' ? '封面图' : 'cover image');
+      const sep = lang === 'zh' ? '和' : ' and ';
+      notify(
+        lang === 'zh'
+          ? `发布到微信公众号前请补充${missing.join(sep)}（仍可先打开草稿）`
+          : `WeChat MP requires a ${missing.join(sep)} before publishing (opening draft anyway).`,
+        'warning'
+      );
+    }
     setIssuingHandoff(true);
     setActiveHandoffError(null);
 
@@ -987,7 +1007,7 @@ export function PostEditorPage({
       postId: existingPost.id,
       variantId: activeVariant.id,
       platform: activeVariant.platform,
-      title: activeVariant.title,
+      title: activeVariant.platform === 'x' ? '' : activeVariant.title,
       body: activeVariant.body,
       hashtags: activeVariant.hashtags,
       targetUrl: activeVariant.targetUrl,
@@ -1065,6 +1085,24 @@ export function PostEditorPage({
 
   const handleMarkReady = () => {
     if (!activeVariant || !spec) return;
+    if (isWechatMp && wechatTitleMissing) {
+      notify(
+        lang === 'zh'
+          ? '微信公众号文章需要填写标题'
+          : 'WeChat MP articles require a title',
+        'warning'
+      );
+      return;
+    }
+    if (isWechatMp && wechatCoverMissing) {
+      notify(
+        lang === 'zh'
+          ? '微信公众号文章需要至少 1 张真实封面图'
+          : 'WeChat MP articles require at least 1 real cover image',
+        'warning'
+      );
+      return;
+    }
     if (activeVariant.aiDisclosureRequired && !activeVariant.aiDisclosureConfirmed) {
       notify('Please confirm the mandatory AI-disclosure checklist first', 'warning');
       return;
@@ -1079,6 +1117,7 @@ export function PostEditorPage({
 
   const handleVariantAiAssist = async (action: AiAssistAction) => {
     if (!activeVariant || !spec || aiLoadingAction) return;
+    const hasSeparateTitle = spec.titleLimit !== null || activeVariant.platform === 'linkedin';
     const titleInput = (activeVariant.title || existingPost.title).trim();
     const bodyInput = (activeVariant.body || existingPost.body).trim();
     const instruction = aiInstruction.trim();
@@ -1088,7 +1127,7 @@ export function PostEditorPage({
         notify(t.ai.needInputNotice, 'warning');
         return;
       }
-    } else if (!bodyInput && !titleInput) {
+    } else if (!bodyInput && !(hasSeparateTitle && titleInput)) {
       notify(t.ai.needInputNotice, 'warning');
       return;
     }
@@ -1096,12 +1135,16 @@ export function PostEditorPage({
     setAiLoadingAction(action);
     const res = await requestAiAssist({
       action,
-      title: titleInput,
+      title: hasSeparateTitle
+        ? titleInput
+        : action === 'generate' && !bodyInput
+          ? titleInput
+          : '',
       body: bodyInput,
       instruction,
       targetLanguage: action === 'translate' ? aiTargetLang : '',
       platform: activeVariant.platform,
-      titleLimit: spec.titleLimit,
+      titleLimit: hasSeparateTitle ? spec.titleLimit : null,
       bodyLimit:
         bodyMetrics && bodyMetrics.extrasOverhead > 0
           ? Math.max(40, spec.bodyLimit - bodyMetrics.extrasOverhead)
@@ -1127,8 +1170,12 @@ export function PostEditorPage({
     if (res.body) {
       patch.body = res.body;
     }
-    if ((spec.titleLimit !== null || activeVariant.platform === 'linkedin') && res.title) {
-      patch.title = res.title;
+    if (hasSeparateTitle) {
+      if (res.title) {
+        patch.title = res.title;
+      }
+    } else if (activeVariant.title) {
+      patch.title = '';
     }
     if (activeVariant.platform !== 'reddit' && res.hashtags.length > 0) {
       patch.hashtags = res.hashtags;
@@ -1522,34 +1569,6 @@ export function PostEditorPage({
                         )}
                         {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={aiLoadingAction !== null}
-                        onClick={() => void handleVariantAiAssist('shorten')}
-                      >
-                        {aiLoadingAction === 'shorten' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Scissors className="h-3.5 w-3.5" />
-                        )}
-                        {aiLoadingAction === 'shorten' ? t.ai.working : t.ai.shorten}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={aiLoadingAction !== null}
-                        onClick={() => void handleVariantAiAssist('adapt')}
-                      >
-                        {aiLoadingAction === 'adapt' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Wand2 className="h-3.5 w-3.5" />
-                        )}
-                        {aiLoadingAction === 'adapt' ? t.ai.working : t.ai.adapt}
-                      </Button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Select
@@ -1586,8 +1605,22 @@ export function PostEditorPage({
                 {(spec.titleLimit !== null || activeVariant.platform === 'linkedin') && (
                   <div>
                     <div className="mb-1 flex items-center justify-between text-xs">
-                      <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        {activeVariant.platform === 'xiaohongshu' ? t.editor.noteTitleMax : t.editor.titleLabel}
+                      <label className="inline-flex items-center gap-2 font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        <span>
+                          {activeVariant.platform === 'xiaohongshu' ? t.editor.noteTitleMax : t.editor.titleLabel}
+                        </span>
+                        {isWechatMp && (
+                          <span
+                            className={cn(
+                              'text-[12px] font-medium',
+                              wechatTitleMissing
+                                ? 'text-[#B45309] dark:text-[#FBBF24]'
+                                : 'text-[#71717A] dark:text-[#A1A1AA]'
+                            )}
+                          >
+                            {lang === 'zh' ? '必填' : 'Required'}
+                          </span>
+                        )}
                       </label>
                       {spec.titleLimit !== null && (
                         <span
@@ -1610,6 +1643,9 @@ export function PostEditorPage({
                           ? `输入适配 ${spec.nativeName} 的标题...`
                           : `Adapted ${spec.name} title...`
                       }
+                      className={cn(
+                        wechatTitleMissing && 'border-[#F59E0B] focus:border-[#D97706] focus:ring-[#D97706]/20'
+                      )}
                     />
                   </div>
                 )}
@@ -1814,17 +1850,22 @@ export function PostEditorPage({
                       <span className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
                         {t.editor.mediaAttachments} ({attachedMediaAssets.length} {t.editor.selected})
                       </span>
-                      {requiresMediaForFill && transferableMediaCount === 0 && (
-                        <span className="text-[12px] font-medium text-[#B45309] dark:text-[#FBBF24]">
-                          {activeVariant.platform === 'tiktok'
-                            ? lang === 'zh'
-                              ? '需要至少 1 个真实视频或图片文件'
-                              : 'Requires at least 1 real video or photo file'
-                            : lang === 'zh'
-                              ? `${spec.nativeName} 需要至少 1 张真实图片或视频`
-                              : `${spec.name} requires at least 1 real photo or video file`}
-                        </span>
-                      )}
+                      {requiresMediaForFill &&
+                        (isWechatMp ? wechatCoverMissing : transferableMediaCount === 0) && (
+                          <span className="text-[12px] font-medium text-[#B45309] dark:text-[#FBBF24]">
+                            {isWechatMp
+                              ? lang === 'zh'
+                                ? '需要至少 1 张真实图片作为封面图'
+                                : 'Requires at least 1 real image as cover image'
+                              : activeVariant.platform === 'tiktok'
+                                ? lang === 'zh'
+                                  ? '需要至少 1 个真实视频或图片文件'
+                                  : 'Requires at least 1 real video or photo file'
+                                : lang === 'zh'
+                                  ? `${spec.nativeName} 需要至少 1 张真实图片或视频`
+                                  : `${spec.name} requires at least 1 real photo or video file`}
+                          </span>
+                        )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {externalVideoAssets.length > 0 && (
@@ -1907,12 +1948,18 @@ export function PostEditorPage({
                         const alreadyInBody = Boolean(
                           asset.externalUrl && activeVariant.body.includes(asset.externalUrl)
                         );
-                        const isMainReddit =
-                          activeVariant.platform === 'reddit' &&
-                          attachedMediaAssets.length > 1 &&
+                        const isCoverImage =
+                          (activeVariant.platform === 'reddit' || activeVariant.platform === 'wechat_mp') &&
+                          (activeVariant.platform === 'wechat_mp'
+                            ? asset.mediaType === 'image' && isMediaTransferable(asset.id)
+                            : attachedMediaAssets.length > 1) &&
                           (activeVariant.coverAssetId
                             ? activeVariant.coverAssetId === asset.id
-                            : attachedMediaAssets[0]?.id === asset.id);
+                            : activeVariant.platform === 'wechat_mp'
+                              ? attachedMediaAssets.find(
+                                  (a) => a.mediaType === 'image' && isMediaTransferable(a.id)
+                                )?.id === asset.id
+                              : attachedMediaAssets[0]?.id === asset.id);
                         return (
                           <div
                             key={asset.id}
@@ -1946,9 +1993,15 @@ export function PostEditorPage({
                                   {lang === 'zh' ? '无文件' : 'No file'}
                                 </span>
                               )}
-                              {isMainReddit && (
+                              {isCoverImage && (
                                 <span className="absolute left-1 top-1 rounded bg-[#C94B26] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
-                                  {lang === 'zh' ? '主图' : 'Main'}
+                                  {activeVariant.platform === 'wechat_mp'
+                                    ? lang === 'zh'
+                                      ? '封面'
+                                      : 'Cover'
+                                    : lang === 'zh'
+                                      ? '主图'
+                                      : 'Main'}
                                 </span>
                               )}
                               <button
@@ -2003,9 +2056,12 @@ export function PostEditorPage({
                                       : '+Link'}
                                 </button>
                               )}
-                              {activeVariant.platform === 'reddit' &&
-                                attachedMediaAssets.length > 1 &&
-                                !isMainReddit && (
+                              {((activeVariant.platform === 'reddit' && attachedMediaAssets.length > 1) ||
+                                (activeVariant.platform === 'wechat_mp' &&
+                                  asset.mediaType === 'image' &&
+                                  isMediaTransferable(asset.id) &&
+                                  transferableImageCount > 1)) &&
+                                !isCoverImage && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2015,7 +2071,13 @@ export function PostEditorPage({
                                     }
                                     className="shrink-0 text-[11.5px] font-semibold text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                                   >
-                                    {lang === 'zh' ? '设主图' : 'Set main'}
+                                    {activeVariant.platform === 'wechat_mp'
+                                      ? lang === 'zh'
+                                        ? '设封面'
+                                        : 'Set cover'
+                                      : lang === 'zh'
+                                        ? '设主图'
+                                        : 'Set main'}
                                   </button>
                                 )}
                             </div>
@@ -2085,6 +2147,27 @@ export function PostEditorPage({
                         : t.editor.createHandoff}
                   </Button>
                 </div>
+
+                {isWechatMp && (wechatTitleMissing || wechatCoverMissing) && (
+                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/30 dark:text-[#FDE68A]">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {lang === 'zh'
+                        ? `发布到微信公众号前需要：${[
+                            wechatTitleMissing ? '文章标题' : null,
+                            wechatCoverMissing ? '封面图（至少 1 张真实图片）' : null,
+                          ]
+                            .filter(Boolean)
+                            .join('、')}。`
+                        : `Required before publishing to WeChat MP: ${[
+                            wechatTitleMissing ? 'article title' : null,
+                            wechatCoverMissing ? 'cover image (at least 1 real image)' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' and ')}.`}
+                    </span>
+                  </div>
+                )}
 
                 {/* Mark Published Confirmation Row */}
                 <div className="mt-4 flex flex-col gap-2 border-t border-[#E6E4E0] pt-4 sm:flex-row sm:items-center dark:border-[#27272A]">

@@ -244,18 +244,29 @@ const VALID_ACTIONS = new Set<AiAssistAction>([
   'translate',
 ]);
 
+export const NO_TITLE_PLATFORMS = new Set<SupportedPlatform>([
+  'x',
+  'facebook',
+  'instagram',
+  'tiktok',
+]);
+
+export function platformUsesTitle(platform: SupportedPlatform | 'general'): boolean {
+  return platform === 'general' || !NO_TITLE_PLATFORMS.has(platform);
+}
+
 const PLATFORM_GUIDANCE: Record<SupportedPlatform | 'general', string> = {
-  general: 'Clear, engaging cross-platform social writing with crisp paragraph spacing.',
-  x: 'X (Twitter): punchy hook, concise scannable lines, conversational tone, strictly <= 280 characters unless longer is requested, minimal 1-3 hashtags.',
-  linkedin: 'LinkedIn: strong opening hook line, structured readable paragraphs or short bullet points, thoughtful professional takeaway, 3-5 relevant hashtags.',
-  facebook: 'Facebook: warm conversational storytelling, clear question or CTA for engagement.',
-  instagram: 'Instagram: vivid caption opening, clean line breaks, relatable storytelling, 3-8 hashtags at the end.',
-  tiktok: 'TikTok: energetic short caption/hook paired with concise keywords and 3-5 relevant hashtags.',
-  reddit: 'Reddit: authentic, non-promotional community voice, concrete insights, zero marketing hype, clean Markdown formatting, no hashtags.',
-  xiaohongshu: '小红书 (Xiaohongshu): eye-catching title <= 20 chars, relatable first-person sharing tone, scannable emoji/bullet structure, 3-6 #tags.',
-  douyin: '抖音 (Douyin): crisp short hook, conversational spoken rhythm, 2-5 topic tags.',
-  bilibili: 'Bilibili (B站): community-native concise title and clear summary/highlights for viewers.',
-  wechat_mp: '微信公众号 (WeChat Official Account): well-structured editorial article style with clear subheadings, readable paragraphs, and thoughtful conclusion.',
+  general: 'Clear, engaging cross-platform social writing with crisp paragraph spacing and a standalone title.',
+  x: 'X (Twitter): NO separate title field (always return "title": ""). Punchy hook at the start of "body", concise scannable lines, conversational tone, strictly <= 280 characters unless longer is requested, minimal 1-3 hashtags.',
+  linkedin: 'LinkedIn: crisp standalone headline/title plus strong opening hook line in "body", structured readable paragraphs or short bullet points, thoughtful professional takeaway, 3-5 relevant hashtags.',
+  facebook: 'Facebook: NO separate title field (always return "title": ""). Warm conversational storytelling inside "body", clear question or CTA for engagement.',
+  instagram: 'Instagram: NO separate title field (always return "title": ""). Vivid caption opening inside "body", clean line breaks, relatable storytelling, 3-8 hashtags at the end.',
+  tiktok: 'TikTok: NO separate title field (always return "title": ""). Energetic short caption/hook paired with concise keywords and 3-5 relevant hashtags.',
+  reddit: 'Reddit: authentic, non-promotional community title (specific, factual, zero clickbait) plus concrete body insights in clean Markdown, no hashtags.',
+  xiaohongshu: '小红书 (Xiaohongshu): punchy, curiosity-sparking standalone title <= 20 chars, relatable first-person sharing tone in "body", scannable emoji/bullet structure, 3-6 #tags.',
+  douyin: '抖音 (Douyin): crisp short standalone title <= 30 chars, conversational spoken rhythm in "body", 2-5 topic tags.',
+  bilibili: 'Bilibili (B站): community-native concise standalone title <= 80 chars and clear summary/highlights in "body" for viewers.',
+  wechat_mp: '微信公众号 (WeChat Official Account): compelling standalone editorial article title <= 64 chars (separate from "body") and well-structured article body with clear subheadings, readable paragraphs, and thoughtful conclusion.',
 };
 
 export function validateAiAssistRequest(raw: unknown):
@@ -331,9 +342,19 @@ export function validateAiAssistRequest(raw: unknown):
 }
 
 function buildPrompts(input: AiAssistInput): { system: string; user: string } {
+  const usesTitle = platformUsesTitle(input.platform);
   const limitLines: string[] = [];
-  if (input.titleLimit !== null) {
-    limitLines.push(`- Title character limit: strictly <= ${input.titleLimit} characters.`);
+  if (!usesTitle) {
+    limitLines.push(
+      `- This platform (${input.platform}) does NOT use a separate title: always return "title": "" (empty string) and put the opening hook directly inside "body".`
+    );
+  } else {
+    limitLines.push(
+      '- Craft, edit, and polish a separate platform-native "title" distinct from the body opening — do NOT copy the title verbatim as the first line of "body".'
+    );
+    if (input.titleLimit !== null) {
+      limitLines.push(`- Title character limit: strictly <= ${input.titleLimit} characters.`);
+    }
   }
   if (input.bodyLimit !== null) {
     limitLines.push(`- Body character limit: strictly <= ${input.bodyLimit} characters.`);
@@ -349,15 +370,25 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
   const taskInstruction = (() => {
     switch (input.action) {
       case 'generate':
-        return 'Generate a complete, ready-to-publish post draft tailored to the target platform using the provided topic, source notes, title, or instructions.';
+        return usesTitle
+          ? 'Generate a complete, ready-to-publish post draft with a tailored standalone title and body adapted to the target platform voice, formatting norms, and strictly within all character limits using the provided topic, source notes, title, or instructions.'
+          : 'Generate a complete, ready-to-publish post draft adapted to the target platform voice, formatting norms, and strictly within the body character limit using the provided topic, source notes, or instructions. Return "title": "" since this platform has no separate title field.';
       case 'rewrite':
-        return 'Polish and rewrite the draft to improve clarity, hook, structure, and natural flow while preserving the original meaning and language (unless a target language or instruction requests otherwise).';
+        return usesTitle
+          ? 'Polish, adapt, and tighten BOTH the separate "title" and "body" for the target platform voice and formatting norms while strictly fitting within all character limits. Improve clarity, hook, structure, and natural flow while preserving the original meaning and language (unless a target language or instruction requests otherwise).'
+          : 'Polish, adapt, and tighten the "body" for the target platform voice and formatting norms while strictly fitting within the body character limit. Improve clarity, hook, structure, and natural flow while preserving the original meaning and language (unless a target language or instruction requests otherwise). Return "title": "".';
       case 'shorten':
-        return 'Condense the post cleanly so it fits comfortably within the platform character limits while keeping the strongest hook, key insights, and any URL.';
+        return usesTitle
+          ? 'Condense BOTH the title and body cleanly so each fits comfortably within the platform character limits while keeping the strongest hook, key insights, and any URL.'
+          : 'Condense the post body cleanly so it fits comfortably within the platform character limit while keeping the strongest hook, key insights, and any URL. Return "title": "".';
       case 'adapt':
-        return 'Adapt the content specifically for the target platform voice, formatting norms, and character limits.';
+        return usesTitle
+          ? 'Adapt BOTH a separate platform-native title and body specifically for the target platform voice, formatting norms, and strictly within character limits.'
+          : 'Adapt the content specifically for the target platform voice, formatting norms, and strictly within the body character limit. Return "title": "".';
       case 'translate':
-        return `Translate the title, body, and hashtags accurately and naturally into ${input.targetLanguage}. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs).`;
+        return usesTitle
+          ? `Translate the title, body, and hashtags accurately and naturally into ${input.targetLanguage}, adapted for the target platform and strictly within all character limits. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs).`
+          : `Translate the body and hashtags accurately and naturally into ${input.targetLanguage}, adapted for the target platform and strictly within the body character limit. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs). Return "title": "".`;
     }
   })();
 
@@ -368,7 +399,11 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
     ...(limitLines.length > 0 ? ['Hard constraints:', ...limitLines] : []),
     ...(input.targetLanguage ? [`Target language: ${input.targetLanguage}`] : []),
     ...(input.instruction ? [`User instruction: ${input.instruction}`] : []),
-    `Current title: ${input.title || '(none)'}`,
+    ...(usesTitle
+      ? [`Current title: ${input.title || '(none)'}`]
+      : input.title
+        ? [`Topic context (do NOT output as a separate title): ${input.title}`]
+        : ['Current title: (not used on this platform)']),
     `Current hashtags: ${input.hashtags.length > 0 ? input.hashtags.join(', ') : '(none)'}`,
     'Current body:',
     input.body || '(empty)',
@@ -847,12 +882,14 @@ export async function runDeepSeekAiAssist(params: {
   }
 
   const parsed = parseJsonResponse(completed.text, params.input);
-  const boundedTitle =
-    params.input.titleLimit !== null
+  const usesTitle = platformUsesTitle(params.input.platform);
+  const boundedTitle = !usesTitle
+    ? ''
+    : params.input.titleLimit !== null
       ? parsed.title.slice(0, params.input.titleLimit)
       : parsed.title.slice(0, 300);
   const boundedBody =
-    params.input.bodyLimit !== null && params.input.action === 'shorten'
+    params.input.bodyLimit !== null
       ? parsed.body.slice(0, params.input.bodyLimit)
       : parsed.body.slice(0, 25000);
 

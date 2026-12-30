@@ -449,7 +449,10 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
         mode: 'file_transfer',
       },
     },
-    checklistReminders: ['Preview mobile formatting and enable WeChat AI disclosure statement.'],
+    checklistReminders: [
+      'Confirm article title (max 64 chars) and upload/crop the cover image.',
+      'Preview mobile formatting and enable WeChat AI disclosure statement.',
+    ],
   },
 };
 

@@ -759,7 +759,7 @@ export function formatCopyPack(
   attachedMedia: CopyPackMediaItem[] = []
 ): string {
   const parts: string[] = [];
-  if (variant.title.trim()) {
+  if (variant.platform !== 'x' && variant.title.trim()) {
     parts.push(variant.title.trim());
     parts.push('');
   }

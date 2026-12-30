@@ -215,7 +215,7 @@
 
   function buildFullText(payload) {
     const parts = [];
-    if (payload.title && payload.title.trim()) {
+    if (payload.platform !== 'x' && payload.title && payload.title.trim()) {
       parts.push(payload.title.trim());
     }
     if (payload.body && payload.body.trim()) {
@@ -876,6 +876,10 @@
       return attachMediaFilesForReddit(editorEl, composerRoot, mediaSelectors, fileObjects);
     }
 
+    if (isWechatMpPlatform(payload)) {
+      return attachCoverImageForWechatMp(editorEl, composerRoot, mediaSelectors, fileObjects);
+    }
+
     const isDialogRoot = Boolean(
       composerRoot &&
         composerRoot !== document &&
@@ -1211,6 +1215,111 @@
       await sleep(350);
     }
     return null;
+  }
+
+  function findWechatCoverFileInput() {
+    const coverSelectors = [
+      '#js_cover_area input[type="file"]',
+      '.js_cover_area input[type="file"]',
+      '.appmsg_thumb_wrp input[type="file"]',
+      '.js_cover_preview_new input[type="file"]',
+      '.cover_upload input[type="file"]',
+      '[class*="cover"] input[type="file"][accept*="image"]',
+      '[class*="cover"] input[type="file"]',
+      'input[type="file"][name*="cover" i]',
+    ];
+    for (const sel of coverSelectors) {
+      try {
+        const inputs = document.querySelectorAll(sel);
+        for (const inp of inputs) {
+          if (inp && inp.type === 'file') return inp;
+        }
+      } catch {
+        // ignore invalid selector
+      }
+    }
+    return null;
+  }
+
+  async function attachCoverImageForWechatMp(editorEl, composerRoot, mediaSelectors, fileObjects) {
+    const imageFiles = fileObjects.filter((f) =>
+      String(f.type || '').toLowerCase().startsWith('image/')
+    );
+    if (imageFiles.length === 0) {
+      return {
+        attached: 0,
+        method: 'unavailable',
+        detail: 'WeChat MP requires an image file for the cover image',
+      };
+    }
+
+    const coverFile = imageFiles[0];
+
+    // 1. Prefer WeChat MP's dedicated cover upload input so the first image lands as the cover
+    const coverInput = findWechatCoverFileInput();
+    if (coverInput) {
+      try {
+        setFileInputFiles(coverInput, [coverFile], ['input', 'change']);
+        return {
+          attached: 1,
+          method: 'wechat_cover_input',
+          singleFallback: imageFiles.length > 1,
+          totalRequested: fileObjects.length,
+          mainFileName: coverFile.name,
+        };
+      } catch {
+        // fall through
+      }
+    }
+
+    // 2. Fallback to any scoped image file input on the editor page
+    const fallbackInput = findScopedMediaInput(editorEl, composerRoot, mediaSelectors);
+    if (fallbackInput) {
+      try {
+        setFileInputFiles(fallbackInput, [coverFile], ['input', 'change']);
+        return {
+          attached: 1,
+          method: 'file_input',
+          singleFallback: imageFiles.length > 1,
+          totalRequested: fileObjects.length,
+          mainFileName: coverFile.name,
+          detail: 'uploaded cover image — please confirm it is set in the Cover area',
+        };
+      } catch {
+        // fall through
+      }
+    }
+
+    // 3. Last resort: paste into editor so the image is at least in the draft and user can pick "从正文选择"
+    if (editorEl) {
+      try {
+        const dt = buildDataTransfer([coverFile]);
+        editorEl.focus();
+        editorEl.dispatchEvent(
+          new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        return {
+          attached: 1,
+          method: 'paste_event',
+          singleFallback: imageFiles.length > 1,
+          totalRequested: fileObjects.length,
+          mainFileName: coverFile.name,
+          detail: 'pasted image into body — select it as Cover ("从正文选择") before publishing',
+        };
+      } catch {
+        // fall through
+      }
+    }
+
+    return {
+      attached: 0,
+      method: 'unavailable',
+      detail: 'could not locate WeChat MP cover uploader',
+    };
   }
 
   function isFacebookPlatform(payload) {
@@ -2815,7 +2924,25 @@
       }
     }
     const reminders = [...(selectors?.checklistReminders || [])];
-    if (mediaResult.singleFallback && mediaResult.totalRequested > 1) {
+    if (isWechatMp) {
+      if (!String(payload.title || '').trim()) {
+        titleFilled = false;
+        reminders.unshift('Required: WeChat MP needs an article title before publishing.');
+      }
+      const hasImagePayload =
+        Array.isArray(files) &&
+        files.some((f) => String(f?.mimeType || f?.type || '').toLowerCase().startsWith('image/'));
+      if (!hasImagePayload) {
+        reminders.unshift('Required: WeChat MP needs a cover image before publishing.');
+      } else if (mediaResult.detail) {
+        reminders.unshift(mediaResult.detail);
+      } else if (mediaResult.method === 'wechat_cover_input') {
+        reminders.unshift(
+          `Cover image (${mediaResult.mainFileName || 'first image'}) uploaded — confirm crop in the Cover area before publishing.`
+        );
+      }
+    }
+    if (!isWechatMp && mediaResult.singleFallback && mediaResult.totalRequested > 1) {
       reminders.unshift(
         `This Reddit community doesn't allow galleries — uploaded the main image (${mediaResult.mainFileName || 'first image'}) instead of all ${mediaResult.totalRequested} files.`
       );

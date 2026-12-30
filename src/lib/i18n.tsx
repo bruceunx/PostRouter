@@ -290,7 +290,7 @@ const en = {
   },
   ai: {
     title: 'AI Assist',
-    subtitle: 'Auto-edit & translation',
+    subtitle: 'Auto-adapts, fits limits & translates',
     generate: 'Generate',
     rewrite: 'Polish',
     shorten: 'Fit Limit',
@@ -1239,7 +1239,7 @@ const zh: Dict = {
   },
   ai: {
     title: 'AI 智能编辑',
-    subtitle: '自动改写与翻译',
+    subtitle: '自动适配平台与字数限制并支持翻译',
     generate: '智能生成',
     rewrite: '润色改写',
     shorten: '适配字数',

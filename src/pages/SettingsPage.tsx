@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { CheckCircle2, Cpu, Download, ExternalLink, Eye, EyeOff, Loader2, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Clock, Cpu, CreditCard, Download, ExternalLink, Eye, EyeOff, Loader2, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
   getPlatformSyncUrl,
   type Platform,
@@ -32,6 +33,14 @@ import {
   useAiSettings,
   type AiProviderId,
 } from '@/src/lib/aiApi';
+import {
+  DEFAULT_PAYMENT_CACHE_TTL_MINUTES,
+  MAX_PAYMENT_CACHE_TTL_MINUTES,
+  MIN_PAYMENT_CACHE_TTL_MINUTES,
+  PAYMENT_CACHE_PRESETS,
+  fetchPaymentSettings,
+  updatePaymentSettings,
+} from '@/src/lib/paymentsApi';
 import { AVATAR_ASSET, DEFAULT_AVATAR_PRESETS } from '@/src/lib/seedData';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -138,6 +147,46 @@ export function SettingsPage() {
   const [aiTesting, setAiTesting] = useState(false);
   const [confirmClearAi, setConfirmClearAi] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<{ tone: 'error' | 'success'; message: string } | null>(null);
+
+  // Payment gateway cache snapshot TTL (defaults to 120 minutes / 2 hours)
+  const queryClient = useQueryClient();
+  const paymentSettingsQuery = useQuery({
+    queryKey: ['payment-settings'],
+    queryFn: fetchPaymentSettings,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const [cacheMinutes, setCacheMinutes] = useState<number>(DEFAULT_PAYMENT_CACHE_TTL_MINUTES);
+  const [cacheCustomMode, setCacheCustomMode] = useState(false);
+  const [cacheSaving, setCacheSaving] = useState(false);
+
+  useEffect(() => {
+    if (paymentSettingsQuery.data) {
+      const mins = paymentSettingsQuery.data.cacheTtlMinutes;
+      setCacheMinutes(mins);
+      setCacheCustomMode(!PAYMENT_CACHE_PRESETS.some((p) => p.minutes === mins));
+    }
+  }, [paymentSettingsQuery.data]);
+
+  const handleSavePaymentCache = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clamped = Math.max(
+      MIN_PAYMENT_CACHE_TTL_MINUTES,
+      Math.min(MAX_PAYMENT_CACHE_TTL_MINUTES, Math.round(Number(cacheMinutes) || 0))
+    );
+    setCacheSaving(true);
+    try {
+      const updated = await updatePaymentSettings({ cacheTtlMinutes: clamped });
+      setCacheMinutes(updated.cacheTtlMinutes);
+      await queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+      await queryClient.invalidateQueries({ queryKey: ['payment-connections'] });
+      notify(t.payments.cacheSavedNotice, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save cache settings.', 'error');
+    } finally {
+      setCacheSaving(false);
+    }
+  };
 
   // Social Account add / edit modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -976,6 +1025,87 @@ export function SettingsPage() {
                 {aiSaving ? t.settings.aiSaving : t.settings.aiSave}
               </Button>
             </div>
+          </div>
+        </form>
+      </Surface>
+
+      {/* Payment Gateway Cache Snapshot Interval */}
+      <Surface className="p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">
+          <div>
+            <div className="flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-[#C94B26] dark:text-[#F07C56]" />
+              <h2 className="font-display text-base font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+                {t.payments.cacheSettingsTitle}
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+              {t.payments.cacheSettingsDesc}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] tabular-nums dark:text-[#D4D4D8]">
+            <Clock className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+            {cacheMinutes === 0
+              ? t.payments.manualOnlyLabel
+              : `${cacheMinutes}m`}
+          </span>
+        </div>
+
+        <form onSubmit={handleSavePaymentCache} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                {t.payments.cacheIntervalLabel}
+              </label>
+              <Select
+                aria-label={t.payments.cacheIntervalLabel}
+                className="w-full"
+                value={cacheCustomMode ? '__custom__' : String(cacheMinutes)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') {
+                    setCacheCustomMode(true);
+                  } else {
+                    setCacheCustomMode(false);
+                    setCacheMinutes(Number(val));
+                  }
+                }}
+              >
+                {PAYMENT_CACHE_PRESETS.map((preset) => (
+                  <option key={preset.minutes} value={String(preset.minutes)}>
+                    {lang === 'zh' ? preset.labelZh : preset.labelEn}
+                  </option>
+                ))}
+                <option value="__custom__">{t.payments.cachePresetCustom}</option>
+              </Select>
+            </div>
+
+            {cacheCustomMode && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                  {t.payments.cacheCustomMinutesLabel}
+                </label>
+                <Input
+                  type="number"
+                  min={MIN_PAYMENT_CACHE_TTL_MINUTES}
+                  max={MAX_PAYMENT_CACHE_TTL_MINUTES}
+                  step={1}
+                  value={cacheMinutes}
+                  onChange={(e) => setCacheMinutes(Math.max(0, Math.min(MAX_PAYMENT_CACHE_TTL_MINUTES, Number(e.target.value) || 0)))}
+                  className="font-mono text-xs tabular-nums"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
+              {t.payments.cacheCustomMinutesHint}
+            </p>
+            <Button type="submit" variant="primary" size="sm" disabled={cacheSaving}>
+              {cacheSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t.payments.cacheSaveBtn}
+            </Button>
           </div>
         </form>
       </Surface>

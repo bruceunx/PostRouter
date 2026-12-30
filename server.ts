@@ -43,6 +43,24 @@ import {
   type AnalyticsEventRow,
   type AnalyticsSite,
 } from './shared/analytics';
+import {
+  DEFAULT_PAYMENT_CACHE_TTL_MINUTES,
+  computeNextAutoRefreshAt,
+  extractCreemWebhookSubscription,
+  fetchCreemMetricsSnapshot,
+  fetchStripeMetricsSnapshot,
+  isPaymentSnapshotStale,
+  normalizeCacheTtlMinutes,
+  sanitizePaymentId,
+  validatePaymentConnectionInput,
+  verifyCreemWebhookSignature,
+  type PaymentConnectionPublic,
+  type PaymentMetricsSnapshot,
+  type PaymentMode,
+  type PaymentProvider,
+  type PaymentSettingsPublic,
+  type StoredSubscriptionRecord,
+} from './shared/payments';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 import {
   ADMIN_STACK_INFO,
@@ -241,6 +259,52 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       );
       CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created
         ON analytics_events(site_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS workspace_payment_settings (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        cache_ttl_minutes INTEGER NOT NULL DEFAULT 120 CHECK (cache_ttl_minutes >= 0 AND cache_ttl_minutes <= 1440),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE IF NOT EXISTS payment_connections (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        project_id TEXT,
+        site_id TEXT REFERENCES analytics_sites(id) ON DELETE SET NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+        mode TEXT NOT NULL DEFAULT 'live' CHECK (mode IN ('live', 'test')),
+        label TEXT NOT NULL DEFAULT '',
+        product_filter TEXT NOT NULL DEFAULT '',
+        api_key_encrypted TEXT,
+        api_key_hint TEXT,
+        webhook_secret_encrypted TEXT,
+        webhook_secret_hint TEXT,
+        snapshot_json TEXT,
+        last_synced_at TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_payment_connections_workspace
+        ON payment_connections(workspace_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS payment_webhook_subscriptions (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES payment_connections(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+        external_sub_id TEXT NOT NULL,
+        product_id TEXT NOT NULL DEFAULT '',
+        product_name TEXT NOT NULL DEFAULT '',
+        customer_email TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        interval_unit TEXT NOT NULL DEFAULT 'month',
+        interval_count INTEGER NOT NULL DEFAULT 1,
+        current_period_end TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (connection_id, external_sub_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_payment_webhook_subs_conn
+        ON payment_webhook_subscriptions(connection_id, status);
     `);
     const aiTableRow = sqlite
       .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
@@ -712,6 +776,114 @@ async function startServer(): Promise<void> {
     }
     return authHandler(req, res);
   });
+
+  // Creem Webhook endpoint mounted BEFORE express.json() so HMAC-SHA256 verifies exact raw payload bytes
+  app.post(
+    '/api/payments/webhook/creem/:id',
+    express.raw({ type: '*/*', limit: '256kb' }),
+    async (req, res) => {
+      const connId = sanitizePaymentId(req.params.id);
+      if (!connId) {
+        res.status(400).json({ error: 'Invalid connection ID.' });
+        return;
+      }
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body.toString('utf8')
+        : typeof req.body === 'string'
+          ? req.body
+          : '';
+      if (!rawBody) {
+        res.status(400).json({ error: 'Empty webhook payload.' });
+        return;
+      }
+      let conn:
+        | {
+            id: string;
+            workspace_id: string;
+            provider: string;
+            webhook_secret_encrypted: string | null;
+          }
+        | undefined;
+      try {
+        conn = sqlite
+          .prepare(
+            'SELECT id, workspace_id, provider, webhook_secret_encrypted FROM payment_connections WHERE id = ?'
+          )
+          .get(connId) as typeof conn;
+      } catch {
+        conn = undefined;
+      }
+      if (!conn || conn.provider !== 'creem') {
+        res.status(404).json({ error: 'Creem payment connection not found.' });
+        return;
+      }
+      if (!conn.webhook_secret_encrypted) {
+        res.status(400).json({ error: 'Webhook signing secret is not configured for this connection.' });
+        return;
+      }
+      const secret = await decryptAiSecret(conn.webhook_secret_encrypted, authSecret);
+      if (!secret) {
+        res.status(500).json({ error: 'Unable to verify webhook secret.' });
+        return;
+      }
+      const sigHeader = req.header('creem-signature') ?? req.header('x-creem-signature') ?? null;
+      const validSig = await verifyCreemWebhookSignature(rawBody, sigHeader, secret);
+      if (!validSig) {
+        res.status(401).json({ error: 'Invalid webhook signature.' });
+        return;
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        res.status(400).json({ error: 'Malformed JSON payload.' });
+        return;
+      }
+      const sub = extractCreemWebhookSubscription(payload);
+      if (sub) {
+        const subRowId = `pws_${crypto.randomBytes(8).toString('hex')}`;
+        sqlite
+          .prepare(
+            `INSERT INTO payment_webhook_subscriptions
+              (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+             VALUES (?, ?, ?, 'creem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+              product_id = excluded.product_id,
+              product_name = excluded.product_name,
+              customer_email = excluded.customer_email,
+              status = excluded.status,
+              amount_cents = excluded.amount_cents,
+              currency = excluded.currency,
+              interval_unit = excluded.interval_unit,
+              interval_count = excluded.interval_count,
+              current_period_end = excluded.current_period_end,
+              updated_at = excluded.updated_at`
+          )
+          .run(
+            subRowId,
+            conn.id,
+            conn.workspace_id,
+            sub.externalSubId,
+            sub.productId,
+            sub.productName,
+            sub.customerEmail,
+            sub.status,
+            sub.amountCents,
+            sub.currency,
+            sub.intervalUnit,
+            sub.intervalCount,
+            sub.currentPeriodEnd,
+            sub.updatedAt
+          );
+        // Mark snapshot stale by resetting last_synced_at to null? Better: leave snapshot until next read/refresh OR update updated_at.
+        // Force next GET within cache to see fresh subscription state by invalidating last_synced_at:
+        sqlite
+          .prepare('UPDATE payment_connections SET last_synced_at = NULL, updated_at = ? WHERE id = ?')
+          .run(new Date().toISOString(), conn.id);
+      }
+      res.json({ ok: true });
+    }
+  );
 
   app.use(express.json({ limit: '2mb' }));
 
@@ -2576,6 +2748,644 @@ async function startServer(): Promise<void> {
     };
     res.setHeader('Cache-Control', 'no-store');
     res.json(buildAnalyticsStats(site, range, eventRows));
+  });
+
+  // Payment Gateway Integration Routes (Stripe & Creem with 2h configurable cache snapshot)
+  interface LocalPaymentConnRow {
+    id: string;
+    workspace_id: string;
+    project_id: string | null;
+    site_id: string | null;
+    provider: PaymentProvider;
+    mode: PaymentMode;
+    label: string;
+    product_filter: string;
+    api_key_encrypted: string | null;
+    api_key_hint: string | null;
+    webhook_secret_encrypted: string | null;
+    webhook_secret_hint: string | null;
+    snapshot_json: string | null;
+    last_synced_at: string | null;
+    last_error: string | null;
+    created_at: string;
+    updated_at: string;
+  }
+
+  const getLocalPaymentSettings = (wsId: string): PaymentSettingsPublic => {
+    const row = sqlite
+      .prepare('SELECT cache_ttl_minutes, updated_at FROM workspace_payment_settings WHERE workspace_id = ?')
+      .get(wsId) as { cache_ttl_minutes: number; updated_at: string } | undefined;
+    return {
+      cacheTtlMinutes: row ? Number(row.cache_ttl_minutes) : DEFAULT_PAYMENT_CACHE_TTL_MINUTES,
+      updatedAt: row?.updated_at ?? null,
+    };
+  };
+
+  const toPublicPaymentConn = (
+    row: LocalPaymentConnRow,
+    cacheTtlMinutes: number,
+    fromCache: boolean
+  ): PaymentConnectionPublic => {
+    let snapshot: PaymentMetricsSnapshot | null = null;
+    if (row.snapshot_json) {
+      try {
+        snapshot = JSON.parse(row.snapshot_json) as PaymentMetricsSnapshot;
+      } catch {
+        snapshot = null;
+      }
+    }
+    return {
+      id: row.id,
+      projectId: row.project_id ?? null,
+      siteId: row.site_id ?? null,
+      provider: row.provider,
+      mode: row.mode,
+      label: row.label,
+      productFilter: row.product_filter ?? '',
+      hasApiKey: Boolean(row.api_key_encrypted),
+      apiKeyMasked: row.api_key_encrypted ? row.api_key_hint || '••••••••' : null,
+      hasWebhookSecret: Boolean(row.webhook_secret_encrypted),
+      webhookSecretMasked: row.webhook_secret_encrypted ? row.webhook_secret_hint || '••••••••' : null,
+      snapshot,
+      lastSyncedAt: row.last_synced_at,
+      nextAutoRefreshAt: computeNextAutoRefreshAt(row.last_synced_at, cacheTtlMinutes),
+      fromCache,
+      lastError: row.last_error,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  };
+
+  const refreshLocalPaymentConnection = async (
+    row: LocalPaymentConnRow
+  ): Promise<{ row: LocalPaymentConnRow; syncOk: boolean; error?: string }> => {
+    if (!row.api_key_encrypted) {
+      return { row, syncOk: false, error: 'No API key configured.' };
+    }
+    const apiKey = await decryptAiSecret(row.api_key_encrypted, authSecret);
+    if (!apiKey) {
+      return { row, syncOk: false, error: 'Unable to decrypt stored API key.' };
+    }
+    const now = new Date().toISOString();
+    if (row.provider === 'stripe') {
+      const result = await fetchStripeMetricsSnapshot({
+        apiKey,
+        productFilter: row.product_filter,
+      });
+      if (!result.ok) {
+        sqlite
+          .prepare('UPDATE payment_connections SET last_error = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
+          .run(result.error, now, row.id, row.workspace_id);
+        return {
+          row: { ...row, last_error: result.error, updated_at: now },
+          syncOk: false,
+          error: result.error,
+        };
+      }
+      const snapJson = JSON.stringify(result.snapshot);
+      sqlite
+        .prepare(
+          'UPDATE payment_connections SET snapshot_json = ?, last_synced_at = ?, last_error = NULL, updated_at = ? WHERE id = ? AND workspace_id = ?'
+        )
+        .run(snapJson, now, now, row.id, row.workspace_id);
+      return {
+        row: {
+          ...row,
+          snapshot_json: snapJson,
+          last_synced_at: now,
+          last_error: null,
+          updated_at: now,
+        },
+        syncOk: true,
+      };
+    }
+
+    const storedSubRows = sqlite
+      .prepare(
+        `SELECT external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at
+         FROM payment_webhook_subscriptions WHERE connection_id = ? AND workspace_id = ?`
+      )
+      .all(row.id, row.workspace_id) as Array<{
+      external_sub_id: string;
+      product_id: string;
+      product_name: string;
+      customer_email: string;
+      status: string;
+      amount_cents: number;
+      currency: string;
+      interval_unit: StoredSubscriptionRecord['intervalUnit'];
+      interval_count: number;
+      current_period_end: string | null;
+      updated_at: string;
+    }>;
+
+    const storedSubscriptions: StoredSubscriptionRecord[] = storedSubRows.map((s) => ({
+      externalSubId: s.external_sub_id,
+      productId: s.product_id,
+      productName: s.product_name,
+      customerEmail: s.customer_email,
+      status: s.status,
+      amountCents: Number(s.amount_cents) || 0,
+      currency: s.currency || 'USD',
+      intervalUnit: s.interval_unit || 'month',
+      intervalCount: Number(s.interval_count) || 1,
+      currentPeriodEnd: s.current_period_end ?? null,
+      updatedAt: s.updated_at,
+    }));
+
+    const result = await fetchCreemMetricsSnapshot({
+      apiKey,
+      mode: row.mode,
+      productFilter: row.product_filter,
+      storedSubscriptions,
+    });
+    if (!result.ok) {
+      sqlite
+        .prepare('UPDATE payment_connections SET last_error = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
+        .run(result.error, now, row.id, row.workspace_id);
+      return {
+        row: { ...row, last_error: result.error, updated_at: now },
+        syncOk: false,
+        error: result.error,
+      };
+    }
+
+    const upsertSub = sqlite.prepare(
+      `INSERT INTO payment_webhook_subscriptions
+        (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+       VALUES (?, ?, ?, 'creem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+        product_id = excluded.product_id,
+        product_name = excluded.product_name,
+        customer_email = excluded.customer_email,
+        status = excluded.status,
+        amount_cents = excluded.amount_cents,
+        currency = excluded.currency,
+        interval_unit = excluded.interval_unit,
+        interval_count = excluded.interval_count,
+        current_period_end = excluded.current_period_end,
+        updated_at = excluded.updated_at`
+    );
+    for (const sub of result.discoveredSubscriptions) {
+      upsertSub.run(
+        `pws_${crypto.randomBytes(8).toString('hex')}`,
+        row.id,
+        row.workspace_id,
+        sub.externalSubId,
+        sub.productId,
+        sub.productName,
+        sub.customerEmail,
+        sub.status,
+        sub.amountCents,
+        sub.currency,
+        sub.intervalUnit,
+        sub.intervalCount,
+        sub.currentPeriodEnd,
+        sub.updatedAt
+      );
+    }
+
+    const snapJson = JSON.stringify(result.snapshot);
+    sqlite
+      .prepare(
+        'UPDATE payment_connections SET snapshot_json = ?, last_synced_at = ?, last_error = NULL, updated_at = ? WHERE id = ? AND workspace_id = ?'
+      )
+      .run(snapJson, now, now, row.id, row.workspace_id);
+    return {
+      row: {
+        ...row,
+        snapshot_json: snapJson,
+        last_synced_at: now,
+        last_error: null,
+        updated_at: now,
+      },
+      syncOk: true,
+    };
+  };
+
+  app.get('/api/payments/settings', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ settings: getLocalPaymentSettings(wsId) });
+  });
+
+  app.put('/api/payments/settings', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = (req.body ?? {}) as { cacheTtlMinutes?: unknown };
+    const minutes = normalizeCacheTtlMinutes(body.cacheTtlMinutes);
+    if (minutes === null) {
+      res.status(400).json({ error: 'Cache interval must be an integer between 0 and 1440 minutes.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `INSERT INTO workspace_payment_settings (workspace_id, cache_ttl_minutes, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+          cache_ttl_minutes = excluded.cache_ttl_minutes,
+          updated_at = excluded.updated_at`
+      )
+      .run(wsId, minutes, now);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, settings: { cacheTtlMinutes: minutes, updatedAt: now } });
+  });
+
+  app.get('/api/payments/connections', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const settings = getLocalPaymentSettings(wsId);
+    const projectIdFilter =
+      typeof req.query.projectId === 'string' ? sanitizePaymentId(req.query.projectId) : null;
+    const siteIdFilter =
+      typeof req.query.siteId === 'string' ? sanitizePaymentId(req.query.siteId) : null;
+    const autoRefresh = req.query.autoRefresh !== '0' && req.query.autoRefresh !== 'false';
+
+    let rows = sqlite
+      .prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE workspace_id = ? ORDER BY created_at DESC`
+      )
+      .all(wsId) as unknown as LocalPaymentConnRow[];
+
+    if (projectIdFilter && siteIdFilter) {
+      rows = rows.filter((r) => r.project_id === projectIdFilter || r.site_id === siteIdFilter);
+    } else if (projectIdFilter) {
+      rows = rows.filter((r) => r.project_id === projectIdFilter);
+    } else if (siteIdFilter) {
+      rows = rows.filter((r) => r.site_id === siteIdFilter);
+    }
+
+    const results: PaymentConnectionPublic[] = [];
+    for (const row of rows) {
+      const stale = isPaymentSnapshotStale(
+        row.last_synced_at,
+        Boolean(row.snapshot_json),
+        settings.cacheTtlMinutes
+      );
+      if (autoRefresh && stale && row.api_key_encrypted) {
+        const refreshed = await refreshLocalPaymentConnection(row);
+        results.push(toPublicPaymentConn(refreshed.row, settings.cacheTtlMinutes, false));
+      } else {
+        results.push(toPublicPaymentConn(row, settings.cacheTtlMinutes, Boolean(row.snapshot_json)));
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ connections: results, settings });
+  });
+
+  app.post('/api/payments/connections', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const validated = validatePaymentConnectionInput(req.body, { isCreate: true });
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const countRow = sqlite
+      .prepare('SELECT COUNT(*) AS cnt FROM payment_connections WHERE workspace_id = ?')
+      .get(wsId) as { cnt: number } | undefined;
+    if ((countRow?.cnt ?? 0) >= 30) {
+      res.status(400).json({ error: 'Maximum of 30 payment gateway connections reached.' });
+      return;
+    }
+
+    const d = validated.data;
+    if (d.siteId) {
+      const siteOwned = sqlite
+        .prepare('SELECT id FROM analytics_sites WHERE id = ? AND workspace_id = ?')
+        .get(d.siteId, wsId);
+      if (!siteOwned) {
+        res.status(400).json({ error: 'Selected analytics site does not exist in your workspace.' });
+        return;
+      }
+    }
+
+    // Verify key & gather initial snapshot before storing
+    let initialSnapshotJson: string | null = null;
+    let initialSyncAt: string | null = null;
+    let initialCreemSubs: StoredSubscriptionRecord[] = [];
+    if (d.provider === 'stripe' && d.apiKey) {
+      const testRes = await fetchStripeMetricsSnapshot({
+        apiKey: d.apiKey,
+        productFilter: d.productFilter,
+      });
+      if (!testRes.ok) {
+        res.status(400).json({ error: testRes.error });
+        return;
+      }
+      initialSnapshotJson = JSON.stringify(testRes.snapshot);
+      initialSyncAt = testRes.snapshot.fetchedAt;
+    } else if (d.provider === 'creem' && d.apiKey) {
+      const testRes = await fetchCreemMetricsSnapshot({
+        apiKey: d.apiKey,
+        mode: d.mode,
+        productFilter: d.productFilter,
+        storedSubscriptions: [],
+      });
+      if (!testRes.ok) {
+        res.status(400).json({ error: testRes.error });
+        return;
+      }
+      initialSnapshotJson = JSON.stringify(testRes.snapshot);
+      initialSyncAt = testRes.snapshot.fetchedAt;
+      initialCreemSubs = testRes.discoveredSubscriptions;
+    }
+
+    const apiKeyEnc = d.apiKey ? await encryptAiSecret(d.apiKey, authSecret) : null;
+    const apiKeyHint = d.apiKey ? maskAiApiKey(d.apiKey) : null;
+    const webhookEnc = d.webhookSecret ? await encryptAiSecret(d.webhookSecret, authSecret) : null;
+    const webhookHint = d.webhookSecret ? maskAiApiKey(d.webhookSecret) : null;
+    const now = new Date().toISOString();
+    const id = `pay_${crypto.randomBytes(8).toString('hex')}`;
+
+    sqlite
+      .prepare(
+        `INSERT INTO payment_connections
+          (id, workspace_id, project_id, site_id, provider, mode, label, product_filter, api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint, snapshot_json, last_synced_at, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+      )
+      .run(
+        id,
+        wsId,
+        d.projectId,
+        d.siteId,
+        d.provider,
+        d.mode,
+        d.label,
+        d.productFilter,
+        apiKeyEnc,
+        apiKeyHint,
+        webhookEnc,
+        webhookHint,
+        initialSnapshotJson,
+        initialSyncAt,
+        now,
+        now
+      );
+
+    if (initialCreemSubs.length > 0) {
+      const upsertSub = sqlite.prepare(
+        `INSERT INTO payment_webhook_subscriptions
+          (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+         VALUES (?, ?, ?, 'creem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+          product_id = excluded.product_id,
+          product_name = excluded.product_name,
+          customer_email = excluded.customer_email,
+          status = excluded.status,
+          amount_cents = excluded.amount_cents,
+          currency = excluded.currency,
+          interval_unit = excluded.interval_unit,
+          interval_count = excluded.interval_count,
+          current_period_end = excluded.current_period_end,
+          updated_at = excluded.updated_at`
+      );
+      for (const sub of initialCreemSubs) {
+        upsertSub.run(
+          `pws_${crypto.randomBytes(8).toString('hex')}`,
+          id,
+          wsId,
+          sub.externalSubId,
+          sub.productId,
+          sub.productName,
+          sub.customerEmail,
+          sub.status,
+          sub.amountCents,
+          sub.currency,
+          sub.intervalUnit,
+          sub.intervalCount,
+          sub.currentPeriodEnd,
+          sub.updatedAt
+        );
+      }
+    }
+    const row = sqlite
+      .prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ? AND workspace_id = ?`
+      )
+      .get(id, wsId) as unknown as LocalPaymentConnRow;
+
+    const settings = getLocalPaymentSettings(wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ connection: toPublicPaymentConn(row, settings.cacheTtlMinutes, false) });
+  });
+
+  app.put('/api/payments/connections/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const connId = sanitizePaymentId(req.params.id);
+    if (!connId) {
+      res.status(400).json({ error: 'Invalid connection ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ? AND workspace_id = ?`
+      )
+      .get(connId, wsId) as unknown as LocalPaymentConnRow | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Payment connection not found.' });
+      return;
+    }
+
+    const validated = validatePaymentConnectionInput(req.body, { isCreate: false });
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    const d = validated.data;
+    if (d.siteId) {
+      const siteOwned = sqlite
+        .prepare('SELECT id FROM analytics_sites WHERE id = ? AND workspace_id = ?')
+        .get(d.siteId, wsId);
+      if (!siteOwned) {
+        res.status(400).json({ error: 'Selected analytics site does not exist in your workspace.' });
+        return;
+      }
+    }
+
+    let nextApiKeyEnc = existing.api_key_encrypted;
+    let nextApiKeyHint = existing.api_key_hint;
+    if (d.clearApiKey) {
+      nextApiKeyEnc = null;
+      nextApiKeyHint = null;
+    } else if (d.apiKey) {
+      nextApiKeyEnc = await encryptAiSecret(d.apiKey, authSecret);
+      nextApiKeyHint = maskAiApiKey(d.apiKey);
+    }
+
+    let nextWebhookEnc = existing.webhook_secret_encrypted;
+    let nextWebhookHint = existing.webhook_secret_hint;
+    if (d.clearWebhookSecret) {
+      nextWebhookEnc = null;
+      nextWebhookHint = null;
+    } else if (d.webhookSecret) {
+      nextWebhookEnc = await encryptAiSecret(d.webhookSecret, authSecret);
+      nextWebhookHint = maskAiApiKey(d.webhookSecret);
+    }
+
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `UPDATE payment_connections SET
+          project_id = ?, site_id = ?, provider = ?, mode = ?, label = ?, product_filter = ?,
+          api_key_encrypted = ?, api_key_hint = ?, webhook_secret_encrypted = ?, webhook_secret_hint = ?,
+          updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .run(
+        d.projectId,
+        d.siteId,
+        d.provider,
+        d.mode,
+        d.label,
+        d.productFilter,
+        nextApiKeyEnc,
+        nextApiKeyHint,
+        nextWebhookEnc,
+        nextWebhookHint,
+        now,
+        connId,
+        wsId
+      );
+
+    const updatedRow = sqlite
+      .prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ? AND workspace_id = ?`
+      )
+      .get(connId, wsId) as unknown as LocalPaymentConnRow;
+
+    const synced = updatedRow.api_key_encrypted
+      ? await refreshLocalPaymentConnection(updatedRow)
+      : { row: updatedRow, syncOk: true };
+    if (!synced.syncOk && d.apiKey) {
+      // Revert key if newly supplied key failed verification
+      sqlite
+        .prepare(
+          'UPDATE payment_connections SET api_key_encrypted = ?, api_key_hint = ?, last_error = ? WHERE id = ? AND workspace_id = ?'
+        )
+        .run(
+          existing.api_key_encrypted,
+          existing.api_key_hint,
+          synced.error || 'Key verification failed',
+          connId,
+          wsId
+        );
+      res.status(400).json({ error: synced.error || 'API key verification failed.' });
+      return;
+    }
+
+    const settings = getLocalPaymentSettings(wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ connection: toPublicPaymentConn(synced.row, settings.cacheTtlMinutes, false) });
+  });
+
+  app.post('/api/payments/connections/:id/refresh', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const connId = sanitizePaymentId(req.params.id);
+    if (!connId) {
+      res.status(400).json({ error: 'Invalid connection ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ? AND workspace_id = ?`
+      )
+      .get(connId, wsId) as unknown as LocalPaymentConnRow | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Payment connection not found.' });
+      return;
+    }
+    const synced = await refreshLocalPaymentConnection(row);
+    const settings = getLocalPaymentSettings(wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: synced.syncOk,
+      error: synced.error ?? null,
+      connection: toPublicPaymentConn(synced.row, settings.cacheTtlMinutes, false),
+    });
+  });
+
+  app.delete('/api/payments/connections/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const connId = sanitizePaymentId(req.params.id);
+    if (!connId) {
+      res.status(400).json({ error: 'Invalid connection ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite
+      .prepare('DELETE FROM payment_connections WHERE id = ? AND workspace_id = ?')
+      .run(connId, wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
   });
 
   // API 404 fallback

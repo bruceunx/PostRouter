@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bookmark,
   CheckSquare,
+  CreditCard,
   ExternalLink,
   FileText,
   FolderKanban,
@@ -14,6 +15,7 @@ import {
 import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { listAnalyticsSites } from '@/src/lib/analyticsApi';
+import { formatCurrencyCents, listPaymentConnections } from '@/src/lib/paymentsApi';
 import { useI18n } from '@/src/lib/i18n';
 import { createDefaultLaunchChannels } from '@/src/lib/launchChannels';
 import {
@@ -63,6 +65,15 @@ export function ProjectsPage() {
     () => new Map(analyticsSites.map((s) => [s.id, s])),
     [analyticsSites]
   );
+
+  const paymentsSummaryQuery = useQuery({
+    queryKey: ['payment-connections', 'summary'],
+    queryFn: () => listPaymentConnections({ autoRefresh: false }),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const paymentConns = paymentsSummaryQuery.data?.connections ?? [];
 
   const statusLabel = (s: ProjectStatus): string => {
     switch (s) {
@@ -306,6 +317,31 @@ export function ProjectsPage() {
                           {(site.visitors24h ?? 0).toLocaleString()} ({t.projects.traffic24h})
                         </Link>
                       )}
+                      {(() => {
+                        const matchedConns = paymentConns.filter(
+                          (c) =>
+                            (c.projectId === project.id ||
+                              (project.analyticsSiteId && c.siteId === project.analyticsSiteId)) &&
+                            c.snapshot
+                        );
+                        if (matchedConns.length === 0) return null;
+                        const totalMrr = matchedConns.reduce(
+                          (sum, c) => sum + (c.snapshot?.mrrCents ?? 0),
+                          0
+                        );
+                        const cur = matchedConns[0].snapshot?.currency || 'USD';
+                        return (
+                          <Link
+                            to="/projects/$projectId"
+                            params={{ projectId: project.id }}
+                            className="inline-flex items-center gap-1 font-medium text-[#027A48] hover:underline dark:text-[#4ADE80]"
+                            title={t.payments.mrrLabel}
+                          >
+                            <CreditCard className="h-3.5 w-3.5" />
+                            {formatCurrencyCents(totalMrr, cur)} {t.payments.mrrCardSuffix}
+                          </Link>
+                        );
+                      })()}
                     </div>
                     {safeUrl && (
                       <a

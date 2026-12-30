@@ -39,6 +39,24 @@ import {
   type AnalyticsSite,
 } from '../shared/analytics';
 import {
+  DEFAULT_PAYMENT_CACHE_TTL_MINUTES,
+  computeNextAutoRefreshAt,
+  extractCreemWebhookSubscription,
+  fetchCreemMetricsSnapshot,
+  fetchStripeMetricsSnapshot,
+  isPaymentSnapshotStale,
+  normalizeCacheTtlMinutes,
+  sanitizePaymentId,
+  validatePaymentConnectionInput,
+  verifyCreemWebhookSignature,
+  type PaymentConnectionPublic,
+  type PaymentMetricsSnapshot,
+  type PaymentMode,
+  type PaymentProvider,
+  type PaymentSettingsPublic,
+  type StoredSubscriptionRecord,
+} from '../shared/payments';
+import {
   ADMIN_STACK_INFO,
   ALLOWED_MEDIA_MIME_TYPES,
   DEMO_EMAIL,
@@ -294,6 +312,62 @@ async function ensureWorkerMediaSchemaAndWorkspace(
     await db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created
        ON analytics_events(site_id, created_at DESC)`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS workspace_payment_settings (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        cache_ttl_minutes INTEGER NOT NULL DEFAULT 120 CHECK (cache_ttl_minutes >= 0 AND cache_ttl_minutes <= 1440),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS payment_connections (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        project_id TEXT,
+        site_id TEXT REFERENCES analytics_sites(id) ON DELETE SET NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+        mode TEXT NOT NULL DEFAULT 'live' CHECK (mode IN ('live', 'test')),
+        label TEXT NOT NULL DEFAULT '',
+        product_filter TEXT NOT NULL DEFAULT '',
+        api_key_encrypted TEXT,
+        api_key_hint TEXT,
+        webhook_secret_encrypted TEXT,
+        webhook_secret_hint TEXT,
+        snapshot_json TEXT,
+        last_synced_at TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_payment_connections_workspace
+       ON payment_connections(workspace_id, created_at DESC)`
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS payment_webhook_subscriptions (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES payment_connections(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+        external_sub_id TEXT NOT NULL,
+        product_id TEXT NOT NULL DEFAULT '',
+        product_name TEXT NOT NULL DEFAULT '',
+        customer_email TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        interval_unit TEXT NOT NULL DEFAULT 'month',
+        interval_count INTEGER NOT NULL DEFAULT 1,
+        current_period_end TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (connection_id, external_sub_id)
+      )`
+    ).run();
+    await db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_payment_webhook_subs_conn
+       ON payment_webhook_subscriptions(connection_id, status)`
     ).run();
     mediaSchemaReady = true;
   }
@@ -3075,6 +3149,713 @@ export default {
       return jsonResponse(buildAnalyticsStats(site, range, eventRows.results), 200, {
         'cache-control': 'no-store',
       });
+    }
+
+    // Payment Gateway Integration Routes (Stripe & Creem with 2h configurable cache snapshot)
+    interface WorkerPaymentConnRow {
+      id: string;
+      workspace_id: string;
+      project_id: string | null;
+      site_id: string | null;
+      provider: PaymentProvider;
+      mode: PaymentMode;
+      label: string;
+      product_filter: string;
+      api_key_encrypted: string | null;
+      api_key_hint: string | null;
+      webhook_secret_encrypted: string | null;
+      webhook_secret_hint: string | null;
+      snapshot_json: string | null;
+      last_synced_at: string | null;
+      last_error: string | null;
+      created_at: string;
+      updated_at: string;
+    }
+
+    const getWorkerPaymentSettings = async (wsId: string): Promise<PaymentSettingsPublic> => {
+      if (!env.DB) {
+        return { cacheTtlMinutes: DEFAULT_PAYMENT_CACHE_TTL_MINUTES, updatedAt: null };
+      }
+      const row = await env.DB.prepare(
+        'SELECT cache_ttl_minutes, updated_at FROM workspace_payment_settings WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{ cache_ttl_minutes: number; updated_at: string }>();
+      return {
+        cacheTtlMinutes: row ? Number(row.cache_ttl_minutes) : DEFAULT_PAYMENT_CACHE_TTL_MINUTES,
+        updatedAt: row?.updated_at ?? null,
+      };
+    };
+
+    const toPublicWorkerPaymentConn = (
+      row: WorkerPaymentConnRow,
+      cacheTtlMinutes: number,
+      fromCache: boolean
+    ): PaymentConnectionPublic => {
+      let snapshot: PaymentMetricsSnapshot | null = null;
+      if (row.snapshot_json) {
+        try {
+          snapshot = JSON.parse(row.snapshot_json) as PaymentMetricsSnapshot;
+        } catch {
+          snapshot = null;
+        }
+      }
+      return {
+        id: row.id,
+        projectId: row.project_id ?? null,
+        siteId: row.site_id ?? null,
+        provider: row.provider,
+        mode: row.mode,
+        label: row.label,
+        productFilter: row.product_filter ?? '',
+        hasApiKey: Boolean(row.api_key_encrypted),
+        apiKeyMasked: row.api_key_encrypted ? row.api_key_hint || '••••••••' : null,
+        hasWebhookSecret: Boolean(row.webhook_secret_encrypted),
+        webhookSecretMasked: row.webhook_secret_encrypted ? row.webhook_secret_hint || '••••••••' : null,
+        snapshot,
+        lastSyncedAt: row.last_synced_at,
+        nextAutoRefreshAt: computeNextAutoRefreshAt(row.last_synced_at, cacheTtlMinutes),
+        fromCache,
+        lastError: row.last_error,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    };
+
+    const refreshWorkerPaymentConnection = async (
+      row: WorkerPaymentConnRow
+    ): Promise<{ row: WorkerPaymentConnRow; syncOk: boolean; error?: string }> => {
+      if (!env.DB || !env.BETTER_AUTH_SECRET || !row.api_key_encrypted) {
+        return { row, syncOk: false, error: 'Payment gateway API key is not configured.' };
+      }
+      const apiKey = await decryptAiSecret(row.api_key_encrypted, env.BETTER_AUTH_SECRET);
+      if (!apiKey) {
+        return { row, syncOk: false, error: 'Unable to decrypt stored API key.' };
+      }
+      const now = new Date().toISOString();
+      if (row.provider === 'stripe') {
+        const result = await fetchStripeMetricsSnapshot({
+          apiKey,
+          productFilter: row.product_filter,
+        });
+        if (!result.ok) {
+          await env.DB.prepare(
+            'UPDATE payment_connections SET last_error = ?1, updated_at = ?2 WHERE id = ?3 AND workspace_id = ?4'
+          )
+            .bind(result.error, now, row.id, row.workspace_id)
+            .run();
+          return {
+            row: { ...row, last_error: result.error, updated_at: now },
+            syncOk: false,
+            error: result.error,
+          };
+        }
+        const snapJson = JSON.stringify(result.snapshot);
+        await env.DB.prepare(
+          'UPDATE payment_connections SET snapshot_json = ?1, last_synced_at = ?2, last_error = NULL, updated_at = ?3 WHERE id = ?4 AND workspace_id = ?5'
+        )
+          .bind(snapJson, now, now, row.id, row.workspace_id)
+          .run();
+        return {
+          row: { ...row, snapshot_json: snapJson, last_synced_at: now, last_error: null, updated_at: now },
+          syncOk: true,
+        };
+      }
+
+      const storedSubRows = await env.DB.prepare(
+        `SELECT external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at
+         FROM payment_webhook_subscriptions WHERE connection_id = ?1 AND workspace_id = ?2`
+      )
+        .bind(row.id, row.workspace_id)
+        .all<{
+          external_sub_id: string;
+          product_id: string;
+          product_name: string;
+          customer_email: string;
+          status: string;
+          amount_cents: number;
+          currency: string;
+          interval_unit: StoredSubscriptionRecord['intervalUnit'];
+          interval_count: number;
+          current_period_end: string | null;
+          updated_at: string;
+        }>();
+
+      const storedSubscriptions: StoredSubscriptionRecord[] = storedSubRows.results.map((s) => ({
+        externalSubId: s.external_sub_id,
+        productId: s.product_id,
+        productName: s.product_name,
+        customerEmail: s.customer_email,
+        status: s.status,
+        amountCents: Number(s.amount_cents) || 0,
+        currency: s.currency || 'USD',
+        intervalUnit: s.interval_unit || 'month',
+        intervalCount: Number(s.interval_count) || 1,
+        currentPeriodEnd: s.current_period_end ?? null,
+        updatedAt: s.updated_at,
+      }));
+
+      const result = await fetchCreemMetricsSnapshot({
+        apiKey,
+        mode: row.mode,
+        productFilter: row.product_filter,
+        storedSubscriptions,
+      });
+      if (!result.ok) {
+        await env.DB.prepare(
+          'UPDATE payment_connections SET last_error = ?1, updated_at = ?2 WHERE id = ?3 AND workspace_id = ?4'
+        )
+          .bind(result.error, now, row.id, row.workspace_id)
+          .run();
+        return {
+          row: { ...row, last_error: result.error, updated_at: now },
+          syncOk: false,
+          error: result.error,
+        };
+      }
+
+      for (const sub of result.discoveredSubscriptions) {
+        await env.DB.prepare(
+          `INSERT INTO payment_webhook_subscriptions
+            (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+           VALUES (?1, ?2, ?3, 'creem', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+           ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+            product_id = excluded.product_id,
+            product_name = excluded.product_name,
+            customer_email = excluded.customer_email,
+            status = excluded.status,
+            amount_cents = excluded.amount_cents,
+            currency = excluded.currency,
+            interval_unit = excluded.interval_unit,
+            interval_count = excluded.interval_count,
+            current_period_end = excluded.current_period_end,
+            updated_at = excluded.updated_at`
+        )
+          .bind(
+            `pws_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            row.id,
+            row.workspace_id,
+            sub.externalSubId,
+            sub.productId,
+            sub.productName,
+            sub.customerEmail,
+            sub.status,
+            sub.amountCents,
+            sub.currency,
+            sub.intervalUnit,
+            sub.intervalCount,
+            sub.currentPeriodEnd,
+            sub.updatedAt
+          )
+          .run();
+      }
+
+      const snapJson = JSON.stringify(result.snapshot);
+      await env.DB.prepare(
+        'UPDATE payment_connections SET snapshot_json = ?1, last_synced_at = ?2, last_error = NULL, updated_at = ?3 WHERE id = ?4 AND workspace_id = ?5'
+      )
+        .bind(snapJson, now, now, row.id, row.workspace_id)
+        .run();
+      return {
+        row: { ...row, snapshot_json: snapJson, last_synced_at: now, last_error: null, updated_at: now },
+        syncOk: true,
+      };
+    };
+
+    const creemWebhookMatch = /^\/api\/payments\/webhook\/creem\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+    if (creemWebhookMatch && request.method === 'POST') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const connId = sanitizePaymentId(creemWebhookMatch[1]);
+      if (!connId) return jsonResponse({ error: 'Invalid connection ID.' }, 400);
+      const rawBody = await request.text();
+      if (!rawBody) return jsonResponse({ error: 'Empty webhook payload.' }, 400);
+
+      let conn: {
+        id: string;
+        workspace_id: string;
+        provider: string;
+        webhook_secret_encrypted: string | null;
+      } | null = null;
+      try {
+        conn = await env.DB.prepare(
+          'SELECT id, workspace_id, provider, webhook_secret_encrypted FROM payment_connections WHERE id = ?1'
+        )
+          .bind(connId)
+          .first();
+      } catch {
+        conn = null;
+      }
+      if (!conn || conn.provider !== 'creem') {
+        return jsonResponse({ error: 'Creem payment connection not found.' }, 404);
+      }
+      if (!conn.webhook_secret_encrypted) {
+        return jsonResponse({ error: 'Webhook signing secret is not configured.' }, 400);
+      }
+      const secret = await decryptAiSecret(conn.webhook_secret_encrypted, env.BETTER_AUTH_SECRET);
+      if (!secret) return jsonResponse({ error: 'Unable to verify webhook secret.' }, 500);
+      const sigHeader = request.headers.get('creem-signature') ?? request.headers.get('x-creem-signature');
+      const validSig = await verifyCreemWebhookSignature(rawBody, sigHeader, secret);
+      if (!validSig) return jsonResponse({ error: 'Invalid webhook signature.' }, 401);
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return jsonResponse({ error: 'Malformed JSON payload.' }, 400);
+      }
+      const sub = extractCreemWebhookSubscription(payload);
+      if (sub) {
+        await env.DB.prepare(
+          `INSERT INTO payment_webhook_subscriptions
+            (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+           VALUES (?1, ?2, ?3, 'creem', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+           ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+            product_id = excluded.product_id,
+            product_name = excluded.product_name,
+            customer_email = excluded.customer_email,
+            status = excluded.status,
+            amount_cents = excluded.amount_cents,
+            currency = excluded.currency,
+            interval_unit = excluded.interval_unit,
+            interval_count = excluded.interval_count,
+            current_period_end = excluded.current_period_end,
+            updated_at = excluded.updated_at`
+        )
+          .bind(
+            `pws_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            conn.id,
+            conn.workspace_id,
+            sub.externalSubId,
+            sub.productId,
+            sub.productName,
+            sub.customerEmail,
+            sub.status,
+            sub.amountCents,
+            sub.currency,
+            sub.intervalUnit,
+            sub.intervalCount,
+            sub.currentPeriodEnd,
+            sub.updatedAt
+          )
+          .run();
+        await env.DB.prepare(
+          'UPDATE payment_connections SET last_synced_at = NULL, updated_at = ?1 WHERE id = ?2'
+        )
+          .bind(new Date().toISOString(), conn.id)
+          .run();
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    if (url.pathname === '/api/payments/settings' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const settings = await getWorkerPaymentSettings(wsId);
+      return jsonResponse({ settings }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/payments/settings' && request.method === 'PUT') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      let body: { cacheTtlMinutes?: unknown } = {};
+      try {
+        body = (await request.json()) as { cacheTtlMinutes?: unknown };
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const minutes = normalizeCacheTtlMinutes(body.cacheTtlMinutes);
+      if (minutes === null) {
+        return jsonResponse({ error: 'Cache interval must be an integer between 0 and 1440 minutes.' }, 400);
+      }
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO workspace_payment_settings (workspace_id, cache_ttl_minutes, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+          cache_ttl_minutes = excluded.cache_ttl_minutes,
+          updated_at = excluded.updated_at`
+      )
+        .bind(wsId, minutes, now)
+        .run();
+      return jsonResponse({ ok: true, settings: { cacheTtlMinutes: minutes, updatedAt: now } }, 200, {
+        'cache-control': 'no-store',
+      });
+    }
+
+    if (url.pathname === '/api/payments/connections' && request.method === 'GET') {
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const settings = await getWorkerPaymentSettings(wsId);
+      const projectIdFilter = sanitizePaymentId(url.searchParams.get('projectId'));
+      const siteIdFilter = sanitizePaymentId(url.searchParams.get('siteId'));
+      const autoRefreshParam = url.searchParams.get('autoRefresh');
+      const autoRefresh = autoRefreshParam !== '0' && autoRefreshParam !== 'false';
+
+      const allRows = await env.DB.prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE workspace_id = ?1 ORDER BY created_at DESC`
+      )
+        .bind(wsId)
+        .all<WorkerPaymentConnRow>();
+
+      let rows = allRows.results;
+      if (projectIdFilter && siteIdFilter) {
+        rows = rows.filter((r) => r.project_id === projectIdFilter || r.site_id === siteIdFilter);
+      } else if (projectIdFilter) {
+        rows = rows.filter((r) => r.project_id === projectIdFilter);
+      } else if (siteIdFilter) {
+        rows = rows.filter((r) => r.site_id === siteIdFilter);
+      }
+
+      const results: PaymentConnectionPublic[] = [];
+      for (const row of rows) {
+        const stale = isPaymentSnapshotStale(
+          row.last_synced_at,
+          Boolean(row.snapshot_json),
+          settings.cacheTtlMinutes
+        );
+        if (autoRefresh && stale && row.api_key_encrypted) {
+          const refreshed = await refreshWorkerPaymentConnection(row);
+          results.push(toPublicWorkerPaymentConn(refreshed.row, settings.cacheTtlMinutes, false));
+        } else {
+          results.push(toPublicWorkerPaymentConn(row, settings.cacheTtlMinutes, Boolean(row.snapshot_json)));
+        }
+      }
+
+      return jsonResponse({ connections: results, settings }, 200, { 'cache-control': 'no-store' });
+    }
+
+    if (url.pathname === '/api/payments/connections' && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      let rawBody: unknown = {};
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const validated = validatePaymentConnectionInput(rawBody, { isCreate: true });
+      if (!validated.ok) return jsonResponse({ error: validated.error }, 400);
+
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const countRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM payment_connections WHERE workspace_id = ?1'
+      )
+        .bind(wsId)
+        .first<{ cnt: number }>();
+      if ((countRow?.cnt ?? 0) >= 30) {
+        return jsonResponse({ error: 'Maximum of 30 payment gateway connections reached.' }, 400);
+      }
+
+      const d = validated.data;
+      if (d.siteId) {
+        const siteOwned = await env.DB.prepare(
+          'SELECT id FROM analytics_sites WHERE id = ?1 AND workspace_id = ?2'
+        )
+          .bind(d.siteId, wsId)
+          .first<{ id: string }>();
+        if (!siteOwned) {
+          return jsonResponse({ error: 'Selected analytics site does not exist in your workspace.' }, 400);
+        }
+      }
+
+      let initialSnapshotJson: string | null = null;
+      let initialSyncAt: string | null = null;
+      let initialCreemSubs: StoredSubscriptionRecord[] = [];
+      if (d.provider === 'stripe' && d.apiKey) {
+        const testRes = await fetchStripeMetricsSnapshot({
+          apiKey: d.apiKey,
+          productFilter: d.productFilter,
+        });
+        if (!testRes.ok) return jsonResponse({ error: testRes.error }, 400);
+        initialSnapshotJson = JSON.stringify(testRes.snapshot);
+        initialSyncAt = testRes.snapshot.fetchedAt;
+      } else if (d.provider === 'creem' && d.apiKey) {
+        const testRes = await fetchCreemMetricsSnapshot({
+          apiKey: d.apiKey,
+          mode: d.mode,
+          productFilter: d.productFilter,
+          storedSubscriptions: [],
+        });
+        if (!testRes.ok) return jsonResponse({ error: testRes.error }, 400);
+        initialSnapshotJson = JSON.stringify(testRes.snapshot);
+        initialSyncAt = testRes.snapshot.fetchedAt;
+        initialCreemSubs = testRes.discoveredSubscriptions;
+      }
+
+      const apiKeyEnc = d.apiKey ? await encryptAiSecret(d.apiKey, env.BETTER_AUTH_SECRET) : null;
+      const apiKeyHint = d.apiKey ? maskAiApiKey(d.apiKey) : null;
+      const webhookEnc = d.webhookSecret
+        ? await encryptAiSecret(d.webhookSecret, env.BETTER_AUTH_SECRET)
+        : null;
+      const webhookHint = d.webhookSecret ? maskAiApiKey(d.webhookSecret) : null;
+      const now = new Date().toISOString();
+      const id = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+      await env.DB.prepare(
+        `INSERT INTO payment_connections
+          (id, workspace_id, project_id, site_id, provider, mode, label, product_filter, api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint, snapshot_json, last_synced_at, last_error, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, ?15, ?16)`
+      )
+        .bind(
+          id,
+          wsId,
+          d.projectId,
+          d.siteId,
+          d.provider,
+          d.mode,
+          d.label,
+          d.productFilter,
+          apiKeyEnc,
+          apiKeyHint,
+          webhookEnc,
+          webhookHint,
+          initialSnapshotJson,
+          initialSyncAt,
+          now,
+          now
+        )
+        .run();
+
+      for (const sub of initialCreemSubs) {
+        await env.DB.prepare(
+          `INSERT INTO payment_webhook_subscriptions
+            (id, connection_id, workspace_id, provider, external_sub_id, product_id, product_name, customer_email, status, amount_cents, currency, interval_unit, interval_count, current_period_end, updated_at)
+           VALUES (?1, ?2, ?3, 'creem', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+           ON CONFLICT(connection_id, external_sub_id) DO UPDATE SET
+            product_id = excluded.product_id,
+            product_name = excluded.product_name,
+            customer_email = excluded.customer_email,
+            status = excluded.status,
+            amount_cents = excluded.amount_cents,
+            currency = excluded.currency,
+            interval_unit = excluded.interval_unit,
+            interval_count = excluded.interval_count,
+            current_period_end = excluded.current_period_end,
+            updated_at = excluded.updated_at`
+        )
+          .bind(
+            `pws_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            id,
+            wsId,
+            sub.externalSubId,
+            sub.productId,
+            sub.productName,
+            sub.customerEmail,
+            sub.status,
+            sub.amountCents,
+            sub.currency,
+            sub.intervalUnit,
+            sub.intervalCount,
+            sub.currentPeriodEnd,
+            sub.updatedAt
+          )
+          .run();
+      }
+
+      const row = await env.DB.prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ?1 AND workspace_id = ?2`
+      )
+        .bind(id, wsId)
+        .first<WorkerPaymentConnRow>();
+      const settings = await getWorkerPaymentSettings(wsId);
+      return jsonResponse(
+        { connection: row ? toPublicWorkerPaymentConn(row, settings.cacheTtlMinutes, false) : null },
+        201,
+        { 'cache-control': 'no-store' }
+      );
+    }
+
+    const paymentRefreshMatch = /^\/api\/payments\/connections\/([A-Za-z0-9_-]+)\/refresh$/.exec(url.pathname);
+    if (paymentRefreshMatch && request.method === 'POST') {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const connId = paymentRefreshMatch[1];
+      const row = await env.DB.prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ?1 AND workspace_id = ?2`
+      )
+        .bind(connId, wsId)
+        .first<WorkerPaymentConnRow>();
+      if (!row) return jsonResponse({ error: 'Payment connection not found.' }, 404);
+      const synced = await refreshWorkerPaymentConnection(row);
+      const settings = await getWorkerPaymentSettings(wsId);
+      return jsonResponse(
+        {
+          ok: synced.syncOk,
+          error: synced.error ?? null,
+          connection: toPublicWorkerPaymentConn(synced.row, settings.cacheTtlMinutes, false),
+        },
+        200,
+        { 'cache-control': 'no-store' }
+      );
+    }
+
+    const paymentConnMatch = /^\/api\/payments\/connections\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+    if (paymentConnMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+      if (!isSameHostOrigin(request, url)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      }
+      if (!env.DB || !env.BETTER_AUTH_SECRET) {
+        return jsonResponse({ error: 'DB/Auth bindings are not configured.' }, 503);
+      }
+      const ctx = await getWorkerAuthedContext(request, env, url);
+      if (!ctx) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const wsId = await ensureWorkerMediaSchemaAndWorkspace(env.DB, ctx.user);
+      const connId = paymentConnMatch[1];
+
+      if (request.method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM payment_connections WHERE id = ?1 AND workspace_id = ?2')
+          .bind(connId, wsId)
+          .run();
+        return jsonResponse({ ok: true }, 200, { 'cache-control': 'no-store' });
+      }
+
+      const existing = await env.DB.prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ?1 AND workspace_id = ?2`
+      )
+        .bind(connId, wsId)
+        .first<WorkerPaymentConnRow>();
+      if (!existing) return jsonResponse({ error: 'Payment connection not found.' }, 404);
+
+      let rawBody: unknown = {};
+      try {
+        rawBody = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+      }
+      const validated = validatePaymentConnectionInput(rawBody, { isCreate: false });
+      if (!validated.ok) return jsonResponse({ error: validated.error }, 400);
+      const d = validated.data;
+      if (d.siteId) {
+        const siteOwned = await env.DB.prepare(
+          'SELECT id FROM analytics_sites WHERE id = ?1 AND workspace_id = ?2'
+        )
+          .bind(d.siteId, wsId)
+          .first<{ id: string }>();
+        if (!siteOwned) {
+          return jsonResponse({ error: 'Selected analytics site does not exist in your workspace.' }, 400);
+        }
+      }
+
+      let nextApiKeyEnc = existing.api_key_encrypted;
+      let nextApiKeyHint = existing.api_key_hint;
+      if (d.clearApiKey) {
+        nextApiKeyEnc = null;
+        nextApiKeyHint = null;
+      } else if (d.apiKey) {
+        nextApiKeyEnc = await encryptAiSecret(d.apiKey, env.BETTER_AUTH_SECRET);
+        nextApiKeyHint = maskAiApiKey(d.apiKey);
+      }
+
+      let nextWebhookEnc = existing.webhook_secret_encrypted;
+      let nextWebhookHint = existing.webhook_secret_hint;
+      if (d.clearWebhookSecret) {
+        nextWebhookEnc = null;
+        nextWebhookHint = null;
+      } else if (d.webhookSecret) {
+        nextWebhookEnc = await encryptAiSecret(d.webhookSecret, env.BETTER_AUTH_SECRET);
+        nextWebhookHint = maskAiApiKey(d.webhookSecret);
+      }
+
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE payment_connections SET
+          project_id = ?1, site_id = ?2, provider = ?3, mode = ?4, label = ?5, product_filter = ?6,
+          api_key_encrypted = ?7, api_key_hint = ?8, webhook_secret_encrypted = ?9, webhook_secret_hint = ?10,
+          updated_at = ?11
+         WHERE id = ?12 AND workspace_id = ?13`
+      )
+        .bind(
+          d.projectId,
+          d.siteId,
+          d.provider,
+          d.mode,
+          d.label,
+          d.productFilter,
+          nextApiKeyEnc,
+          nextApiKeyHint,
+          nextWebhookEnc,
+          nextWebhookHint,
+          now,
+          connId,
+          wsId
+        )
+        .run();
+
+      const updatedRow = (await env.DB.prepare(
+        `SELECT id, workspace_id, project_id, site_id, provider, mode, label, product_filter,
+                api_key_encrypted, api_key_hint, webhook_secret_encrypted, webhook_secret_hint,
+                snapshot_json, last_synced_at, last_error, created_at, updated_at
+         FROM payment_connections WHERE id = ?1 AND workspace_id = ?2`
+      )
+        .bind(connId, wsId)
+        .first<WorkerPaymentConnRow>())!;
+
+      const synced = updatedRow.api_key_encrypted
+        ? await refreshWorkerPaymentConnection(updatedRow)
+        : { row: updatedRow, syncOk: true };
+      if (!synced.syncOk && d.apiKey) {
+        await env.DB.prepare(
+          'UPDATE payment_connections SET api_key_encrypted = ?1, api_key_hint = ?2, last_error = ?3 WHERE id = ?4 AND workspace_id = ?5'
+        )
+          .bind(
+            existing.api_key_encrypted,
+            existing.api_key_hint,
+            synced.error || 'Key verification failed',
+            connId,
+            wsId
+          )
+          .run();
+        return jsonResponse({ error: synced.error || 'API key verification failed.' }, 400);
+      }
+
+      const settings = await getWorkerPaymentSettings(wsId);
+      return jsonResponse(
+        { connection: toPublicWorkerPaymentConn(synced.row, settings.cacheTtlMinutes, false) },
+        200,
+        { 'cache-control': 'no-store' }
+      );
     }
 
     // Delegate all non-API routes to Workers Static Assets (SPA fallback handled by wrangler.jsonc)

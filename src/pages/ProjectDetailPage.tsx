@@ -26,6 +26,7 @@ import {
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { TaskFormModal } from '@/src/components/TaskFormModal';
+import { PaymentRevenueSection } from '@/src/components/PaymentRevenueSection';
 import { ProjectLaunchTab } from '@/src/components/ProjectLaunchTab';
 import { Button, Input, Modal, Select, Surface, Textarea } from '@/src/components/ui';
 import { fetchAnalyticsStats, listAnalyticsSites } from '@/src/lib/analyticsApi';
@@ -528,8 +529,19 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
       {/* Overview Tab */}
       {tab === 'overview' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Key Links */}
+        <div className="space-y-4">
+          <PaymentRevenueSection
+            projectId={project.id}
+            siteId={project.analyticsSiteId ?? null}
+            projects={data.projects ?? []}
+            analyticsSites={analyticsSites}
+            defaultLabel={project.name}
+            timezone={data.timezone}
+            onNotify={notify}
+          />
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Key Links */}
           <Surface className="p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.projects.keyLinks}
@@ -789,6 +801,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               maxLength={4000}
             />
           </Surface>
+          </div>
         </div>
       )}
 

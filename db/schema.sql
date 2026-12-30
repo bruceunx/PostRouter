@@ -376,3 +376,53 @@ CREATE TABLE IF NOT EXISTS analytics_events (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_analytics_events_site_created ON analytics_events(site_id, created_at DESC);
+
+-- Payment gateway cache interval settings (defaults to 120 min / 2 hours)
+CREATE TABLE IF NOT EXISTS workspace_payment_settings (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  cache_ttl_minutes INTEGER NOT NULL DEFAULT 120 CHECK (cache_ttl_minutes >= 0 AND cache_ttl_minutes <= 1440),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- Encrypted per-project / per-site Stripe & Creem gateway connections + cached MRR snapshots
+CREATE TABLE IF NOT EXISTS payment_connections (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  project_id TEXT,
+  site_id TEXT REFERENCES analytics_sites(id) ON DELETE SET NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+  mode TEXT NOT NULL DEFAULT 'live' CHECK (mode IN ('live', 'test')),
+  label TEXT NOT NULL DEFAULT '',
+  product_filter TEXT NOT NULL DEFAULT '',
+  api_key_encrypted TEXT,
+  api_key_hint TEXT,
+  webhook_secret_encrypted TEXT,
+  webhook_secret_hint TEXT,
+  snapshot_json TEXT,
+  last_synced_at TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_payment_connections_workspace ON payment_connections(workspace_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS payment_webhook_subscriptions (
+  id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES payment_connections(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'creem')),
+  external_sub_id TEXT NOT NULL,
+  product_id TEXT NOT NULL DEFAULT '',
+  product_name TEXT NOT NULL DEFAULT '',
+  customer_email TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  interval_unit TEXT NOT NULL DEFAULT 'month',
+  interval_count INTEGER NOT NULL DEFAULT 1,
+  current_period_end TEXT,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (connection_id, external_sub_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_subs_conn ON payment_webhook_subscriptions(connection_id, status);
+

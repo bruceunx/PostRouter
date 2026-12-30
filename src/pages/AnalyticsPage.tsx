@@ -10,6 +10,7 @@ import {
   Clock,
   Code2,
   Copy,
+  CreditCard,
   ExternalLink,
   Eye,
   FolderKanban,
@@ -37,6 +38,12 @@ import {
   type AnalyticsBreakdownItem,
   type AnalyticsSite,
 } from '@/src/lib/analyticsApi';
+import { PaymentRevenueSection } from '@/src/components/PaymentRevenueSection';
+import {
+  formatCurrencyCents,
+  listPaymentConnections,
+  type PaymentConnectionPublic,
+} from '@/src/lib/paymentsApi';
 import { addDaysToDateKey, getTodayDateKey } from '@/src/lib/datePickerUtils';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -185,6 +192,13 @@ export function AnalyticsPage() {
 
   const sites = sitesQuery.data ?? [];
 
+  const paymentsSummaryQuery = useQuery({
+    queryKey: ['payment-connections', 'summary'],
+    queryFn: () => listPaymentConnections({ autoRefresh: false }),
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const projectBySiteId = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
     for (const p of data.projects ?? []) {
@@ -194,6 +208,34 @@ export function AnalyticsPage() {
     }
     return map;
   }, [data.projects]);
+
+  const paymentSummaryBySiteId = useMemo(() => {
+    const map = new Map<string, { mrrCents: number; currency: string; activeSubs: number; count: number }>();
+    const conns: PaymentConnectionPublic[] = paymentsSummaryQuery.data?.connections ?? [];
+    for (const site of sites) {
+      const linkedProj = projectBySiteId.get(site.id);
+      const matched = conns.filter(
+        (c) => c.siteId === site.id || (linkedProj && c.projectId === linkedProj.id)
+      );
+      if (matched.length === 0) continue;
+      let mrrCents = 0;
+      let activeSubs = 0;
+      let currency = 'USD';
+      let hasSnap = false;
+      for (const c of matched) {
+        if (c.snapshot) {
+          hasSnap = true;
+          mrrCents += c.snapshot.mrrCents;
+          activeSubs += c.snapshot.activeSubscribers;
+          currency = c.snapshot.currency || currency;
+        }
+      }
+      if (hasSnap) {
+        map.set(site.id, { mrrCents, currency, activeSubs, count: matched.length });
+      }
+    }
+    return map;
+  }, [paymentsSummaryQuery.data?.connections, sites, projectBySiteId]);
 
   const filteredSites = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -386,6 +428,25 @@ export function AnalyticsPage() {
                           </div>
                         </div>
                       </div>
+
+                      {(() => {
+                        const rev = paymentSummaryBySiteId.get(site.id);
+                        if (!rev) return null;
+                        return (
+                          <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[#E6E4E0] bg-[#FAF9F7] px-3 py-2 text-xs tabular-nums dark:border-[#27272A] dark:bg-[#121215]/80">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-[#52525B] dark:text-[#D4D4D8]">
+                              <CreditCard className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
+                              {t.payments.mrrCardSuffix}
+                            </span>
+                            <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">
+                              {formatCurrencyCents(rev.mrrCents, rev.currency)}{' '}
+                              <span className="font-normal text-[#71717A] dark:text-[#A1A1AA]">
+                                · {rev.activeSubs} {t.payments.subsCardSuffix}
+                              </span>
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 text-xs dark:border-[#27272A]">
@@ -924,6 +985,18 @@ export function AnalyticsSiteDetailPage({ siteId }: { siteId: string }) {
           </div>
         )}
       </Surface>
+
+      {/* Stripe & Creem Revenue + Payment Status */}
+      <PaymentRevenueSection
+        siteId={activeSite.id}
+        projectId={linkedProject?.id ?? null}
+        projects={data.projects ?? []}
+        analyticsSites={sites}
+        visitorsPeriodCount={stats?.summary.visitors}
+        defaultLabel={activeSite.name}
+        timezone={data.timezone}
+        onNotify={notify}
+      />
 
       {/* Breakdown Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

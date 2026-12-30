@@ -837,9 +837,9 @@ export function OverviewPage() {
                   </div>
                   <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
                     {githubStats
-                      ? githubStats.commitsSource === 'graphql'
+                      ? githubStats.commitsSource === 'graphql' || githubStats.commitsSource === 'github_web'
                         ? lang === 'zh'
-                          ? `GraphQL 贡献统计 · 更新于 ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
+                          ? `贡献日历统计 · 更新于 ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
                           : `Contribution calendar · Updated ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
                         : lang === 'zh'
                           ? `基于公开 Push 事件 · 更新于 ${formatDateTimeInTz(githubStats.fetchedAt, data.timezone)}`
@@ -909,7 +909,13 @@ export function OverviewPage() {
                   <div className="p-4 sm:p-5">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       <GitCommitHorizontal className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                      {lang === 'zh' ? '提交 (30 天)' : 'Commits (30d)'}
+                      {githubStats.commitsSource === 'github_web'
+                        ? lang === 'zh'
+                          ? '贡献 (30 天)'
+                          : 'Contributions (30d)'
+                        : lang === 'zh'
+                          ? '提交 (30 天)'
+                          : 'Commits (30d)'}
                     </div>
                     <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                       {formatNumber(githubStats.recentCommits30d)}
@@ -934,9 +940,13 @@ export function OverviewPage() {
                     </div>
                     <div className="mt-1 truncate text-xs text-[#71717A] dark:text-[#71717A]">
                       {githubStats.lastPushAt
-                        ? lang === 'zh'
-                          ? `最近推送 ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
-                          : `Last push ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
+                        ? /^\d{4}-\d{2}-\d{2}$/.test(githubStats.lastPushAt)
+                          ? lang === 'zh'
+                            ? `最近活跃 ${githubStats.lastPushAt}`
+                            : `Last active ${githubStats.lastPushAt}`
+                          : lang === 'zh'
+                            ? `最近推送 ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
+                            : `Last push ${formatDateTimeInTz(githubStats.lastPushAt, data.timezone)}`
                         : lang === 'zh'
                           ? '暂无近期推送记录'
                           : 'No recent push date'}
@@ -945,13 +955,25 @@ export function OverviewPage() {
                   <div className="p-4 sm:p-5">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       <Star className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                      {lang === 'zh' ? '累计 Stars' : 'Total Stars'}
+                      {githubStats.commitsSource === 'github_web'
+                        ? lang === 'zh'
+                          ? '精选 Stars'
+                          : 'Pinned Stars'
+                        : lang === 'zh'
+                          ? '累计 Stars'
+                          : 'Total Stars'}
                     </div>
                     <div className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#18181B] dark:text-[#FAFAFA]">
                       {formatNumber(githubStats.totalStars)}
                     </div>
                     <div className="mt-1 text-xs text-[#71717A] dark:text-[#71717A]">
-                      {lang === 'zh' ? '非 Fork 公开仓库合计' : 'Across non-fork public repos'}
+                      {githubStats.commitsSource === 'github_web'
+                        ? lang === 'zh'
+                          ? '主页精选/热门仓库合计'
+                          : 'Across featured profile repos'
+                        : lang === 'zh'
+                          ? '非 Fork 公开仓库合计'
+                          : 'Across non-fork public repos'}
                     </div>
                   </div>
                   <div className="p-4 sm:p-5">

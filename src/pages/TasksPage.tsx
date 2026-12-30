@@ -41,7 +41,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
   const { data, updateTask, deleteTask, notify } = useWorkspace();
   const [scope, setScope] = useState<'open' | 'finished'>('open');
   const [view, setView] = useState<'table' | 'board'>('table');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'content' | 'personal' | 'admin'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'project' | 'content' | 'personal' | 'admin'>('all');
   const [timeframe, setTimeframe] = useState<TimeframeValue>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'dueAt', desc: false }]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -102,6 +102,9 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
     () =>
       data.tasks.filter((task) => {
         if (categoryFilter === 'all') return true;
+        if (categoryFilter === 'project') {
+          return task.category === 'Build' || task.category === 'Launch';
+        }
         if (categoryFilter === 'content') {
           return (
             task.category === 'Campaign' ||
@@ -408,6 +411,7 @@ export function TasksPage({ initialTaskId }: { initialTaskId?: string } = {}) {
               {(
                 [
                   { id: 'all', label: t.common.all },
+                  { id: 'project', label: t.tasks.filterProject },
                   { id: 'content', label: t.tasks.filterContent },
                   { id: 'personal', label: t.taskCategory['Personal Focus'] },
                   { id: 'admin', label: t.taskCategory.Admin },

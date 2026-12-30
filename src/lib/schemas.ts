@@ -121,9 +121,25 @@ export const DeclarativeSelectorConfigSchema = z.object({
 });
 export type DeclarativeSelectorConfig = z.infer<typeof DeclarativeSelectorConfigSchema>;
 
-// Personal Work & Marketing Task schemas
-export const TaskCategorySchema = z.enum(['Campaign', 'Content Review', 'Compliance', 'Personal Focus', 'Admin']);
+// Personal Work & Project Task schemas
+export const TaskCategorySchema = z.enum([
+  'Build',
+  'Launch',
+  'Campaign',
+  'Content Review',
+  'Compliance',
+  'Personal Focus',
+  'Admin',
+]);
 export type TaskCategory = z.infer<typeof TaskCategorySchema>;
+
+export const PRIMARY_TASK_CATEGORIES: TaskCategory[] = [
+  'Build',
+  'Launch',
+  'Campaign',
+  'Personal Focus',
+  'Admin',
+];
 
 export const TaskStatusSchema = z.enum(['todo', 'in_progress', 'done']);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;

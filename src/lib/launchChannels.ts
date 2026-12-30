@@ -77,6 +77,16 @@ export const DEFAULT_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     noteZh: '独立开发者分享社区，适合发开发故事并收集真实反馈',
     isDefault: true,
   },
+  {
+    key: 'gumroad',
+    name: 'Gumroad',
+    url: 'https://app.gumroad.com/products/new',
+    category: 'marketplace',
+    region: 'global',
+    noteEn: 'Sell one-time licenses, digital downloads, and software directly',
+    noteZh: '适合直接售卖软件买断授权、数字安装包与电子产品',
+    isDefault: true,
+  },
 ];
 
 export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
@@ -224,6 +234,15 @@ export const SUGGESTED_LAUNCH_TEMPLATES: LaunchPlatformTemplate[] = [
     region: 'global',
     noteEn: 'Official macOS and iOS App Store Connect distribution',
     noteZh: 'macOS / iOS 应用官方商店上架与版本发布',
+  },
+  {
+    key: 'gumroad',
+    name: 'Gumroad',
+    url: 'https://app.gumroad.com/products/new',
+    category: 'marketplace',
+    region: 'global',
+    noteEn: 'Sell one-time licenses, digital downloads, and software directly',
+    noteZh: '适合直接售卖软件买断授权、数字安装包与电子产品',
   },
 
   // China Launch Channels

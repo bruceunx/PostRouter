@@ -127,11 +127,13 @@ const en = {
     done: 'Done',
   } as Record<TaskStatus, string>,
   taskCategory: {
-    Campaign: 'Content Creation',
+    Build: 'Product & Dev',
+    Launch: 'Launch & Growth',
+    Campaign: 'Content',
     'Content Review': 'Content Review',
     Compliance: 'Compliance Check',
     'Personal Focus': 'Personal',
-    Admin: 'Other',
+    Admin: 'Ops & Admin',
   } as Record<TaskCategory, string>,
   taskPriority: {
     high: 'high',
@@ -358,6 +360,7 @@ const en = {
     emptyFinished: 'No finished tasks match the current filters.',
     filterLastWeek: 'Last week',
     filterLastMonth: 'Last month',
+    filterProject: 'Project',
     filterContent: 'Content',
   },
   feed: {
@@ -1073,11 +1076,13 @@ const zh: Dict = {
     done: '已完成',
   },
   taskCategory: {
+    Build: '产品研发',
+    Launch: '发布推广',
     Campaign: '内容创作',
     'Content Review': '内容审核',
     Compliance: '合规检查',
     'Personal Focus': '个人事务',
-    Admin: '其他',
+    Admin: '运营 / 其他',
   },
   taskPriority: {
     high: '高',
@@ -1304,6 +1309,7 @@ const zh: Dict = {
     emptyFinished: '当前筛选条件下暂无已完成任务。',
     filterLastWeek: '上周',
     filterLastMonth: '上月',
+    filterProject: '项目',
     filterContent: '内容',
   },
   feed: {

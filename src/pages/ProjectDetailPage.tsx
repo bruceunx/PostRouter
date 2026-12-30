@@ -328,7 +328,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     addTask({
       title,
       notes: '',
-      category: 'Campaign',
+      category: 'Build',
       status: 'todo',
       priority: 'medium',
       dueAt: null,
@@ -1269,7 +1269,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         }}
         editingTask={editingTask}
         defaultProjectId={project.id}
-        defaultCategory="Campaign"
+        defaultCategory="Build"
       />
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  PRIMARY_TASK_CATEGORIES,
   type TaskCategory,
   type TaskPriority,
   type TaskRepeatFrequency,
@@ -273,11 +274,14 @@ export function TaskFormModal({
               value={category}
               onChange={(e) => setCategory(e.target.value as TaskCategory)}
             >
-              <option value="Personal Focus">{t.taskCategory['Personal Focus']}</option>
-              <option value="Campaign">{t.taskCategory.Campaign}</option>
-              <option value="Content Review">{t.taskCategory['Content Review']}</option>
-              <option value="Compliance">{t.taskCategory.Compliance}</option>
-              <option value="Admin">{t.taskCategory.Admin}</option>
+              {PRIMARY_TASK_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {t.taskCategory[cat]}
+                </option>
+              ))}
+              {!PRIMARY_TASK_CATEGORIES.includes(category) && (
+                <option value={category}>{t.taskCategory[category]}</option>
+              )}
             </Select>
           </div>
           <div>

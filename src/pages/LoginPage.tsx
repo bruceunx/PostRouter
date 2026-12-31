@@ -29,7 +29,7 @@ export function LoginPage() {
       search.redirect && search.redirect.startsWith('/') && !search.redirect.startsWith('//')
         ? search.redirect
         : '/dashboard';
-    navigate({ to: target, replace: true });
+    navigate({ href: target, replace: true });
   };
 
   const handleSubmit = async (e: FormEvent) => {

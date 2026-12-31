@@ -153,8 +153,8 @@ export function TodayTasksNotification() {
     const overduePosts: NotifiedPostEntry[] = [];
     const todayPosts: NotifiedPostEntry[] = [];
 
-    for (const task of data.tasks) {
-      if (task.status === 'done') continue;
+    for (const task of data.tasks ?? []) {
+      if (!task || task.status === 'done') continue;
       const effectiveDueAt = resolveEffectiveTaskDueAt(task, data.timezone, now);
       if (!effectiveDueAt) continue;
       const parsed = new Date(effectiveDueAt);
@@ -180,10 +180,10 @@ export function TodayTasksNotification() {
       }
     }
 
-    for (const post of data.posts) {
-      if (post.status === 'archived') continue;
-      for (const variant of post.variants) {
-        if (EXCLUDED_POST_STATUSES.has(variant.status)) continue;
+    for (const post of data.posts ?? []) {
+      if (!post || post.status === 'archived') continue;
+      for (const variant of post.variants ?? []) {
+        if (!variant || !PLATFORM_SPECS[variant.platform] || EXCLUDED_POST_STATUSES.has(variant.status)) continue;
         const effectiveSchedule = getEffectiveVariantSchedule(variant, post);
         if (!effectiveSchedule) continue;
         const parsed = new Date(effectiveSchedule);
@@ -372,6 +372,7 @@ export function TodayTasksNotification() {
   const renderPostEntry = (entry: NotifiedPostEntry) => {
     const { post, variant, scheduledAt, isOverdue } = entry;
     const spec = PLATFORM_SPECS[variant.platform];
+    if (!spec) return null;
     const timeText = isOverdue
       ? formatDateTimeInTz(scheduledAt, data.timezone)
       : formatTimeInTz(scheduledAt, data.timezone);

@@ -91,10 +91,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     '/settings': t.nav.settings,
   };
 
+  const safeDecodeSegment = (raw: string): string => {
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  };
   const isProjectDetail = pathname.startsWith('/projects/') && pathname.length > '/projects/'.length;
   const isAnalyticsDetail = pathname.startsWith('/analytics/') && pathname.length > '/analytics/'.length;
-  const activeProjectId = isProjectDetail ? decodeURIComponent(pathname.slice('/projects/'.length).split('/')[0] || '') : '';
-  const activeAnalyticsSiteId = isAnalyticsDetail ? decodeURIComponent(pathname.slice('/analytics/'.length).split('/')[0] || '') : '';
+  const activeProjectId = isProjectDetail ? safeDecodeSegment(pathname.slice('/projects/'.length).split('/')[0] || '') : '';
+  const activeAnalyticsSiteId = isAnalyticsDetail ? safeDecodeSegment(pathname.slice('/analytics/'.length).split('/')[0] || '') : '';
 
   const analyticsSitesQuery = useQuery({
     queryKey: ['analytics-sites'],

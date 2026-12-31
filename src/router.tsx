@@ -15,6 +15,7 @@ import { isAuthenticated } from './lib/auth';
 import { attemptStaleChunkReload, isStaleChunkError } from './lib/chunkRecovery';
 import { useI18n } from './lib/i18n';
 import { type Platform, PlatformSchema } from './lib/schemas';
+import { clearWorkspaceCaches } from './lib/workspaceStore';
 
 function lazyPageComponent<
   TModule extends Record<string, unknown>,
@@ -284,7 +285,9 @@ function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
   useEffect(() => {
     if (isStaleChunkError(error)) {
       attemptStaleChunkReload();
+      return;
     }
+    console.error('[PostRouter] Route error:', error);
   }, [error]);
 
   return (
@@ -302,7 +305,10 @@ function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
         <div className="mt-5 flex items-center justify-center gap-2">
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              clearWorkspaceCaches();
+              window.location.reload();
+            }}
             className="inline-flex h-9 items-center justify-center rounded-lg bg-[#C94B26] px-4 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] cursor-pointer dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
           >
             {t.login.reloadPage}

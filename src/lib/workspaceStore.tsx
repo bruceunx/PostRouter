@@ -62,28 +62,104 @@ interface CachedWorkspaceEnvelope {
   state: WorkspaceState;
 }
 
+function isSafeTimezone(tz: unknown): tz is string {
+  if (typeof tz !== 'string' || !tz.trim()) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz.trim() }).format(new Date(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeWorkspaceState(
+  raw: Record<string, unknown>,
+  fallback?: WorkspaceState
+): WorkspaceState {
+  const validPlatforms = new Set<string>(PLATFORM_VALUES);
+  const safeArray = <T,>(value: unknown): T[] =>
+    Array.isArray(value) ? value.filter((item): item is T => Boolean(item) && typeof item === 'object') : [];
+
+  const posts = safeArray<MasterPost>(raw.posts).map((post) => ({
+    ...post,
+    variants: safeArray<PostVariant>(post.variants)
+      .filter((v) => typeof v.platform === 'string' && validPlatforms.has(v.platform))
+      .map((v) => ({
+        ...v,
+        mediaAssetIds: Array.isArray(v.mediaAssetIds)
+          ? v.mediaAssetIds.filter((id): id is string => typeof id === 'string')
+          : [],
+        hashtags: Array.isArray(v.hashtags)
+          ? v.hashtags.filter((tag): tag is string => typeof tag === 'string')
+          : [],
+      })),
+  }));
+
+  const modeRaw = raw.mode;
+  const mode: WorkspaceMode =
+    modeRaw === 'unified' || modeRaw === 'marketing' || modeRaw === 'personal'
+      ? modeRaw
+      : fallback?.mode ?? 'unified';
+
+  return {
+    ...(fallback ?? {}),
+    ...(raw as unknown as WorkspaceState),
+    workspaceName: typeof raw.workspaceName === 'string' ? raw.workspaceName : fallback?.workspaceName ?? '',
+    ownerName: typeof raw.ownerName === 'string' ? raw.ownerName : fallback?.ownerName ?? '',
+    ownerRole: typeof raw.ownerRole === 'string' ? raw.ownerRole : fallback?.ownerRole ?? '',
+    timezone: isSafeTimezone(raw.timezone) ? raw.timezone.trim() : fallback?.timezone ?? 'UTC',
+    githubUsername: typeof raw.githubUsername === 'string' ? raw.githubUsername : fallback?.githubUsername ?? '',
+    mode,
+    accounts: safeArray<SocialAccount>(raw.accounts).filter(
+      (a) => typeof a.platform === 'string' && validPlatforms.has(a.platform)
+    ),
+    media: safeArray<MediaAsset>(raw.media),
+    posts,
+    syncedPosts: safeArray<SyncedExternalPost>(raw.syncedPosts).filter(
+      (p) => typeof p.platform === 'string' && validPlatforms.has(p.platform)
+    ),
+    projects: safeArray<ProjectItem>(raw.projects),
+    materials: safeArray<SavedMaterial>(raw.materials),
+    tasks: safeArray<WorkTask>(raw.tasks),
+    events: safeArray<PublishEvent>(raw.events),
+    selectorConfigs: safeArray(raw.selectorConfigs),
+    apiKeys: safeArray(raw.apiKeys),
+    handoffs: safeArray<HandoffTokenRecord>(raw.handoffs),
+    ...(Array.isArray(raw.feedSubscriptions)
+      ? { feedSubscriptions: safeArray<FeedSubscriptionConfig>(raw.feedSubscriptions) }
+      : {}),
+    ...(Array.isArray(raw.feedItems)
+      ? { feedItems: safeArray<FeedArticleItem>(raw.feedItems) }
+      : {}),
+  };
+}
+
 function readCachedWorkspace(userId: string | null): CachedWorkspaceEnvelope | null {
   if (!userId || typeof window === 'undefined') return null;
+  const cacheKey = `${WORKSPACE_CACHE_PREFIX}${userId}`;
   try {
-    const raw = window.localStorage.getItem(`${WORKSPACE_CACHE_PREFIX}${userId}`);
+    const raw = window.localStorage.getItem(cacheKey);
     if (!raw || raw.length > MAX_WORKSPACE_CACHE_CHARS) return null;
     const parsed = JSON.parse(raw) as Partial<CachedWorkspaceEnvelope>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.state || typeof parsed.state !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || !parsed.state || typeof parsed.state !== 'object' || Array.isArray(parsed.state)) {
+      window.localStorage.removeItem(cacheKey);
       return null;
     }
-    const state = parsed.state as WorkspaceState;
-    if (!Array.isArray(state.posts) || !Array.isArray(state.tasks)) {
+    const rawState = parsed.state as unknown as Record<string, unknown>;
+    if (!Array.isArray(rawState.posts) || !Array.isArray(rawState.tasks)) {
+      window.localStorage.removeItem(cacheKey);
       return null;
     }
     return {
       savedAt: typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0,
-      state: {
-        ...state,
-        projects: Array.isArray(state.projects) ? state.projects : [],
-        materials: Array.isArray(state.materials) ? state.materials : [],
-      },
+      state: normalizeWorkspaceState(rawState),
     };
   } catch {
+    try {
+      window.localStorage.removeItem(cacheKey);
+    } catch {
+      // ignore storage errors
+    }
     return null;
   }
 }
@@ -183,6 +259,11 @@ function readPendingCaptures(): PendingCapture[] {
         (item as PendingCapture).createdAt > cutoff
     );
   } catch {
+    try {
+      window.localStorage.removeItem(PENDING_CAPTURES_KEY);
+    } catch {
+      // ignore storage errors
+    }
     return [];
   }
 }
@@ -560,12 +641,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         throw new Error(res.error || 'Failed to load workspace.');
       }
       let nextState: WorkspaceState;
-      if (res.state) {
-        nextState = {
-          ...res.state,
-          projects: Array.isArray(res.state.projects) ? res.state.projects : [],
-          materials: Array.isArray(res.state.materials) ? res.state.materials : [],
-        };
+      if (res.state && typeof res.state === 'object' && !Array.isArray(res.state)) {
+        nextState = normalizeWorkspaceState(res.state as unknown as Record<string, unknown>, emptyFallback);
       } else if (res.isDemo) {
         nextState = createSeedWorkspace();
         void saveWorkspaceSnapshot(nextState);

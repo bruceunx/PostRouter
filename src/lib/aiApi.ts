@@ -39,6 +39,7 @@ export interface AiAssistRequestPayload {
   titleLimit?: number | null;
   bodyLimit?: number | null;
   hashtags?: string[];
+  sourceContext?: string;
 }
 
 export type AiAssistResponse =

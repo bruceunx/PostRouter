@@ -14,7 +14,12 @@ import {
   subMonths,
 } from 'date-fns';
 import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
-import { type Platform, PLATFORM_SPECS, VARIANT_STATUS_TONE } from '@/src/lib/schemas';
+import {
+  getEffectiveVariantSchedule,
+  type Platform,
+  PLATFORM_SPECS,
+  VARIANT_STATUS_TONE,
+} from '@/src/lib/schemas';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
 import {
@@ -77,13 +82,14 @@ export function CalendarPage() {
       for (const post of data.posts) {
         if (post.status === 'archived') continue;
         for (const v of post.variants) {
-          if (!v.scheduledAt) continue;
-          const d = parseISO(v.scheduledAt);
+          const effectiveSchedule = getEffectiveVariantSchedule(v, post);
+          if (!effectiveSchedule) continue;
+          const d = parseISO(effectiveSchedule);
           out.push({
             id: v.id,
             kind: 'variant',
             date: d,
-            iso: v.scheduledAt,
+            iso: effectiveSchedule,
             title: v.title || post.title,
             meta: lang === 'zh' ? PLATFORM_SPECS[v.platform].nativeName : PLATFORM_SPECS[v.platform].shortName,
             toneClass: VARIANT_STATUS_TONE[v.status],

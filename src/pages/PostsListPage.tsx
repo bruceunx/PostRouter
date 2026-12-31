@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-table';
 import { ArrowUpDown, Download, Plus, Search } from 'lucide-react';
 import {
+  getEffectiveVariantSchedule,
   PLATFORM_SPECS,
   type MasterPost,
   VARIANT_STATUS_LABEL,
@@ -45,7 +46,7 @@ function getDerivedPostStatus(
   if (variants.some((v) => ['ready', 'reminded', 'opened', 'filled'].includes(v.status))) {
     return { label: t.common.active, className: 'text-[#C94B26] dark:text-[#F07C56]' };
   }
-  if (variants.some((v) => Boolean(v.scheduledAt))) {
+  if (variants.some((v) => Boolean(getEffectiveVariantSchedule(v, post)))) {
     return {
       label: lang === 'zh' ? '已排期' : 'Scheduled',
       className: 'text-[#B45309] dark:text-[#FBBF24]',

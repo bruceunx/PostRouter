@@ -12,7 +12,6 @@ import {
   Code2,
   Download,
   ImagePlus,
-  Languages,
   Link2,
   Loader2,
   Plus,
@@ -29,6 +28,7 @@ import {
   CHINA_PLATFORMS,
   countChars,
   formatWeChatHtml,
+  getEffectiveVariantSchedule,
   getVariantBodyMetrics,
   GLOBAL_PLATFORMS,
   PLATFORM_SPECS,
@@ -46,6 +46,7 @@ import { Button, EmptyState, Input, LoadingSkeleton, Modal, SafeImage, Select, S
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
 import { Pagination, usePagination } from '@/src/components/Pagination';
+import { buildSourceContextText, SourceContextPanel } from '@/src/components/SourceContextPanel';
 
 function isoToLocalInput(iso?: string | null): string {
   if (!iso) return '';
@@ -53,6 +54,14 @@ function isoToLocalInput(iso?: string | null): string {
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function defaultTomorrowNineAmLocal(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
 }
 
 export function PostEditorPage({
@@ -109,6 +118,9 @@ export function PostEditorPage({
   ]);
   const [confirmDeletePostOpen, setConfirmDeletePostOpen] = useState(false);
   const [pendingDeleteVariantId, setPendingDeleteVariantId] = useState<string | null>(null);
+  const [newSourceMaterialIds, setNewSourceMaterialIds] = useState<string[]>([]);
+  const [newSourceFeedIds, setNewSourceFeedIds] = useState<string[]>([]);
+  const [newIdeaNotes, setNewIdeaNotes] = useState('');
 
   // Create New Post form powered by @tanstack/react-form
   const newPostForm = useForm({
@@ -120,20 +132,43 @@ export function PostEditorPage({
       primaryUrl: '',
       aiGenerated: false,
       aiDisclosureNote: '',
-      scheduledLocal: '',
+      scheduledLocal: defaultTomorrowNineAmLocal(),
     },
     onSubmit: async ({ value }) => {
-      if (!value.title.trim()) {
-        notify('Please enter a post title', 'error');
-        return;
-      }
+      const explicitTitle = value.title.trim();
+      const firstBodyLine = value.body
+        .split(/\r?\n/)
+        .map((line) => line.trim().replace(/^#+\s*/, ''))
+        .find(Boolean);
+      const firstMaterialTitle =
+        newSourceMaterialIds.length > 0
+          ? (data.materials ?? []).find((m) => m.id === newSourceMaterialIds[0])?.title.trim()
+          : '';
+      const firstFeedTitle =
+        newSourceFeedIds.length > 0
+          ? (data.feedItems ?? []).find((f) => f.id === newSourceFeedIds[0])?.title.trim()
+          : '';
+      const firstIdeaLine = newIdeaNotes
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean);
+      const resolvedTitle = (
+        explicitTitle ||
+        firstBodyLine ||
+        firstMaterialTitle ||
+        firstFeedTitle ||
+        firstIdeaLine ||
+        value.campaign.trim() ||
+        (lang === 'zh' ? '未命名草稿' : 'Untitled Draft')
+      ).slice(0, 160);
+
       const tags = value.tagsText
         .split(',')
         .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
       const created = createPost(
         {
-          title: value.title.trim(),
+          title: resolvedTitle,
           campaign: value.campaign.trim(),
           projectId: sourceProject?.id ?? sourceMaterial?.projectId ?? null,
           body: value.body.trim(),
@@ -143,6 +178,9 @@ export function PostEditorPage({
           aiDisclosureNote: value.aiDisclosureNote.trim(),
           status: 'draft',
           scheduledAt: value.scheduledLocal ? new Date(value.scheduledLocal).toISOString() : null,
+          sourceMaterialIds: newSourceMaterialIds.length > 0 ? newSourceMaterialIds : undefined,
+          sourceFeedIds: newSourceFeedIds.length > 0 ? newSourceFeedIds : undefined,
+          ideaNotes: newIdeaNotes.trim() || undefined,
         },
         selectedPlatformsForNew.length > 0 ? selectedPlatformsForNew : ['x']
       );
@@ -153,12 +191,14 @@ export function PostEditorPage({
   useEffect(() => {
     if (!sourceMaterial || appliedMaterialRef.current === sourceMaterial.id) return;
     appliedMaterialRef.current = sourceMaterial.id;
-    const bodyText = sourceMaterial.notes?.trim()
-      ? `${sourceMaterial.notes.trim()}\n\n${sourceMaterial.content || sourceMaterial.excerpt}`.trim()
-      : (sourceMaterial.content || sourceMaterial.excerpt || '').trim();
+    setNewSourceMaterialIds((prev) =>
+      prev.includes(sourceMaterial.id) ? prev : [...prev, sourceMaterial.id]
+    );
     newPostForm.setFieldValue('title', sourceMaterial.title.slice(0, 160));
-    newPostForm.setFieldValue('body', bodyText);
     newPostForm.setFieldValue('primaryUrl', sourceMaterial.sourceUrl);
+    if (sourceMaterial.notes?.trim()) {
+      setNewIdeaNotes((prev) => (prev.trim() ? prev : sourceMaterial.notes.trim()));
+    }
     if (sourceMaterial.tags.length > 0) {
       newPostForm.setFieldValue('tagsText', sourceMaterial.tags.join(', '));
     }
@@ -196,9 +236,15 @@ export function PostEditorPage({
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
   const [aiInstruction, setAiInstruction] = useState('');
-  const [aiTargetLang, setAiTargetLang] = useState(() =>
-    lang === 'zh' ? 'English' : 'Simplified Chinese (简体中文)'
+  const [aiGenerateLang, setAiGenerateLang] = useState(() =>
+    lang === 'zh' ? 'Simplified Chinese (简体中文)' : 'English'
   );
+  const [platformLangs, setPlatformLangs] = useState<Partial<Record<Platform, string>>>({});
+  const getPlatformPolishLang = (platform: Platform) =>
+    platformLangs[platform] ??
+    (PLATFORM_SPECS[platform].region === 'china'
+      ? 'Simplified Chinese (简体中文)'
+      : 'English');
   const [aiLoadingAction, setAiLoadingAction] = useState<AiAssistAction | null>(null);
   const { settings: aiSettings } = useAiSettings();
   const [newFormUndo, setNewFormUndo] = useState<{
@@ -212,6 +258,34 @@ export function PostEditorPage({
     body: string;
     hashtags: string[];
   } | null>(null);
+  const [masterAiLoading, setMasterAiLoading] = useState<AiAssistAction | null>(null);
+  const [masterUndo, setMasterUndo] = useState<{
+    title: string;
+    body: string;
+    tags: string[];
+  } | null>(null);
+  const [polishAllProgress, setPolishAllProgress] = useState<{
+    current: number;
+    total: number;
+    platform: Platform;
+  } | null>(null);
+
+  const newSourceContextText = useMemo(() => {
+    const matSet = new Set(newSourceMaterialIds);
+    const feedSet = new Set(newSourceFeedIds);
+    const mats = (data.materials ?? []).filter((m) => matSet.has(m.id));
+    const feeds = (data.feedItems ?? []).filter((f) => feedSet.has(f.id));
+    return buildSourceContextText(mats, feeds, newIdeaNotes);
+  }, [data.feedItems, data.materials, newIdeaNotes, newSourceFeedIds, newSourceMaterialIds]);
+
+  const existingSourceContextText = useMemo(() => {
+    if (!existingPost) return '';
+    const matSet = new Set(existingPost.sourceMaterialIds ?? []);
+    const feedSet = new Set(existingPost.sourceFeedIds ?? []);
+    const mats = (data.materials ?? []).filter((m) => matSet.has(m.id));
+    const feeds = (data.feedItems ?? []).filter((f) => feedSet.has(f.id));
+    return buildSourceContextText(mats, feeds, existingPost.ideaNotes ?? '');
+  }, [data.feedItems, data.materials, existingPost]);
 
   useEffect(() => {
     let active = true;
@@ -443,36 +517,40 @@ export function PostEditorPage({
     [filteredPickerMedia, mediaPickerPagination.endIndex, mediaPickerPagination.startIndex]
   );
 
-  const handleNewFormAiAssist = async (action: 'generate' | 'rewrite' | 'translate') => {
+  const handleNewFormGenerate = async () => {
     if (aiLoadingAction) return;
     const values = newPostForm.state.values;
     const title = values.title.trim();
+    const campaign = values.campaign.trim();
     const body = values.body.trim();
     const instruction = aiInstruction.trim();
+    const sourceContext = [
+      campaign ? `Topic: ${campaign}` : '',
+      newSourceContextText,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 12000);
     const hashtags = values.tagsText
       .split(',')
       .map((tag) => tag.trim().replace(/^#/, ''))
       .filter(Boolean);
 
-    if (action === 'generate') {
-      if (!title && !body && !instruction) {
-        notify(t.ai.needInputNotice, 'warning');
-        return;
-      }
-    } else if (!title && !body) {
+    if (!title && !campaign && !body && !instruction && !sourceContext) {
       notify(t.ai.needInputNotice, 'warning');
       return;
     }
 
-    setAiLoadingAction(action);
+    setAiLoadingAction('generate');
     const res = await requestAiAssist({
-      action,
-      title,
+      action: 'generate',
+      title: title || campaign,
       body,
       instruction,
-      targetLanguage: action === 'translate' ? aiTargetLang : '',
+      targetLanguage: aiGenerateLang,
       platform: 'general',
       hashtags,
+      sourceContext: sourceContext || undefined,
     });
     setAiLoadingAction(null);
 
@@ -495,7 +573,7 @@ export function PostEditorPage({
     if (res.hashtags.length > 0) {
       newPostForm.setFieldValue('tagsText', res.hashtags.join(', '));
     }
-    notify(action === 'translate' ? t.ai.translatedNotice : t.ai.applied, 'success');
+    notify(t.ai.applied, 'success');
   };
 
   // New Post creation screen
@@ -554,13 +632,12 @@ export function PostEditorPage({
               {(field) => (
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                    {t.editor.masterTitle}
+                    {t.editor.masterTitleOptional}
                   </label>
                   <Input
                     value={field.state.value}
                     onChange={(e) => field.handleChange(e.target.value)}
-                    placeholder={lang === 'zh' ? '例如：Q1 跨境内容创作者工作流指南' : 'e.g. Q1 Cross-Border Creator Playbook'}
-                    required
+                    placeholder={lang === 'zh' ? '留空将根据正文或素材自动生成' : 'Optional — auto-filled or generated from content'}
                   />
                 </div>
               )}
@@ -571,7 +648,7 @@ export function PostEditorPage({
                 {(field) => (
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]">
-                      {t.editor.campaign}
+                      {t.editor.campaignOptional}
                     </label>
                     <Input
                       value={field.state.value}
@@ -600,13 +677,26 @@ export function PostEditorPage({
               </newPostForm.Field>
             </div>
 
+            <SourceContextPanel
+              materials={data.materials ?? []}
+              feedItems={data.feedItems ?? []}
+              selectedMaterialIds={newSourceMaterialIds}
+              selectedFeedIds={newSourceFeedIds}
+              ideaNotes={newIdeaNotes}
+              onChangeMaterialIds={setNewSourceMaterialIds}
+              onChangeFeedIds={setNewSourceFeedIds}
+              onChangeIdeaNotes={setNewIdeaNotes}
+            />
+
             <div className="rounded-lg border border-[#E6E4E0] bg-[#FAFAFA] p-3.5 space-y-2.5 dark:border-[#27272A] dark:bg-[#121215]/70">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Wand2 className="h-3.5 w-3.5 shrink-0 text-[#C94B26] dark:text-[#F07C56]" />
                   <span className="font-semibold text-[#18181B] dark:text-[#FAFAFA]">{t.ai.title}</span>
                   <span className="text-[#71717A] dark:text-[#A1A1AA]">
-                    {aiSettings.configured ? `${t.ai.subtitle} · ${aiSettings.model}` : t.ai.subtitle}
+                    {aiSettings.configured
+                      ? `${t.ai.generalSubtitle} · ${aiSettings.model}`
+                      : t.ai.generalSubtitle}
                   </span>
                   {!aiSettings.configured && (
                     <Link
@@ -643,40 +733,10 @@ export function PostEditorPage({
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={aiLoadingAction !== null}
-                    onClick={() => void handleNewFormAiAssist('generate')}
-                  >
-                    {aiLoadingAction === 'generate' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Wand2 className="h-3.5 w-3.5" />
-                    )}
-                    {aiLoadingAction === 'generate' ? t.ai.working : t.ai.generate}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={aiLoadingAction !== null}
-                    onClick={() => void handleNewFormAiAssist('rewrite')}
-                  >
-                    {aiLoadingAction === 'rewrite' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Wand2 className="h-3.5 w-3.5" />
-                    )}
-                    {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
-                  </Button>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
                   <Select
-                    aria-label={t.ai.targetLangLabel}
-                    value={aiTargetLang}
-                    onChange={(e) => setAiTargetLang(e.target.value)}
+                    aria-label={t.ai.outputLangLabel}
+                    value={aiGenerateLang}
+                    onChange={(e) => setAiGenerateLang(e.target.value)}
                     className="h-8 py-1 text-xs"
                   >
                     {TARGET_LANGUAGES.map((opt) => (
@@ -685,20 +745,41 @@ export function PostEditorPage({
                       </option>
                     ))}
                   </Select>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={aiLoadingAction !== null}
-                    onClick={() => void handleNewFormAiAssist('translate')}
+                  <newPostForm.Subscribe
+                    selector={(state) => ({
+                      title: state.values.title,
+                      campaign: state.values.campaign,
+                      body: state.values.body,
+                    })}
                   >
-                    {aiLoadingAction === 'translate' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Languages className="h-3.5 w-3.5" />
-                    )}
-                    {aiLoadingAction === 'translate' ? t.ai.working : t.ai.translate}
-                  </Button>
+                    {({ title, campaign, body }) => {
+                      const canGenerate = Boolean(
+                        title.trim() ||
+                          campaign.trim() ||
+                          body.trim() ||
+                          aiInstruction.trim() ||
+                          newSourceMaterialIds.length > 0 ||
+                          newSourceFeedIds.length > 0 ||
+                          newIdeaNotes.trim()
+                      );
+                      return (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={aiLoadingAction !== null || !canGenerate}
+                          onClick={() => void handleNewFormGenerate()}
+                        >
+                          {aiLoadingAction === 'generate' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Wand2 className="h-3.5 w-3.5" />
+                          )}
+                          {aiLoadingAction === 'generate' ? t.ai.working : t.ai.generate}
+                        </Button>
+                      );
+                    }}
+                  </newPostForm.Subscribe>
                 </div>
               </div>
             </div>
@@ -818,9 +899,13 @@ export function PostEditorPage({
               <Link to="/posts">
                 <Button variant="secondary">{t.common.cancel}</Button>
               </Link>
-              <Button type="submit" variant="primary">
-                {t.editor.createAndAdapt}
-              </Button>
+              <newPostForm.Subscribe selector={(state) => state.values.body}>
+                {(body) => (
+                  <Button type="submit" variant="primary" disabled={!body.trim()}>
+                    {t.editor.createAndAdapt}
+                  </Button>
+                )}
+              </newPostForm.Subscribe>
             </div>
           </form>
         </Surface>
@@ -1115,34 +1200,79 @@ export function PostEditorPage({
     notify(`${spec.name} variant marked Ready`, 'success');
   };
 
-  const handleVariantAiAssist = async (action: AiAssistAction) => {
-    if (!activeVariant || !spec || aiLoadingAction) return;
-    const hasSeparateTitle = spec.titleLimit !== null || activeVariant.platform === 'linkedin';
-    const titleInput = (activeVariant.title || existingPost.title).trim();
-    const bodyInput = (activeVariant.body || existingPost.body).trim();
+  const handleMasterPolish = async () => {
+    if (masterAiLoading || polishAllProgress) return;
+    const titleInput = existingPost.title.trim();
+    const campaignInput = existingPost.campaign.trim();
+    const bodyInput = existingPost.body.trim();
+    const sourceContext = [
+      campaignInput ? `Topic: ${campaignInput}` : '',
+      existingSourceContextText,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 12000);
     const instruction = aiInstruction.trim();
 
-    if (action === 'generate') {
-      if (!titleInput && !bodyInput && !instruction) {
-        notify(t.ai.needInputNotice, 'warning');
-        return;
-      }
-    } else if (!bodyInput && !(hasSeparateTitle && titleInput)) {
+    if (!titleInput && !bodyInput) {
       notify(t.ai.needInputNotice, 'warning');
       return;
     }
 
-    setAiLoadingAction(action);
+    setMasterAiLoading('rewrite');
     const res = await requestAiAssist({
-      action,
+      action: 'rewrite',
+      title: titleInput,
+      body: bodyInput,
+      instruction,
+      platform: 'general',
+      hashtags: existingPost.tags,
+      sourceContext: sourceContext || undefined,
+    });
+    setMasterAiLoading(null);
+
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+
+    setMasterUndo({
+      title: existingPost.title,
+      body: existingPost.body,
+      tags: [...existingPost.tags],
+    });
+    const patch: { title?: string; body?: string; tags?: string[] } = {};
+    if (res.title) patch.title = res.title;
+    if (res.body) patch.body = res.body;
+    if (res.hashtags.length > 0) patch.tags = res.hashtags;
+    updatePost(existingPost.id, patch);
+    notify(t.ai.applied, 'success');
+  };
+
+  const handleVariantPolish = async () => {
+    if (!activeVariant || !spec || aiLoadingAction || polishAllProgress) return;
+    const hasSeparateTitle = spec.titleLimit !== null || activeVariant.platform === 'linkedin';
+    const titleInput = (activeVariant.title || existingPost.title).trim();
+    const bodyInput = (activeVariant.body || existingPost.body).trim();
+    const instruction = aiInstruction.trim();
+    const sourceContext = existingSourceContextText;
+
+    if (!bodyInput && !titleInput) {
+      notify(t.ai.needInputNotice, 'warning');
+      return;
+    }
+
+    setAiLoadingAction('rewrite');
+    const res = await requestAiAssist({
+      action: 'rewrite',
       title: hasSeparateTitle
         ? titleInput
-        : action === 'generate' && !bodyInput
+        : !bodyInput
           ? titleInput
           : '',
       body: bodyInput,
       instruction,
-      targetLanguage: action === 'translate' ? aiTargetLang : '',
+      targetLanguage: getPlatformPolishLang(activeVariant.platform),
       platform: activeVariant.platform,
       titleLimit: hasSeparateTitle ? spec.titleLimit : null,
       bodyLimit:
@@ -1151,6 +1281,7 @@ export function PostEditorPage({
           : spec.bodyLimit,
       hashtags:
         activeVariant.hashtags.length > 0 ? activeVariant.hashtags : existingPost.tags,
+      sourceContext: sourceContext || undefined,
     });
     setAiLoadingAction(null);
 
@@ -1181,7 +1312,104 @@ export function PostEditorPage({
       patch.hashtags = res.hashtags;
     }
     updateVariant(existingPost.id, activeVariant.id, patch);
-    notify(action === 'translate' ? t.ai.translatedNotice : t.ai.applied, 'success');
+    notify(t.ai.applied, 'success');
+  };
+
+  const handlePolishAllVariants = async () => {
+    if (polishAllProgress || aiLoadingAction || masterAiLoading) return;
+    const targets = existingPost.variants.filter(
+      (v) => v.status !== 'published' && v.status !== 'skipped'
+    );
+    if (targets.length === 0) {
+      notify(t.ai.polishAllNone, 'neutral');
+      return;
+    }
+    const masterTitle = existingPost.title.trim();
+    const masterBody = existingPost.body.trim();
+    const sourceContext = existingSourceContextText;
+    const hasAnyVariantText = targets.some((v) => v.title.trim() || v.body.trim());
+    if (!masterTitle && !masterBody && !hasAnyVariantText) {
+      notify(t.ai.needInputNotice, 'warning');
+      return;
+    }
+
+    let successCount = 0;
+    let failCount = 0;
+    const instruction = aiInstruction.trim();
+
+    for (let i = 0; i < targets.length; i++) {
+      const v = targets[i];
+      const vSpec = PLATFORM_SPECS[v.platform];
+      const hasSeparateTitle = vSpec.titleLimit !== null || v.platform === 'linkedin';
+      const vMetrics = getVariantBodyMetrics(v);
+      const titleForPolish = masterTitle || v.title.trim();
+      const bodyForPolish = masterBody || v.body.trim();
+      if (!titleForPolish && !bodyForPolish) {
+        failCount++;
+        continue;
+      }
+
+      setPolishAllProgress({
+        current: i + 1,
+        total: targets.length,
+        platform: v.platform,
+      });
+
+      const res = await requestAiAssist({
+        action: 'rewrite',
+        title: hasSeparateTitle
+          ? titleForPolish
+          : !bodyForPolish
+            ? titleForPolish
+            : '',
+        body: bodyForPolish,
+        instruction,
+        targetLanguage: getPlatformPolishLang(v.platform),
+        platform: v.platform,
+        titleLimit: hasSeparateTitle ? vSpec.titleLimit : null,
+        bodyLimit:
+          vMetrics.extrasOverhead > 0
+            ? Math.max(40, vSpec.bodyLimit - vMetrics.extrasOverhead)
+            : vSpec.bodyLimit,
+        hashtags: v.hashtags.length > 0 ? v.hashtags : existingPost.tags,
+        sourceContext: sourceContext || undefined,
+      });
+
+      if (!res.ok) {
+        failCount++;
+        continue;
+      }
+
+      const patch: { title?: string; body?: string; hashtags?: string[] } = {};
+      if (res.body) patch.body = res.body;
+      if (hasSeparateTitle) {
+        if (res.title) patch.title = res.title;
+      } else if (v.title) {
+        patch.title = '';
+      }
+      if (v.platform !== 'reddit' && res.hashtags.length > 0) {
+        patch.hashtags = res.hashtags;
+      }
+      updateVariant(existingPost.id, v.id, patch);
+      successCount++;
+    }
+
+    setPolishAllProgress(null);
+    if (successCount > 0 && failCount === 0) {
+      notify(`${t.ai.polishAllDone} (${successCount}/${targets.length})`, 'success');
+    } else if (successCount > 0) {
+      notify(
+        lang === 'zh'
+          ? `已润色 ${successCount}/${targets.length} 个版本，${failCount} 个失败`
+          : `Polished ${successCount}/${targets.length} variants (${failCount} failed)`,
+        'warning'
+      );
+    } else {
+      notify(
+        lang === 'zh' ? '批量润色失败，请检查 AI 设置。' : 'Could not polish variants. Check AI settings.',
+        'error'
+      );
+    }
   };
 
   return (
@@ -1273,6 +1501,62 @@ export function PostEditorPage({
             <h2 className="font-display text-sm font-semibold text-[#18181B] dark:text-[#FAFAFA]">
               {t.editor.masterSection}
             </h2>
+            <SourceContextPanel
+              compact
+              materials={data.materials ?? []}
+              feedItems={data.feedItems ?? []}
+              selectedMaterialIds={existingPost.sourceMaterialIds ?? []}
+              selectedFeedIds={existingPost.sourceFeedIds ?? []}
+              ideaNotes={existingPost.ideaNotes ?? ''}
+              onChangeMaterialIds={(ids) =>
+                updatePost(existingPost.id, { sourceMaterialIds: ids })
+              }
+              onChangeFeedIds={(ids) =>
+                updatePost(existingPost.id, { sourceFeedIds: ids })
+              }
+              onChangeIdeaNotes={(val) =>
+                updatePost(existingPost.id, { ideaNotes: val })
+              }
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={
+                  masterAiLoading !== null ||
+                  polishAllProgress !== null ||
+                  (!existingPost.title.trim() && !existingPost.body.trim())
+                }
+                onClick={() => void handleMasterPolish()}
+              >
+                {masterAiLoading === 'rewrite' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                {masterAiLoading === 'rewrite' ? t.ai.working : t.ai.polishMaster}
+              </Button>
+              {masterUndo && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    updatePost(existingPost.id, {
+                      title: masterUndo.title,
+                      body: masterUndo.body,
+                      tags: masterUndo.tags,
+                    });
+                    setMasterUndo(null);
+                    notify(t.ai.reverted, 'neutral');
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {t.ai.undo}
+                </Button>
+              )}
+            </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
                 {t.editor.titleLabel}
@@ -1424,6 +1708,25 @@ export function PostEditorPage({
                 {t.editor.addChannel}
               </button>
             )}
+            {existingPost.variants.some((v) => v.status !== 'published' && v.status !== 'skipped') && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="ml-auto"
+                disabled={polishAllProgress !== null || aiLoadingAction !== null || masterAiLoading !== null}
+                onClick={() => void handlePolishAllVariants()}
+              >
+                {polishAllProgress ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                {polishAllProgress
+                  ? `${t.ai.polishingAll} ${polishAllProgress.current}/${polishAllProgress.total} · ${PLATFORM_SPECS[polishAllProgress.platform].shortName}`
+                  : t.ai.polishAll}
+              </Button>
+            )}
           </div>
 
           {activeVariant && spec ? (
@@ -1539,65 +1842,45 @@ export function PostEditorPage({
                     placeholder={t.ai.instructionPlaceholder}
                     className="text-xs"
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={aiLoadingAction !== null}
-                        onClick={() => void handleVariantAiAssist('generate')}
-                      >
-                        {aiLoadingAction === 'generate' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Wand2 className="h-3.5 w-3.5" />
-                        )}
-                        {aiLoadingAction === 'generate' ? t.ai.working : t.ai.generate}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={aiLoadingAction !== null}
-                        onClick={() => void handleVariantAiAssist('rewrite')}
-                      >
-                        {aiLoadingAction === 'rewrite' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Wand2 className="h-3.5 w-3.5" />
-                        )}
-                        {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
-                      </Button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Select
-                        aria-label={t.ai.targetLangLabel}
-                        value={aiTargetLang}
-                        onChange={(e) => setAiTargetLang(e.target.value)}
-                        className="h-8 py-1 text-xs"
-                      >
-                        {TARGET_LANGUAGES.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {lang === 'zh' ? opt.labelZh : opt.labelEn}
-                          </option>
-                        ))}
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={aiLoadingAction !== null}
-                        onClick={() => void handleVariantAiAssist('translate')}
-                      >
-                        {aiLoadingAction === 'translate' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Languages className="h-3.5 w-3.5" />
-                        )}
-                        {aiLoadingAction === 'translate' ? t.ai.working : t.ai.translate}
-                      </Button>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      aria-label={t.ai.outputLangLabel}
+                      value={getPlatformPolishLang(activeVariant.platform)}
+                      onChange={(e) =>
+                        setPlatformLangs((prev) => ({
+                          ...prev,
+                          [activeVariant.platform]: e.target.value,
+                        }))
+                      }
+                      className="h-8 py-1 text-xs"
+                    >
+                      {TARGET_LANGUAGES.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {lang === 'zh' ? opt.labelZh : opt.labelEn}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={
+                        aiLoadingAction !== null ||
+                        polishAllProgress !== null ||
+                        (!activeVariant.body.trim() &&
+                          !activeVariant.title.trim() &&
+                          !existingPost.body.trim() &&
+                          !existingPost.title.trim())
+                      }
+                      onClick={() => void handleVariantPolish()}
+                    >
+                      {aiLoadingAction === 'rewrite' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-3.5 w-3.5" />
+                      )}
+                      {aiLoadingAction === 'rewrite' ? t.ai.working : t.ai.rewrite}
+                    </Button>
                   </div>
                 </div>
 
@@ -1783,65 +2066,76 @@ export function PostEditorPage({
                 </div>
 
                 {/* Variant Scheduled Time & Published Date */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                      <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        {t.editor.variantSchedule}
-                      </label>
-                      <div className="flex items-center gap-2.5">
-                        {existingPost.scheduledAt &&
-                          activeVariant.scheduledAt !== existingPost.scheduledAt && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateVariant(existingPost.id, activeVariant.id, {
-                                  scheduledAt: existingPost.scheduledAt,
-                                })
-                              }
-                              className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
-                            >
-                              {t.editor.syncDefaultTime}
-                            </button>
-                          )}
-                        {activeVariant.scheduledAt && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
-                            }
-                            className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
-                          >
-                            {t.editor.clearTime}
-                          </button>
+                {(() => {
+                  const effectiveSchedule = getEffectiveVariantSchedule(activeVariant, existingPost);
+                  const isUsingDefault =
+                    Boolean(existingPost.scheduledAt) &&
+                    (!activeVariant.scheduledAt ||
+                      activeVariant.scheduledAt === existingPost.scheduledAt);
+                  return (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                          <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                            {t.editor.variantSchedule}
+                          </label>
+                          <div className="flex items-center gap-2.5">
+                            {existingPost.scheduledAt && !isUsingDefault && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateVariant(existingPost.id, activeVariant.id, {
+                                    scheduledAt: existingPost.scheduledAt,
+                                  })
+                                }
+                                className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
+                              >
+                                {t.editor.syncDefaultTime}
+                              </button>
+                            )}
+                            {!existingPost.scheduledAt && activeVariant.scheduledAt && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateVariant(existingPost.id, activeVariant.id, { scheduledAt: null })
+                                }
+                                className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
+                              >
+                                {t.editor.clearTime}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <DateTimePicker
+                          value={isoToLocalInput(effectiveSchedule)}
+                          onChange={(raw) => {
+                            const nextIso = raw
+                              ? new Date(raw).toISOString()
+                              : existingPost.scheduledAt ?? null;
+                            updateVariant(existingPost.id, activeVariant.id, { scheduledAt: nextIso });
+                          }}
+                          allowClear={!existingPost.scheduledAt}
+                          ariaLabel={t.editor.targetTime}
+                        />
+                        {existingPost.scheduledAt && (
+                          <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
+                            {isUsingDefault
+                              ? t.editor.variantScheduleDefault
+                              : t.editor.variantScheduleCustom}
+                          </p>
                         )}
                       </div>
+                      {activeVariant.publishedAt && (
+                        <div className="flex flex-col justify-end pb-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                          <span>{t.editor.publishedDate}</span>
+                          <span className="mt-0.5 font-mono tabular-nums text-[#15803D] dark:text-[#4ADE80]">
+                            {formatDateTimeInTz(activeVariant.publishedAt, data.timezone)}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                    <DateTimePicker
-                      value={isoToLocalInput(activeVariant.scheduledAt)}
-                      onChange={(raw) => {
-                        const nextIso = raw ? new Date(raw).toISOString() : null;
-                        updateVariant(existingPost.id, activeVariant.id, { scheduledAt: nextIso });
-                      }}
-                      ariaLabel={t.editor.targetTime}
-                    />
-                    {existingPost.scheduledAt && (
-                      <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#A1A1AA]">
-                        {activeVariant.scheduledAt === existingPost.scheduledAt
-                          ? t.editor.variantScheduleDefault
-                          : t.editor.variantScheduleCustom}
-                      </p>
-                    )}
-                  </div>
-                  {activeVariant.publishedAt && (
-                    <div className="flex flex-col justify-end pb-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                      <span>{t.editor.publishedDate}</span>
-                      <span className="mt-0.5 font-mono tabular-nums text-[#15803D] dark:text-[#4ADE80]">
-                        {formatDateTimeInTz(activeVariant.publishedAt, data.timezone)}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* Attached Media (selected items only + Picker Modal) */}
                 <div className="space-y-2.5">

@@ -20,6 +20,7 @@ import {
 import {
   buildDirectIntentUrl,
   formatCopyPack,
+  getEffectiveVariantSchedule,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
   VARIANT_STATUS_TONE,
@@ -117,10 +118,11 @@ export function OverviewPage() {
 
   const filteredVariants = useMemo(() => {
     return allVariants.filter(({ post, variant }) => {
+      const scheduled = getEffectiveVariantSchedule(variant, post);
       const refIso =
         variant.status === 'published'
           ? variant.publishedAt || variant.updatedAt || post.updatedAt
-          : variant.scheduledAt || variant.updatedAt || post.updatedAt;
+          : scheduled || variant.updatedAt || post.updatedAt;
       const allowFuture = variant.status !== 'published';
       return isInTimeframe(refIso, timeframe, nowMs, currentYearMonth, data.timezone, allowFuture, customRange);
     });
@@ -163,8 +165,10 @@ export function OverviewPage() {
     return filteredVariants
       .filter(({ variant }) => ['ready', 'reminded', 'filled', 'opened'].includes(variant.status))
       .sort((a, b) => {
-        const ta = a.variant.scheduledAt ? new Date(a.variant.scheduledAt).getTime() : Infinity;
-        const tb = b.variant.scheduledAt ? new Date(b.variant.scheduledAt).getTime() : Infinity;
+        const aIso = getEffectiveVariantSchedule(a.variant, a.post);
+        const bIso = getEffectiveVariantSchedule(b.variant, b.post);
+        const ta = aIso ? new Date(aIso).getTime() : Infinity;
+        const tb = bIso ? new Date(bIso).getTime() : Infinity;
         return ta - tb;
       });
   }, [filteredVariants]);
@@ -460,7 +464,10 @@ export function OverviewPage() {
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono tabular-nums">
-                              {formatDateTimeInTz(variant.scheduledAt, data.timezone)}
+                              {formatDateTimeInTz(
+                                getEffectiveVariantSchedule(variant, post),
+                                data.timezone
+                              )}
                             </span>
                             {variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed && (
                               <>

@@ -18,6 +18,7 @@ import {
   resolveEffectiveTaskDueAt,
 } from '@/src/lib/taskRepeat';
 import {
+  getEffectiveVariantSchedule,
   PLATFORM_SPECS,
   VARIANT_STATUS_TONE,
   type MasterPost,
@@ -183,8 +184,9 @@ export function TodayTasksNotification() {
       if (post.status === 'archived') continue;
       for (const variant of post.variants) {
         if (EXCLUDED_POST_STATUSES.has(variant.status)) continue;
-        if (!variant.scheduledAt) continue;
-        const parsed = new Date(variant.scheduledAt);
+        const effectiveSchedule = getEffectiveVariantSchedule(variant, post);
+        if (!effectiveSchedule) continue;
+        const parsed = new Date(effectiveSchedule);
         const dueMs = parsed.getTime();
         if (!Number.isFinite(dueMs)) continue;
 
@@ -194,7 +196,7 @@ export function TodayTasksNotification() {
         const entry: NotifiedPostEntry = {
           post,
           variant,
-          scheduledAt: variant.scheduledAt,
+          scheduledAt: effectiveSchedule,
           dueMs,
           isOverdue: dateKey < todayKey,
         };

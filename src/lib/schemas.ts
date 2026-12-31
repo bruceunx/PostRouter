@@ -247,9 +247,19 @@ export interface MasterPost {
   aiDisclosureNote: string;
   status: PostStatus;
   scheduledAt: string | null;
+  sourceMaterialIds?: string[];
+  sourceFeedIds?: string[];
+  ideaNotes?: string;
   variants: PostVariant[];
   createdAt: string;
   updatedAt: string;
+}
+
+export function getEffectiveVariantSchedule(
+  variant: Pick<PostVariant, 'scheduledAt'>,
+  post: Pick<MasterPost, 'scheduledAt'>
+): string | null {
+  return variant.scheduledAt ?? post.scheduledAt ?? null;
 }
 
 export interface SyncedExternalPost {

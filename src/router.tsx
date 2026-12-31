@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
+import { type ComponentType, lazy, useEffect } from 'react';
 import {
   createRootRoute,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   Outlet,
   redirect,
+  type AsyncRouteComponent,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
@@ -16,23 +16,60 @@ import { attemptStaleChunkReload, isStaleChunkError } from './lib/chunkRecovery'
 import { useI18n } from './lib/i18n';
 import { type Platform, PlatformSchema } from './lib/schemas';
 
-const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage');
-const LoginPage = lazyRouteComponent(() => import('./pages/LoginPage'), 'LoginPage');
-const PostsListPage = lazyRouteComponent(() => import('./pages/PostsListPage'), 'PostsListPage');
-const PostEditorPage = lazyRouteComponent(() => import('./pages/PostEditorPage'), 'PostEditorPage');
-const CalendarPage = lazyRouteComponent(() => import('./pages/CalendarPage'), 'CalendarPage');
-const TasksPage = lazyRouteComponent(() => import('./pages/TasksPage'), 'TasksPage');
-const FeedPage = lazyRouteComponent(() => import('./pages/FeedPage'), 'FeedPage');
-const FeedsPage = lazyRouteComponent(() => import('./pages/FeedsPage'), 'FeedsPage');
-const MediaLibraryPage = lazyRouteComponent(() => import('./pages/MediaLibraryPage'), 'MediaLibraryPage');
-const MaterialsPage = lazyRouteComponent(() => import('./pages/MaterialsPage'), 'MaterialsPage');
-const PlatformsPage = lazyRouteComponent(() => import('./pages/PlatformsPage'), 'PlatformsPage');
-const ExtensionPage = lazyRouteComponent(() => import('./pages/ExtensionPage'), 'ExtensionPage');
-const AnalyticsPage = lazyRouteComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsPage');
-const AnalyticsSiteDetailPage = lazyRouteComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsSiteDetailPage');
-const ProjectsPage = lazyRouteComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage');
-const ProjectDetailPage = lazyRouteComponent(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
-const SettingsPage = lazyRouteComponent(() => import('./pages/SettingsPage'), 'SettingsPage');
+function lazyPageComponent<
+  TModule extends Record<string, unknown>,
+  TKey extends keyof TModule,
+>(
+  importer: () => Promise<TModule>,
+  exportName: TKey
+): AsyncRouteComponent<TModule[TKey] extends ComponentType<infer TProps> ? TProps : Record<string, never>> {
+  type TComp = TModule[TKey] & ComponentType<any>;
+  let cachedPromise: Promise<{ default: TComp }> | null = null;
+
+  const loadModule = (): Promise<{ default: TComp }> => {
+    if (!cachedPromise) {
+      cachedPromise = importer()
+        .then((mod) => ({ default: mod[exportName] as TComp }))
+        .catch((err) => {
+          cachedPromise = null;
+          throw err;
+        });
+    }
+    return cachedPromise;
+  };
+
+  const LazyComp = lazy(() =>
+    loadModule().catch((err) => {
+      if (isStaleChunkError(err) && attemptStaleChunkReload()) {
+        return new Promise<never>(() => {});
+      }
+      throw err;
+    })
+  ) as AsyncRouteComponent<
+    TModule[TKey] extends ComponentType<infer TProps> ? TProps : Record<string, never>
+  >;
+
+  LazyComp.preload = () => loadModule().then(() => undefined, () => undefined);
+  return LazyComp;
+}
+
+const OverviewPage = lazyPageComponent(() => import('./pages/OverviewPage'), 'OverviewPage');
+const LoginPage = lazyPageComponent(() => import('./pages/LoginPage'), 'LoginPage');
+const PostsListPage = lazyPageComponent(() => import('./pages/PostsListPage'), 'PostsListPage');
+const PostEditorPage = lazyPageComponent(() => import('./pages/PostEditorPage'), 'PostEditorPage');
+const CalendarPage = lazyPageComponent(() => import('./pages/CalendarPage'), 'CalendarPage');
+const TasksPage = lazyPageComponent(() => import('./pages/TasksPage'), 'TasksPage');
+const FeedPage = lazyPageComponent(() => import('./pages/FeedPage'), 'FeedPage');
+const FeedsPage = lazyPageComponent(() => import('./pages/FeedsPage'), 'FeedsPage');
+const MediaLibraryPage = lazyPageComponent(() => import('./pages/MediaLibraryPage'), 'MediaLibraryPage');
+const MaterialsPage = lazyPageComponent(() => import('./pages/MaterialsPage'), 'MaterialsPage');
+const PlatformsPage = lazyPageComponent(() => import('./pages/PlatformsPage'), 'PlatformsPage');
+const ExtensionPage = lazyPageComponent(() => import('./pages/ExtensionPage'), 'ExtensionPage');
+const AnalyticsPage = lazyPageComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsPage');
+const AnalyticsSiteDetailPage = lazyPageComponent(() => import('./pages/AnalyticsPage'), 'AnalyticsSiteDetailPage');
+const ProjectsPage = lazyPageComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage');
+const ProjectDetailPage = lazyPageComponent(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
+const SettingsPage = lazyPageComponent(() => import('./pages/SettingsPage'), 'SettingsPage');
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,

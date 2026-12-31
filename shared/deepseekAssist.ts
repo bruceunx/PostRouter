@@ -79,6 +79,7 @@ export interface AiAssistInput {
   titleLimit: number | null;
   bodyLimit: number | null;
   hashtags: string[];
+  sourceContext?: string;
 }
 
 export interface AiAssistOutput {
@@ -284,6 +285,8 @@ export function validateAiAssistRequest(raw: unknown):
   const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 300) : '';
   const body = typeof obj.body === 'string' ? obj.body.trim().slice(0, 20000) : '';
   const instruction = typeof obj.instruction === 'string' ? obj.instruction.trim().slice(0, 800) : '';
+  const sourceContext =
+    typeof obj.sourceContext === 'string' ? obj.sourceContext.trim().slice(0, 12000) : '';
   const targetLanguage =
     typeof obj.targetLanguage === 'string'
       ? obj.targetLanguage.replace(/[\r\n\u0000-\u001f]+/g, ' ').trim().slice(0, 60)
@@ -294,8 +297,11 @@ export function validateAiAssistRequest(raw: unknown):
   }
 
   if (action === 'generate') {
-    if (!title && !body && !instruction) {
-      return { ok: false, error: 'Provide a title, draft text, or prompt instruction to generate content.' };
+    if (!title && !body && !instruction && !sourceContext) {
+      return {
+        ok: false,
+        error: 'Provide a title, draft text, source materials/ideas, or prompt instruction to generate content.',
+      };
     }
   } else if (!body && !title) {
     return { ok: false, error: 'Provide post text or a title to edit or translate.' };
@@ -337,6 +343,7 @@ export function validateAiAssistRequest(raw: unknown):
       titleLimit,
       bodyLimit,
       hashtags,
+      sourceContext,
     },
   };
 }
@@ -369,14 +376,26 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
 
   const taskInstruction = (() => {
     switch (input.action) {
-      case 'generate':
+      case 'generate': {
+        const langNote = input.targetLanguage
+          ? ` Write the entire post (title, body, and hashtags) in ${input.targetLanguage}.`
+          : '';
         return usesTitle
-          ? 'Generate a complete, ready-to-publish post draft with a tailored standalone title and body adapted to the target platform voice, formatting norms, and strictly within all character limits using the provided topic, source notes, title, or instructions.'
-          : 'Generate a complete, ready-to-publish post draft adapted to the target platform voice, formatting norms, and strictly within the body character limit using the provided topic, source notes, or instructions. Return "title": "" since this platform has no separate title field.';
-      case 'rewrite':
+          ? `Generate a complete, ready-to-publish post draft with a tailored standalone title and body adapted to the target platform voice, formatting norms, and strictly within all character limits using the provided topic, source notes, title, or instructions.${langNote}`
+          : `Generate a complete, ready-to-publish post draft adapted to the target platform voice, formatting norms, and strictly within the body character limit using the provided topic, source notes, or instructions. Return "title": "" since this platform has no separate title field.${langNote}`;
+      }
+      case 'rewrite': {
+        const langNote = input.targetLanguage
+          ? ` Write and output the entire polished post (${usesTitle ? 'title, body, and hashtags' : 'body and hashtags'}) naturally in ${input.targetLanguage}.`
+          : ' Preserve the original language unless a target language or instruction requests otherwise.';
+        const tagNote =
+          input.platform === 'reddit'
+            ? ' Return "hashtags": [] for Reddit.'
+            : ' Refine and return relevant platform-native "hashtags" (without # prefix) matching the polished content and language.';
         return usesTitle
-          ? 'Polish, adapt, and tighten BOTH the separate "title" and "body" for the target platform voice and formatting norms while strictly fitting within all character limits. Improve clarity, hook, structure, and natural flow while preserving the original meaning and language (unless a target language or instruction requests otherwise).'
-          : 'Polish, adapt, and tighten the "body" for the target platform voice and formatting norms while strictly fitting within the body character limit. Improve clarity, hook, structure, and natural flow while preserving the original meaning and language (unless a target language or instruction requests otherwise). Return "title": "".';
+          ? `Polish, adapt, and tighten the separate "title", "body", and "hashtags" for the target platform voice and formatting norms while strictly fitting within all character limits. Improve clarity, hook, structure, and natural flow while preserving the core meaning.${langNote}${tagNote}`
+          : `Polish, adapt, and tighten the "body" and "hashtags" for the target platform voice and formatting norms while strictly fitting within the body character limit. Improve clarity, hook, structure, and natural flow while preserving the core meaning. Return "title": "".${langNote}${tagNote}`;
+      }
       case 'shorten':
         return usesTitle
           ? 'Condense BOTH the title and body cleanly so each fits comfortably within the platform character limits while keeping the strongest hook, key insights, and any URL.'
@@ -405,6 +424,12 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
         ? [`Topic context (do NOT output as a separate title): ${input.title}`]
         : ['Current title: (not used on this platform)']),
     `Current hashtags: ${input.hashtags.length > 0 ? input.hashtags.join(', ') : '(none)'}`,
+    ...(input.sourceContext
+      ? [
+          'Source materials, feed highlights & ideas (synthesize accurately and preserve relevant facts and URLs):',
+          input.sourceContext,
+        ]
+      : []),
     'Current body:',
     input.body || '(empty)',
   ];

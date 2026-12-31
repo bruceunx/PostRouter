@@ -86,9 +86,10 @@ export function MediaPreviewModal({
     [asset?.externalUrl, isExternal]
   );
 
+  const isServerBacked = Boolean(asset && !isExternal && asset.id.startsWith('med_'));
   const fileEndpoint = useMemo(
-    () => (asset && !isExternal ? `/api/media/${encodeURIComponent(asset.id)}/file` : null),
-    [asset, isExternal]
+    () => (asset && isServerBacked ? `/api/media/${encodeURIComponent(asset.id)}/file` : null),
+    [asset, isServerBacked]
   );
 
   // Keyboard navigation (Escape, ArrowLeft, ArrowRight)

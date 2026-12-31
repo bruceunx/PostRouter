@@ -11,9 +11,11 @@ import {
   ClipboardCopy,
   Code2,
   Download,
+  Eye,
   ImagePlus,
   Link2,
   Loader2,
+  Play,
   Plus,
   RotateCcw,
   Search,
@@ -45,6 +47,7 @@ import { cn, copyToClipboard, formatDateTimeInTz } from '@/src/lib/utils';
 import { Button, EmptyState, Input, LoadingSkeleton, Modal, SafeImage, Select, Surface, Textarea } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
 import { DateTimePicker } from '@/src/components/DateTimePicker';
+import { MediaPreviewModal } from '@/src/components/MediaPreviewModal';
 import { Pagination, usePagination } from '@/src/components/Pagination';
 import { buildSourceContextText, SourceContextPanel } from '@/src/components/SourceContextPanel';
 
@@ -231,6 +234,7 @@ export function PostEditorPage({
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [mediaPickerSearch, setMediaPickerSearch] = useState('');
   const [mediaPickerType, setMediaPickerType] = useState<'all' | 'image' | 'video'>('all');
+  const [previewAsset, setPreviewAsset] = useState<ServerMediaAsset | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const mediaUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
@@ -479,6 +483,7 @@ export function PostEditorPage({
         previewUrl: m.previewUrl,
         externalProvider: m.externalProvider,
         externalUrl: m.externalUrl,
+        previewItem: m as ServerMediaAsset,
       }));
     const seen = new Set(serverActive.map((m) => m.id));
     const localActive = data.media
@@ -490,6 +495,25 @@ export function PostEditorPage({
         previewUrl: m.previewUrl,
         externalProvider: null as 'youtube' | 'bilibili' | null,
         externalUrl: null as string | null,
+        previewItem: {
+          id: m.id,
+          storageProvider: m.storageProvider,
+          objectKey: m.objectKey,
+          originalFilename: m.originalFilename,
+          mimeType: m.mimeType,
+          mediaType: m.mediaType,
+          byteSize: m.byteSize,
+          width: m.width ?? null,
+          height: m.height ?? null,
+          durationSec: null,
+          sha256: m.sha256 ?? null,
+          externalProvider: null,
+          externalUrl: null,
+          previewUrl: m.previewUrl ?? null,
+          deletedAt: m.deletedAt ?? null,
+          storageDeletedAt: m.storageDeletedAt ?? null,
+          createdAt: m.createdAt,
+        } satisfies ServerMediaAsset,
       }));
     return [...serverActive, ...localActive];
   }, [data.media, serverMedia]);
@@ -2306,28 +2330,41 @@ export function PostEditorPage({
                                   (a) => a.mediaType === 'image' && isMediaTransferable(a.id)
                                 )?.id === asset.id
                               : attachedMediaAssets[0]?.id === asset.id);
+                        const isVideoAttachment = isExternal || asset.mediaType === 'video';
                         return (
                           <div
                             key={asset.id}
                             className="group relative overflow-hidden rounded-lg border border-[#E6E4E0] bg-white dark:border-[#3F3F46] dark:bg-[#121215]"
                           >
                             <div className="relative h-20 w-full overflow-hidden">
-                              <SafeImage
-                                src={asset.previewUrl}
-                                alt={asset.originalFilename}
-                                fallbackLabel={
-                                  isExternal
-                                    ? asset.externalProvider === 'youtube'
-                                      ? 'YOUTUBE'
-                                      : 'BILIBILI'
-                                    : asset.mediaType.toUpperCase()
-                                }
-                                className="h-full w-full"
-                              />
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAsset(asset.previewItem)}
+                                aria-label={`${t.media.preview}: ${asset.originalFilename}`}
+                                className="group/thumb relative block h-full w-full overflow-hidden text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C94B26]"
+                              >
+                                <SafeImage
+                                  src={asset.previewUrl}
+                                  alt={asset.originalFilename}
+                                  fallbackLabel={
+                                    isExternal
+                                      ? asset.externalProvider === 'youtube'
+                                        ? 'YOUTUBE'
+                                        : 'BILIBILI'
+                                      : asset.mediaType.toUpperCase()
+                                  }
+                                  className="h-full w-full transition-transform duration-200 group-hover/thumb:scale-[1.03]"
+                                />
+                                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover/thumb:bg-black/25">
+                                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100">
+                                    {isVideoAttachment ? <Play className="h-3.5 w-3.5 ml-0.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                  </span>
+                                </span>
+                              </button>
                               {isExternal && (
                                 <span
                                   className={cn(
-                                    'absolute left-1 top-1 rounded px-1.5 py-0.5 text-[11.5px] font-semibold text-white',
+                                    'pointer-events-none absolute left-1 top-1 rounded px-1.5 py-0.5 text-[11.5px] font-semibold text-white',
                                     asset.externalProvider === 'youtube' ? 'bg-[#DC2626]' : 'bg-[#00A1D6]'
                                   )}
                                 >
@@ -2335,12 +2372,12 @@ export function PostEditorPage({
                                 </span>
                               )}
                               {!isExternal && !isMediaTransferable(asset.id) && (
-                                <span className="absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
+                                <span className="pointer-events-none absolute left-1 top-1 rounded bg-[#B45309]/90 px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
                                   {lang === 'zh' ? '无文件' : 'No file'}
                                 </span>
                               )}
                               {isCoverImage && (
-                                <span className="absolute left-1 top-1 rounded bg-[#C94B26] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
+                                <span className="pointer-events-none absolute left-1 top-1 rounded bg-[#C94B26] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">
                                   {activeVariant.platform === 'wechat_mp'
                                     ? lang === 'zh'
                                       ? '封面'
@@ -2354,7 +2391,8 @@ export function PostEditorPage({
                                 type="button"
                                 aria-label={lang === 'zh' ? '移除素材' : 'Remove attachment'}
                                 title={lang === 'zh' ? '移除' : 'Remove'}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   const nextIds = activeVariant.mediaAssetIds.filter((id) => id !== asset.id);
                                   updateVariant(existingPost.id, activeVariant.id, {
                                     mediaAssetIds: nextIds,
@@ -2370,7 +2408,14 @@ export function PostEditorPage({
                               </button>
                             </div>
                             <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[12px] font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
-                              <span className="truncate">{asset.originalFilename}</span>
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAsset(asset.previewItem)}
+                                title={asset.originalFilename}
+                                className="truncate text-left hover:text-[#C94B26] cursor-pointer dark:hover:text-[#F6A082]"
+                              >
+                                {asset.originalFilename}
+                              </button>
                               {isExternal && asset.externalUrl && (
                                 <button
                                   type="button"
@@ -3027,6 +3072,14 @@ export function PostEditorPage({
         }
         confirmLabel={lang === 'zh' ? '移除版本' : 'Remove Variant'}
         cancelLabel={t.common.cancel}
+      />
+
+      <MediaPreviewModal
+        asset={previewAsset}
+        assets={attachedMediaAssets.map((item) => item.previewItem)}
+        onSelect={setPreviewAsset}
+        onClose={() => setPreviewAsset(null)}
+        onNotify={notify}
       />
     </div>
   );

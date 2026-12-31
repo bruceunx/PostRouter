@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, Cpu, CreditCard, Download, ExternalLink, Eye, EyeOff, Loader2, Pencil, Plus, Puzzle, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Clock, Cpu, CreditCard, Download, ExternalLink, Eye, EyeOff, Loader2, Puzzle, RefreshCw, RotateCcw, Shield, Trash2, Upload } from 'lucide-react';
 import {
   getPlatformSyncUrl,
   type Platform,
   PLATFORM_SPECS,
   PLATFORM_VALUES,
-  type SocialAccount,
 } from '@/src/lib/schemas';
 import {
   fetchAdminDemoAccess,
@@ -91,8 +90,7 @@ export function SettingsPage() {
     theme,
     toggleTheme,
     updateWorkspaceSettings,
-    addAccount,
-    updateAccount,
+    requestExtensionAccountScan,
     deleteAccount,
     resetWorkspace,
     notify,
@@ -190,102 +188,9 @@ export function SettingsPage() {
     }
   };
 
-  // Social Account add / edit modal
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<SocialAccount | null>(null);
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
-  const [accPlatform, setAccPlatform] = useState<Platform>('x');
-  const [accDisplayName, setAccDisplayName] = useState('');
-  const [accHandle, setAccHandle] = useState('');
-  const [accProfileUrl, setAccProfileUrl] = useState('');
-  const [accCreatorUrl, setAccCreatorUrl] = useState('');
-  const [accError, setAccError] = useState<string | null>(null);
-
-  const openAddAccountModal = (defaultPlatform: Platform = 'x') => {
-    setEditingAccount(null);
-    setConfirmDeleteAccount(false);
-    setAccPlatform(defaultPlatform);
-    setAccDisplayName('');
-    setAccHandle('');
-    setAccProfileUrl('');
-    setAccCreatorUrl('');
-    setAccError(null);
-    setAccountModalOpen(true);
-  };
-
-  const openEditAccountModal = (acc: SocialAccount) => {
-    setEditingAccount(acc);
-    setConfirmDeleteAccount(false);
-    setAccPlatform(acc.platform);
-    setAccDisplayName(acc.displayName);
-    setAccHandle(acc.handle);
-    setAccProfileUrl(acc.profileUrl || '');
-    setAccCreatorUrl(acc.creatorUrl || '');
-    setAccError(null);
-    setAccountModalOpen(true);
-  };
-
-  const handleSaveAccount = (e: React.FormEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const displayName = accDisplayName.trim();
-    const handle = accHandle.trim();
-    if (!displayName) {
-      setAccError(lang === 'zh' ? '请填写账号名称。' : 'Please enter a display name.');
-      return;
-    }
-    if (!handle) {
-      setAccError(lang === 'zh' ? '请填写账号 Handle / 用户名。' : 'Please enter a handle or username.');
-      return;
-    }
-    const checkHttps = (raw: string) => {
-      const val = raw.trim();
-      if (!val) return '';
-      try {
-        const parsed = new URL(val);
-        return parsed.protocol === 'https:' ? parsed.toString() : null;
-      } catch {
-        return null;
-      }
-    };
-    const profileUrl = checkHttps(accProfileUrl);
-    if (profileUrl === null) {
-      setAccError(lang === 'zh' ? '主页链接必须以 https:// 开头。' : 'Profile URL must be a valid https:// link.');
-      return;
-    }
-    const creatorUrl = checkHttps(accCreatorUrl);
-    if (creatorUrl === null) {
-      setAccError(lang === 'zh' ? '同步/创作者链接必须以 https:// 开头。' : 'Sync / creator URL must be a valid https:// link.');
-      return;
-    }
-    setAccError(null);
-    try {
-      if (editingAccount) {
-        updateAccount(editingAccount.id, {
-          platform: accPlatform,
-          displayName,
-          handle,
-          accountType: editingAccount.accountType || 'personal',
-          authMode: 'extension',
-          profileUrl,
-          creatorUrl,
-        });
-      } else {
-        addAccount({
-          platform: accPlatform,
-          displayName,
-          handle,
-          accountType: 'personal',
-          authMode: 'extension',
-          profileUrl,
-          creatorUrl,
-        });
-      }
-      setAccountModalOpen(false);
-    } catch (err) {
-      setAccError(err instanceof Error ? err.message : 'Failed to save account.');
-    }
-  };
+  // Extension-synced social account scanning & inline disconnect confirmation
+  const [scanningAccounts, setScanningAccounts] = useState(false);
+  const [confirmRemoveAccountId, setConfirmRemoveAccountId] = useState<string | null>(null);
 
   useEffect(() => {
     setProfileName(user?.name || '');
@@ -337,14 +242,37 @@ export function SettingsPage() {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window || event.origin !== window.location.origin) return;
       const msg = event.data;
-      if (msg && typeof msg === 'object' && msg.type === 'POSTROUTER_EXTENSION_READY') {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'POSTROUTER_EXTENSION_READY') {
         setExtVersion(typeof msg.version === 'string' ? msg.version : '1.0.0');
+      } else if (msg.type === 'POSTROUTER_SCAN_ACCOUNTS_RESULT') {
+        setScanningAccounts(false);
+        if (!msg.ok) {
+          notify(
+            typeof msg.error === 'string' && msg.error
+              ? msg.error
+              : lang === 'zh'
+                ? '扫描已打开的平台标签页失败。'
+                : 'Failed to scan open platform tabs.',
+            'error'
+          );
+          return;
+        }
+        const detectedCount = Number(msg.detectedCount) || 0;
+        if (detectedCount === 0) {
+          notify(
+            lang === 'zh'
+              ? '未在已打开的平台标签页中检测到已登录账号；请先点击下方平台链接登录，再点击“扫描已打开标签页”。'
+              : 'No signed-in accounts detected in open platform tabs yet. Open a platform link below, sign in, then scan again.',
+            'warning'
+          );
+        }
       }
     };
     window.addEventListener('message', onMessage);
     window.postMessage({ type: 'POSTROUTER_PING' }, window.location.origin);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [lang, notify]);
 
   const handleAvatarFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -1203,7 +1131,7 @@ export function SettingsPage() {
         </div>
       </Surface>
 
-      {/* Connected Social Accounts */}
+      {/* Connected Social Accounts — parsed exclusively via browser extension */}
       <Surface className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E4E0] px-5 py-4 dark:border-[#27272A]">
           <div>
@@ -1211,16 +1139,70 @@ export function SettingsPage() {
               {t.settings.accountsTitle}
             </h2>
             <p className="mt-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-              {lang === 'zh'
-                ? '同一平台支持添加多个账号，点击编辑可修改名称、Handle 和自定义同步链接。'
-                : 'Add multiple accounts per platform and edit names, handles, or custom sync page URLs.'}
+              {extVersion
+                ? lang === 'zh'
+                  ? '仅通过平台链接打开页面并由浏览器扩展解析账号信息（支持同平台多账号），不提供手动添加或编辑。'
+                  : 'Accounts are parsed directly from open platform pages via the browser extension (no manual add or edit, preventing mismatches).'
+                : lang === 'zh'
+                  ? '当前设备未检测到浏览器扩展（如移动端）：账号仅作只读展示，请在已安装扩展的桌面浏览器中通过平台链接同步添加或更新。'
+                  : 'Extension not detected on this device (such as mobile): accounts are read-only here. Connect or update accounts from desktop Chrome with the extension.'}
             </p>
           </div>
-          <Button variant="primary" size="sm" onClick={() => openAddAccountModal('x')}>
-            <Plus className="h-3.5 w-3.5" />
-            {lang === 'zh' ? '添加账号' : 'Add Account'}
-          </Button>
+          {extVersion && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={scanningAccounts}
+              onClick={() => {
+                setScanningAccounts(true);
+                requestExtensionAccountScan();
+              }}
+            >
+              {scanningAccounts ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {lang === 'zh' ? '扫描已打开标签页' : 'Scan Open Tabs'}
+            </Button>
+          )}
         </div>
+
+        {extVersion && (
+          <div className="border-b border-[#E6E4E0] bg-[#FAF9F7] px-5 py-3.5 dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                {lang === 'zh'
+                  ? '通过平台链接连接或更新账号'
+                  : 'Connect or Update via Platform Link'}
+              </span>
+              <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                {lang === 'zh'
+                  ? '打开链接并登录目标账号后，点击上方“扫描已打开标签页”或扩展弹窗中的同步按钮即可自动解析填入'
+                  : 'Open a platform link, sign into the account you want, then click Scan Open Tabs or Sync in the extension'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {PLATFORM_VALUES.map((platform) => (
+                <a
+                  key={platform}
+                  href={getPlatformSyncUrl(platform)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#E6E4E0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3F3F46] transition-colors hover:border-[#C94B26] hover:text-[#C94B26] dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-[#E4E4E7] dark:hover:border-[#F07C56] dark:hover:text-[#F07C56]"
+                >
+                  <span>
+                    {lang === 'zh'
+                      ? PLATFORM_SPECS[platform].nativeName
+                      : PLATFORM_SPECS[platform].shortName}
+                  </span>
+                  <ExternalLink className="h-3 w-3 opacity-65" />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
@@ -1228,16 +1210,27 @@ export function SettingsPage() {
                 <th className="px-5 py-3">{t.settings.colPlatform}</th>
                 <th className="px-4 py-3">{t.settings.colAccount}</th>
                 <th className="px-4 py-3">{t.settings.colAuthMode}</th>
-                <th className="px-4 py-3">{lang === 'zh' ? '同步页面' : 'Sync Page'}</th>
+                <th className="px-4 py-3">{lang === 'zh' ? '平台页面' : 'Platform Page'}</th>
                 <th className="px-4 py-3 text-right">{t.settings.colLastSynced}</th>
-                <th className="px-5 py-3 text-right">{lang === 'zh' ? '操作' : 'Actions'}</th>
+                {extVersion && (
+                  <th className="px-5 py-3 text-right">{lang === 'zh' ? '操作' : 'Actions'}</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E4E0] dark:divide-[#27272A]">
               {data.accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                    {lang === 'zh' ? '尚未添加社交账号，点击右上角“添加账号”开始。' : 'No accounts added yet. Click "Add Account" above to get started.'}
+                  <td
+                    colSpan={extVersion ? 6 : 5}
+                    className="px-5 py-8 text-center text-xs text-[#71717A] dark:text-[#A1A1AA]"
+                  >
+                    {extVersion
+                      ? lang === 'zh'
+                        ? '尚未同步任何社交账号。请点击上方平台链接登录账号，然后点击“扫描已打开标签页”或使用扩展同步。'
+                        : 'No synced accounts yet. Open any platform link above, sign in, and click Scan Open Tabs or Sync in the extension.'
+                      : lang === 'zh'
+                        ? '尚未同步任何社交账号。请在已安装扩展的桌面浏览器中同步账号。'
+                        : 'No synced accounts yet. Connect accounts from a desktop browser with the PostRouter extension.'}
                   </td>
                 </tr>
               ) : (
@@ -1255,7 +1248,7 @@ export function SettingsPage() {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <a
-                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl)}
+                        href={getPlatformSyncUrl(acc.platform, acc.handle, acc.creatorUrl || acc.profileUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-md border border-[#E6E4E0] bg-[#FAF9F7] px-2 py-1 text-xs font-medium text-[#3F3F46] transition-colors hover:border-[#C94B26] hover:text-[#C94B26] dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#D4D4D8] dark:hover:border-[#F07C56] dark:hover:text-[#F07C56]"
@@ -1269,18 +1262,42 @@ export function SettingsPage() {
                         ? formatDateTimeInTz(acc.lastSyncedAt, data.timezone)
                         : t.common.never}
                     </td>
-                    <td className="px-5 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditAccountModal(acc)}
-                          aria-label={`Edit ${acc.displayName}`}
-                          className="rounded-md p-1.5 text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#C94B26] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F07C56]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {extVersion && (
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        {confirmRemoveAccountId === acc.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              onClick={() => {
+                                deleteAccount(acc.id);
+                                setConfirmRemoveAccountId(null);
+                              }}
+                            >
+                              {lang === 'zh' ? '确认移除' : 'Remove'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmRemoveAccountId(null)}
+                            >
+                              {t.common.cancel}
+                            </Button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveAccountId(acc.id)}
+                            aria-label={`Remove ${acc.displayName}`}
+                            className="rounded-md p-1.5 text-[#52525B] hover:bg-[#F0EEEA] hover:text-[#B91C1C] cursor-pointer dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-[#F87171]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -1288,170 +1305,6 @@ export function SettingsPage() {
           </table>
         </div>
       </Surface>
-
-      {/* Add / Edit Social Account Modal */}
-      <Modal
-        open={accountModalOpen}
-        closeOnBackdropClick={false}
-        onClose={() => {
-          setAccountModalOpen(false);
-          setConfirmDeleteAccount(false);
-        }}
-        title={
-          editingAccount
-            ? lang === 'zh'
-              ? '编辑社交账号'
-              : 'Edit Social Account'
-            : lang === 'zh'
-              ? '添加社交账号'
-              : 'Add Social Account'
-        }
-        description={
-          lang === 'zh'
-            ? '支持在同一平台添加多个账号。'
-            : 'You can add multiple accounts for the same platform.'
-        }
-      >
-        <form onSubmit={handleSaveAccount} noValidate className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-              {t.settings.colPlatform}
-            </label>
-            <Select
-              className="w-full"
-              value={accPlatform}
-              onChange={(e) => setAccPlatform(e.target.value as Platform)}
-            >
-              {PLATFORM_VALUES.map((p) => (
-                <option key={p} value={p}>
-                  {lang === 'zh' ? PLATFORM_SPECS[p].nativeName : PLATFORM_SPECS[p].name}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                {lang === 'zh' ? '账号显示名称' : 'Display Name'}
-              </label>
-              <Input
-                value={accDisplayName}
-                onChange={(e) => setAccDisplayName(e.target.value)}
-                placeholder={lang === 'zh' ? '例如：Bruce 个人号' : 'e.g. Bruce Personal'}
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                {lang === 'zh' ? 'Handle / 用户名' : 'Handle / Username'}
-              </label>
-              <Input
-                value={accHandle}
-                onChange={(e) => setAccHandle(e.target.value)}
-                placeholder="@yourhandle"
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-              {lang === 'zh' ? '自定义主页链接（可选）' : 'Profile URL (optional)'}
-            </label>
-            <Input
-              value={accProfileUrl}
-              onChange={(e) => setAccProfileUrl(e.target.value)}
-              placeholder="https://..."
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-              {lang === 'zh' ? '自定义同步/创作者页链接（可选）' : 'Custom Sync / Creator URL (optional)'}
-            </label>
-            <Input
-              value={accCreatorUrl}
-              onChange={(e) => setAccCreatorUrl(e.target.value)}
-              placeholder={getPlatformSyncUrl(accPlatform, accHandle, null)}
-            />
-            <p className="mt-1 text-[12px] text-[#71717A] dark:text-[#71717A]">
-              {lang === 'zh'
-                ? '留空将自动使用平台默认同步页面。'
-                : 'Leave blank to use the default platform sync page.'}
-            </p>
-          </div>
-
-          {accError && (
-            <div
-              role="alert"
-              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A]/40 dark:text-[#FCA5A5]"
-            >
-              {accError}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E4E0] pt-3 dark:border-[#27272A]">
-            <div>
-              {editingAccount &&
-                (confirmDeleteAccount ? (
-                  <div className="inline-flex items-center gap-2">
-                    <span className="text-xs text-[#B91C1C] dark:text-[#F87171]">
-                      {lang === 'zh' ? '确认移除该账号？' : 'Remove account?'}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="sm"
-                      onClick={() => {
-                        deleteAccount(editingAccount.id);
-                        setAccountModalOpen(false);
-                        setConfirmDeleteAccount(false);
-                      }}
-                    >
-                      {lang === 'zh' ? '确认' : 'Confirm'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setConfirmDeleteAccount(false)}
-                    >
-                      {t.common.cancel}
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => setConfirmDeleteAccount(true)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {lang === 'zh' ? '删除账号' : 'Delete'}
-                  </Button>
-                ))}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setAccountModalOpen(false)}
-              >
-                {t.common.cancel}
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                {editingAccount
-                  ? t.common.saveChanges
-                  : lang === 'zh'
-                    ? '添加账号'
-                    : 'Add Account'}
-              </Button>
-            </div>
-          </div>
-        </form>
-      </Modal>
 
       {/* Admin-only Auth Access Controls (server-gated via /api/admin/demo-access & /api/admin/signup-access) */}
       {isAdmin && (demoAccess || signupAccess) && (

@@ -372,6 +372,7 @@ export function PostEditorPage({
             nextStatus: 'published',
             publishedUrl: res.publishedUrl,
             syncSource: 'extension_publish_capture',
+            capturedAccount: res.publishedAccount ?? undefined,
           });
           notify(
             lang === 'zh'
@@ -1058,6 +1059,16 @@ export function PostEditorPage({
       ).length
     : 0;
   const isWechatMp = activeVariant?.platform === 'wechat_mp';
+  const TITLE_REQUIRED_PLATFORMS = new Set<Platform>([
+    'reddit',
+    'xiaohongshu',
+    'douyin',
+    'bilibili',
+    'wechat_mp',
+  ]);
+  const titleIsRequired = Boolean(
+    activeVariant && TITLE_REQUIRED_PLATFORMS.has(activeVariant.platform)
+  );
   const wechatTitleMissing = Boolean(isWechatMp && !activeVariant.title.trim());
   const wechatCoverMissing = Boolean(isWechatMp && transferableImageCount === 0);
   const requiresMediaForFill = Boolean(
@@ -1068,20 +1079,60 @@ export function PostEditorPage({
         activeVariant.platform === 'douyin' ||
         activeVariant.platform === 'wechat_mp')
   );
+  const variantTitleMissing = Boolean(titleIsRequired && !activeVariant?.title.trim());
+  const variantSubredditMissing = Boolean(
+    activeVariant && activeVariant.platform === 'reddit' && !activeVariant.subreddit.trim()
+  );
+  const variantBodyMissing = Boolean(
+    activeVariant &&
+      !activeVariant.body.trim() &&
+      !(activeVariant.platform === 'reddit' && activeVariant.targetUrl.trim())
+  );
+  const variantMediaMissing = Boolean(
+    activeVariant &&
+      requiresMediaForFill &&
+      (isWechatMp ? wechatCoverMissing : transferableMediaCount === 0)
+  );
+  const variantDisclosureMissing = Boolean(
+    activeVariant && activeVariant.aiDisclosureRequired && !activeVariant.aiDisclosureConfirmed
+  );
+
+  const missingHandoffItems: string[] = [];
+  if (variantTitleMissing) {
+    missingHandoffItems.push(lang === 'zh' ? '标题' : 'title');
+  }
+  if (variantSubredditMissing) {
+    missingHandoffItems.push(lang === 'zh' ? '子版块 (Subreddit)' : 'subreddit');
+  }
+  if (variantBodyMissing) {
+    missingHandoffItems.push(lang === 'zh' ? '正文内容' : 'post content');
+  }
+  if (variantMediaMissing) {
+    missingHandoffItems.push(
+      isWechatMp
+        ? lang === 'zh'
+          ? '封面图（至少 1 张真实图片）'
+          : 'cover image (at least 1 real image)'
+        : lang === 'zh'
+          ? '至少 1 个真实媒体文件'
+          : 'at least 1 real media file'
+    );
+  }
+  if (variantDisclosureMissing) {
+    missingHandoffItems.push(lang === 'zh' ? 'AI 内容声明确认' : 'AI disclosure confirmation');
+  }
 
   const handleOpenAndFill = async () => {
     if (!activeVariant || !spec || issuingHandoff) return;
-    if (isWechatMp && (wechatTitleMissing || wechatCoverMissing)) {
-      const missing: string[] = [];
-      if (wechatTitleMissing) missing.push(lang === 'zh' ? '标题' : 'title');
-      if (wechatCoverMissing) missing.push(lang === 'zh' ? '封面图' : 'cover image');
-      const sep = lang === 'zh' ? '和' : ' and ';
+    if (missingHandoffItems.length > 0) {
+      const sep = lang === 'zh' ? '、' : ', ';
       notify(
         lang === 'zh'
-          ? `发布到微信公众号前请补充${missing.join(sep)}（仍可先打开草稿）`
-          : `WeChat MP requires a ${missing.join(sep)} before publishing (opening draft anyway).`,
+          ? `创建分发前请先填写必填项：${missingHandoffItems.join(sep)}`
+          : `Complete required items before creating a handoff: ${missingHandoffItems.join(sep)}.`,
         'warning'
       );
+      return;
     }
     setIssuingHandoff(true);
     setActiveHandoffError(null);
@@ -1747,30 +1798,6 @@ export function PostEditorPage({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {data.accounts.filter((a) => a.platform === activeVariant.platform).length > 1 && (
-                      <Select
-                        aria-label={lang === 'zh' ? '选择发布账号' : 'Target account'}
-                        value={
-                          activeVariant.socialAccountId ??
-                          data.accounts.find((a) => a.platform === activeVariant.platform)?.id ??
-                          ''
-                        }
-                        onChange={(e) =>
-                          updateVariant(existingPost.id, activeVariant.id, {
-                            socialAccountId: e.target.value || null,
-                          })
-                        }
-                        className="py-1 text-xs"
-                      >
-                        {data.accounts
-                          .filter((a) => a.platform === activeVariant.platform)
-                          .map((acc) => (
-                            <option key={acc.id} value={acc.id}>
-                              {acc.displayName} ({acc.handle})
-                            </option>
-                          ))}
-                      </Select>
-                    )}
                     <Button variant="secondary" size="sm" onClick={handleMarkReady}>
                       {t.editor.markReady}
                     </Button>
@@ -1892,11 +1919,11 @@ export function PostEditorPage({
                         <span>
                           {activeVariant.platform === 'xiaohongshu' ? t.editor.noteTitleMax : t.editor.titleLabel}
                         </span>
-                        {isWechatMp && (
+                        {titleIsRequired && (
                           <span
                             className={cn(
                               'text-[12px] font-medium',
-                              wechatTitleMissing
+                              variantTitleMissing
                                 ? 'text-[#B45309] dark:text-[#FBBF24]'
                                 : 'text-[#71717A] dark:text-[#A1A1AA]'
                             )}
@@ -1927,7 +1954,7 @@ export function PostEditorPage({
                           : `Adapted ${spec.name} title...`
                       }
                       className={cn(
-                        wechatTitleMissing && 'border-[#F59E0B] focus:border-[#D97706] focus:ring-[#D97706]/20'
+                        variantTitleMissing && 'border-[#F59E0B] focus:border-[#D97706] focus:ring-[#D97706]/20'
                       )}
                     />
                   </div>
@@ -1937,8 +1964,18 @@ export function PostEditorPage({
                 {activeVariant.platform === 'reddit' && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                        {t.editor.subreddit}
+                      <label className="mb-1 inline-flex items-center gap-2 text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                        <span>{t.editor.subreddit}</span>
+                        <span
+                          className={cn(
+                            'text-[12px] font-medium',
+                            variantSubredditMissing
+                              ? 'text-[#B45309] dark:text-[#FBBF24]'
+                              : 'text-[#71717A] dark:text-[#A1A1AA]'
+                          )}
+                        >
+                          {lang === 'zh' ? '必填' : 'Required'}
+                        </span>
                       </label>
                       <Input
                         value={activeVariant.subreddit}
@@ -1946,6 +1983,9 @@ export function PostEditorPage({
                           updateVariant(existingPost.id, activeVariant.id, { subreddit: e.target.value })
                         }
                         placeholder="e.g. SaaS, r/marketing, or u/username"
+                        className={cn(
+                          variantSubredditMissing && 'border-[#F59E0B] focus:border-[#D97706] focus:ring-[#D97706]/20'
+                        )}
                       />
                     </div>
                     <label className="mt-5 flex items-center gap-2 text-xs font-medium text-[#3F3F46] cursor-pointer dark:text-[#D4D4D8]">
@@ -1965,8 +2005,20 @@ export function PostEditorPage({
                 {/* Body Copy */}
                 <div>
                   <div className="mb-1 flex items-center justify-between text-xs">
-                    <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                      {t.editor.adaptedCopy}
+                    <label className="inline-flex items-center gap-2 font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                      <span>{t.editor.adaptedCopy}</span>
+                      {(activeVariant.platform !== 'reddit' || !activeVariant.targetUrl.trim()) && (
+                        <span
+                          className={cn(
+                            'text-[12px] font-medium',
+                            variantBodyMissing
+                              ? 'text-[#B45309] dark:text-[#FBBF24]'
+                              : 'text-[#71717A] dark:text-[#A1A1AA]'
+                          )}
+                        >
+                          {lang === 'zh' ? '必填' : 'Required'}
+                        </span>
+                      )}
                     </label>
                     <div className="flex items-center gap-3">
                       {activeVariant.platform === 'wechat_mp' && (
@@ -2427,7 +2479,7 @@ export function PostEditorPage({
                     size="sm"
                     className="shrink-0"
                     onClick={handleOpenAndFill}
-                    disabled={issuingHandoff}
+                    disabled={issuingHandoff || missingHandoffItems.length > 0}
                   >
                     <Send className="h-3.5 w-3.5" />
                     {issuingHandoff
@@ -2442,23 +2494,13 @@ export function PostEditorPage({
                   </Button>
                 </div>
 
-                {isWechatMp && (wechatTitleMissing || wechatCoverMissing) && (
+                {missingHandoffItems.length > 0 && (
                   <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/30 dark:text-[#FDE68A]">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       {lang === 'zh'
-                        ? `发布到微信公众号前需要：${[
-                            wechatTitleMissing ? '文章标题' : null,
-                            wechatCoverMissing ? '封面图（至少 1 张真实图片）' : null,
-                          ]
-                            .filter(Boolean)
-                            .join('、')}。`
-                        : `Required before publishing to WeChat MP: ${[
-                            wechatTitleMissing ? 'article title' : null,
-                            wechatCoverMissing ? 'cover image (at least 1 real image)' : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' and ')}.`}
+                        ? `完成以下必填项后才能创建分发：${missingHandoffItems.join('、')}。`
+                        : `Complete required items to enable handoff: ${missingHandoffItems.join(', ')}.`}
                     </span>
                   </div>
                 )}

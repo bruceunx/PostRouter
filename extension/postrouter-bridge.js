@@ -92,6 +92,54 @@
       return;
     }
 
+    if (data.type === 'POSTROUTER_SCAN_OPEN_ACCOUNTS') {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_SCAN_OPEN_ACCOUNTS',
+            platform: typeof data.platform === 'string' ? data.platform : undefined,
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              window.postMessage(
+                {
+                  type: 'POSTROUTER_SCAN_ACCOUNTS_RESULT',
+                  ok: false,
+                  scannedTabs: 0,
+                  detectedCount: 0,
+                  error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                },
+                window.location.origin
+              );
+              return;
+            }
+            window.postMessage(
+              {
+                type: 'POSTROUTER_SCAN_ACCOUNTS_RESULT',
+                ok: Boolean(res?.ok),
+                scannedTabs: res?.scannedTabs ?? 0,
+                detectedCount: res?.detectedCount ?? 0,
+                error: res?.error,
+              },
+              window.location.origin
+            );
+          }
+        );
+      } catch {
+        window.postMessage(
+          {
+            type: 'POSTROUTER_SCAN_ACCOUNTS_RESULT',
+            ok: false,
+            scannedTabs: 0,
+            detectedCount: 0,
+            error: 'Extension was reloaded — refresh this page and try again.',
+          },
+          window.location.origin
+        );
+      }
+      return;
+    }
+
     if (data.type === 'POSTROUTER_ACK_SYNC' && Array.isArray(data.batchIds)) {
       const safeIds = data.batchIds
         .filter((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 128)

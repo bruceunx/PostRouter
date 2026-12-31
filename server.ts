@@ -2004,7 +2004,12 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const body = (req.body ?? {}) as { eventType?: unknown; note?: unknown; publishedUrl?: unknown };
+    const body = (req.body ?? {}) as {
+      eventType?: unknown;
+      note?: unknown;
+      publishedUrl?: unknown;
+      account?: unknown;
+    };
     const eventType = body.eventType;
     if (
       eventType !== 'fill_succeeded' &&
@@ -2015,6 +2020,12 @@ async function startServer(): Promise<void> {
       return;
     }
     let publishedUrl: string | null = null;
+    let capturedAccount: {
+      handle?: string;
+      displayName?: string;
+      profileUrl?: string;
+      creatorUrl?: string;
+    } | null = null;
     if (eventType === 'publish_captured') {
       if (typeof body.publishedUrl !== 'string' || body.publishedUrl.trim().length > 500) {
         res.status(400).json({ error: 'Valid HTTPS publishedUrl is required.' });
@@ -2030,6 +2041,32 @@ async function startServer(): Promise<void> {
       } catch {
         res.status(400).json({ error: 'Invalid publishedUrl.' });
         return;
+      }
+      if (body.account && typeof body.account === 'object' && !Array.isArray(body.account)) {
+        const rawAcc = body.account as Record<string, unknown>;
+        const safeStr = (val: unknown, maxLen: number) =>
+          typeof val === 'string' && val.trim() ? val.trim().slice(0, maxLen) : undefined;
+        const safeHttps = (val: unknown) => {
+          if (typeof val !== 'string' || !val.trim()) return undefined;
+          try {
+            const p = new URL(val.trim());
+            return p.protocol === 'https:' ? p.toString().slice(0, 500) : undefined;
+          } catch {
+            return undefined;
+          }
+        };
+        const handle = safeStr(rawAcc.handle, 120);
+        const displayName = safeStr(rawAcc.displayName, 120);
+        const profileUrl = safeHttps(rawAcc.profileUrl);
+        const creatorUrl = safeHttps(rawAcc.creatorUrl);
+        if (handle || displayName) {
+          capturedAccount = {
+            ...(handle ? { handle } : {}),
+            ...(displayName ? { displayName } : {}),
+            ...(profileUrl ? { profileUrl } : {}),
+            ...(creatorUrl ? { creatorUrl } : {}),
+          };
+        }
       }
     }
     const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
@@ -2070,10 +2107,14 @@ async function startServer(): Promise<void> {
         handoff.id,
         handoff.variant_id,
         eventType,
-        JSON.stringify(publishedUrl ? { note, publishedUrl } : { note }),
+        JSON.stringify(
+          publishedUrl
+            ? { note, publishedUrl, ...(capturedAccount ? { account: capturedAccount } : {}) }
+            : { note }
+        ),
         nowIso
       );
-    res.json({ ok: true, publishedUrl });
+    res.json({ ok: true, publishedUrl, account: capturedAccount });
   });
 
   // Authenticated user polls handoff status so the dashboard reflects real extension outcome & captured URL
@@ -2106,6 +2147,12 @@ async function startServer(): Promise<void> {
     }
     let publishedUrl: string | null = null;
     let publishedCapturedAt: string | null = null;
+    let publishedAccount: {
+      handle?: string;
+      displayName?: string;
+      profileUrl?: string;
+      creatorUrl?: string;
+    } | null = null;
     const capRow = sqlite
       .prepare(
         `SELECT meta_json, created_at FROM handoff_events
@@ -2115,10 +2162,30 @@ async function startServer(): Promise<void> {
       .get(row.id) as { meta_json: string; created_at: string } | undefined;
     if (capRow) {
       try {
-        const meta = JSON.parse(capRow.meta_json) as { publishedUrl?: unknown };
+        const meta = JSON.parse(capRow.meta_json) as {
+          publishedUrl?: unknown;
+          account?: {
+            handle?: unknown;
+            displayName?: unknown;
+            profileUrl?: unknown;
+            creatorUrl?: unknown;
+          } | null;
+        };
         if (typeof meta.publishedUrl === 'string' && meta.publishedUrl.startsWith('https://')) {
           publishedUrl = meta.publishedUrl;
           publishedCapturedAt = capRow.created_at;
+        }
+        if (meta.account && typeof meta.account === 'object') {
+          const handle = typeof meta.account.handle === 'string' ? meta.account.handle : undefined;
+          const displayName =
+            typeof meta.account.displayName === 'string' ? meta.account.displayName : undefined;
+          const profileUrl =
+            typeof meta.account.profileUrl === 'string' ? meta.account.profileUrl : undefined;
+          const creatorUrl =
+            typeof meta.account.creatorUrl === 'string' ? meta.account.creatorUrl : undefined;
+          if (handle || displayName) {
+            publishedAccount = { handle, displayName, profileUrl, creatorUrl };
+          }
         }
       } catch {
         // ignore malformed meta
@@ -2134,6 +2201,7 @@ async function startServer(): Promise<void> {
       expiresAt: row.expires_at,
       publishedUrl,
       publishedCapturedAt,
+      publishedAccount,
     });
   });
 

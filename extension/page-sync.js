@@ -279,6 +279,9 @@
 
   function detectPageAccount(platform) {
     const path = window.location.pathname || '';
+    const origin = window.location.origin || '';
+    const isCreatorUrl = (u) => /creator|studio|member\.bilibili|mp\.weixin/i.test(u);
+    const currentUrl = window.location.href;
     try {
       switch (platform) {
         case 'x': {
@@ -288,6 +291,26 @@
             return {
               handle: `@${m[1]}`,
               displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}`,
+              profileUrl: `https://x.com/${m[1]}`,
+              creatorUrl: `https://x.com/${m[1]}`,
+            };
+          }
+          const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+          const profileHref = profileLink?.getAttribute('href') || '';
+          const hrefMatch = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(profileHref);
+          const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+          const switcherText = cleanText(switcher?.textContent, 160);
+          const atMatch = /@([A-Za-z0-9_]{1,30})/.exec(switcherText);
+          const slug = hrefMatch?.[1] || atMatch?.[1];
+          if (slug) {
+            const displayCandidate = switcherText
+              ? switcherText.replace(new RegExp(`@${slug}.*$`, 'i'), '').trim()
+              : '';
+            return {
+              handle: `@${slug}`,
+              displayName: displayCandidate || `@${slug}`,
+              profileUrl: `https://x.com/${slug}`,
+              creatorUrl: `https://x.com/${slug}`,
             };
           }
           break;
@@ -299,6 +322,10 @@
             return {
               handle: companyMatch[1],
               displayName: cleanText(h1?.textContent, 80) || companyMatch[1],
+              profileUrl: `https://www.linkedin.com/company/${companyMatch[1]}/`,
+              creatorUrl: isCreatorUrl(currentUrl)
+                ? currentUrl
+                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
             };
           }
           const inMatch = /^\/in\/([^/?#]+)/i.exec(path);
@@ -307,6 +334,10 @@
             return {
               handle: inMatch[1],
               displayName: cleanText(h1?.textContent, 80) || inMatch[1],
+              profileUrl: `https://www.linkedin.com/in/${inMatch[1]}/`,
+              creatorUrl: isCreatorUrl(currentUrl)
+                ? currentUrl
+                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
             };
           }
           const profileEl = document.querySelector(
@@ -317,14 +348,54 @@
             const slugMatch = /\/in\/([^/?#]+)/.exec(href);
             const slug = slugMatch && slugMatch[1] !== 'me' ? slugMatch[1] : undefined;
             const name = cleanText(profileEl.textContent, 80);
-            if (name || slug) return { handle: slug, displayName: name || slug };
+            if (name || slug) {
+              return {
+                handle: slug || name,
+                displayName: name || slug,
+                profileUrl: slug ? `https://www.linkedin.com/in/${slug}/` : '',
+                creatorUrl: 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+              };
+            }
+          }
+          const navPhoto = document.querySelector('img.global-nav__me-photo');
+          const navAlt = cleanText(navPhoto?.getAttribute('alt'), 80);
+          if (navAlt && !/^profile$/i.test(navAlt)) {
+            return {
+              handle: navAlt,
+              displayName: navAlt,
+              profileUrl: '',
+              creatorUrl: isCreatorUrl(currentUrl)
+                ? currentUrl
+                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+            };
           }
           break;
         }
         case 'instagram': {
           const m = /^\/([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m && !/^(explore|reels|direct|accounts|p|reel|stories)$/i.test(m[1])) {
-            return { handle: `@${m[1]}`, displayName: m[1] };
+            const headerName = document.querySelector('header h1, header h2, header section span');
+            return {
+              handle: `@${m[1]}`,
+              displayName: cleanText(headerName?.textContent, 80) || m[1],
+              profileUrl: `https://www.instagram.com/${m[1]}/`,
+              creatorUrl: `https://www.instagram.com/${m[1]}/`,
+            };
+          }
+          const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], aside a[href^="/"]'));
+          for (const link of navLinks) {
+            const href = link.getAttribute('href') || '';
+            const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
+            if (!lm || /^(explore|reels|direct|accounts|p|reel|stories)$/i.test(lm[1])) continue;
+            const img = link.querySelector('img[alt]');
+            if (img || /profile/i.test(link.textContent || '')) {
+              return {
+                handle: `@${lm[1]}`,
+                displayName: lm[1],
+                profileUrl: `https://www.instagram.com/${lm[1]}/`,
+                creatorUrl: `https://www.instagram.com/${lm[1]}/`,
+              };
+            }
           }
           break;
         }
@@ -332,32 +403,133 @@
           const m = /^\/@([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m) {
             const nameEl = document.querySelector('[data-e2e="user-subtitle"], h1, h2');
-            return { handle: `@${m[1]}`, displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}` };
+            return {
+              handle: `@${m[1]}`,
+              displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}`,
+              profileUrl: `https://www.tiktok.com/@${m[1]}`,
+              creatorUrl: isCreatorUrl(currentUrl) ? currentUrl : 'https://www.tiktok.com/tiktokstudio/content',
+            };
+          }
+          const studioNameEl = document.querySelector(
+            '[data-e2e="profile-icon"], [class*="UserName"], [class*="userName"], [class*="nickname"]'
+          );
+          const studioName = cleanText(studioNameEl?.textContent, 80);
+          if (studioName) {
+            return {
+              handle: studioName.startsWith('@') ? studioName : `@${studioName}`,
+              displayName: studioName.replace(/^@/, ''),
+              profileUrl: '',
+              creatorUrl: 'https://www.tiktok.com/tiktokstudio/content',
+            };
           }
           break;
         }
         case 'reddit': {
           const m = /^\/(?:user|u)\/([A-Za-z0-9_-]{2,40})(?:\/|$)/i.exec(path);
           if (m && m[1].toLowerCase() !== 'me') {
-            return { handle: `u/${m[1]}`, displayName: `u/${m[1]}` };
+            return {
+              handle: `u/${m[1]}`,
+              displayName: `u/${m[1]}`,
+              profileUrl: `https://www.reddit.com/user/${m[1]}`,
+              creatorUrl: `https://www.reddit.com/user/${m[1]}/submitted/`,
+            };
+          }
+          const userLink = document.querySelector('a[href*="/user/"], span.user a');
+          const userHref = userLink?.getAttribute('href') || '';
+          const um = /\/user\/([A-Za-z0-9_-]{2,40})/i.exec(userHref);
+          if (um && um[1].toLowerCase() !== 'me') {
+            return {
+              handle: `u/${um[1]}`,
+              displayName: `u/${um[1]}`,
+              profileUrl: `https://www.reddit.com/user/${um[1]}`,
+              creatorUrl: `https://www.reddit.com/user/${um[1]}/submitted/`,
+            };
           }
           break;
         }
-        case 'xiaohongshu':
-        case 'douyin':
-        case 'bilibili':
-        case 'wechat_mp': {
+        case 'xiaohongshu': {
           const nameEl = document.querySelector(
-            '.user-name, .nick-name, .nickname, .account-name, .weui-desktop-account__nickname, [class*="user-name"], [class*="nickname"], [class*="author-name"]'
+            '.user-name, .nick-name, .nickname, .account-name, .name-box, [class*="user-name"], [class*="userName"], [class*="nickname"]'
           );
           const name = cleanText(nameEl?.textContent, 80);
-          if (name) return { handle: name, displayName: name };
+          if (name) {
+            return {
+              handle: name,
+              displayName: name,
+              profileUrl: origin,
+              creatorUrl: `${origin}/new/note-manager`,
+            };
+          }
+          break;
+        }
+        case 'douyin': {
+          const nameEl = document.querySelector(
+            '.user-name, .nick-name, .nickname, .account-name, [class*="header-user"], [class*="user-name"], [class*="nickname"], [class*="avatar-name"]'
+          );
+          const name = cleanText(nameEl?.textContent, 80);
+          if (name) {
+            return {
+              handle: name,
+              displayName: name,
+              profileUrl: origin,
+              creatorUrl: 'https://creator.douyin.com/creator-micro/content/manage',
+            };
+          }
+          break;
+        }
+        case 'bilibili': {
+          const nameEl = document.querySelector(
+            '.user-name, .nick-name, .nickname, .header-user-name, .cc-nav-wrp .name, [class*="user-name"], [class*="nickname"]'
+          );
+          const spaceLink = document.querySelector('a[href*="space.bilibili.com/"]');
+          const spaceHref = spaceLink?.getAttribute('href') || '';
+          const uidMatch = /space\.bilibili\.com\/(\d+)/.exec(spaceHref);
+          const name = cleanText(nameEl?.textContent, 80);
+          if (name || uidMatch?.[1]) {
+            return {
+              handle: name || `uid_${uidMatch[1]}`,
+              displayName: name || `B站 ${uidMatch[1]}`,
+              profileUrl: uidMatch?.[1] ? `https://space.bilibili.com/${uidMatch[1]}` : '',
+              creatorUrl: 'https://member.bilibili.com/platform/upload-manager/article',
+            };
+          }
+          break;
+        }
+        case 'wechat_mp': {
+          const nameEl = document.querySelector(
+            '.weui-desktop-account__nickname, .weui-desktop-account__name, .account_info .nickname, [class*="account__nickname"], [class*="nickname"]'
+          );
+          const name = cleanText(nameEl?.textContent, 80);
+          if (name) {
+            return {
+              handle: name,
+              displayName: name,
+              profileUrl: 'https://mp.weixin.qq.com/',
+              creatorUrl: 'https://mp.weixin.qq.com/',
+            };
+          }
           break;
         }
         case 'facebook': {
           const h1 = document.querySelector('h1');
           const name = cleanText(h1?.textContent, 80);
-          if (name && !/^facebook$/i.test(name)) return { handle: name, displayName: name };
+          if (name && !/^facebook$/i.test(name)) {
+            const pathSlug = /^\/([A-Za-z0-9.]{3,50})(?:\/|$)/.exec(path);
+            const isCleanSlug =
+              pathSlug && !/^(me|home|watch|marketplace|groups|gaming|profile\.php)$/i.test(pathSlug[1]);
+            const idParam = new URLSearchParams(window.location.search).get('id');
+            const handle = isCleanSlug ? `@${pathSlug[1]}` : idParam ? `id:${idParam}` : name;
+            return {
+              handle,
+              displayName: name,
+              profileUrl: isCleanSlug
+                ? `https://www.facebook.com/${pathSlug[1]}`
+                : idParam
+                  ? `https://www.facebook.com/profile.php?id=${idParam}`
+                  : 'https://www.facebook.com/me',
+              creatorUrl: 'https://www.facebook.com/me',
+            };
+          }
           break;
         }
       }
@@ -4339,7 +4511,23 @@
     };
   }
 
+  const syncMode = window.__POSTROUTER_SYNC_MODE__ || 'full';
+  try {
+    delete window.__POSTROUTER_SYNC_MODE__;
+  } catch {
+    window.__POSTROUTER_SYNC_MODE__ = undefined;
+  }
   const account = detectPageAccount(platform);
+  if (syncMode === 'account_only') {
+    return {
+      ok: true,
+      platform,
+      pageUrl: window.location.href,
+      account: account || undefined,
+      items: [],
+      accountOnly: true,
+    };
+  }
   let rawItems = [];
   try {
     switch (platform) {

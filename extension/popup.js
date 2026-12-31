@@ -217,7 +217,14 @@ syncPageBtn.addEventListener('click', () => {
       return;
     }
     const label = PLATFORM_NAMES[res.platform] || res.platform;
-    if (res.deliveredToTab) {
+    if (res.accountOnly) {
+      const acctLabel = res.account?.handle || res.account?.displayName || '';
+      if (res.deliveredToTab) {
+        setStatus(`Synced ${label} account (${acctLabel}) directly to PostRouter.`);
+      } else {
+        setStatus(`Queued ${label} account (${acctLabel}). Click Open PostRouter Feed to apply.`);
+      }
+    } else if (res.deliveredToTab) {
       setStatus(`Synced ${res.count} ${label} post(s) directly to your open PostRouter tab.`);
     } else {
       setStatus(`Queued ${res.count} ${label} post(s). Click Open PostRouter Feed to import them.`);

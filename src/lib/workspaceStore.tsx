@@ -201,6 +201,140 @@ export interface ToastItem {
   tone: 'neutral' | 'success' | 'warning' | 'error';
 }
 
+export interface DetectedSocialAccountInput {
+  platform: Platform;
+  handle?: string;
+  displayName?: string;
+  profileUrl?: string;
+  creatorUrl?: string;
+  pageUrl?: string;
+}
+
+function reconcileDetectedAccounts(
+  existingAccounts: SocialAccount[],
+  detected: DetectedSocialAccountInput[],
+  now: string
+): {
+  nextAccounts: SocialAccount[];
+  resolvedAccounts: SocialAccount[];
+  added: number;
+  updated: number;
+  lastTouchedLabel: string;
+} {
+  const normHandle = (h?: unknown) =>
+    typeof h === 'string'
+      ? h
+          .trim()
+          .toLowerCase()
+          .replace(/^@+/, '')
+          .replace(/^(?:u|user)\//i, '')
+          .replace(/\/+$/, '')
+      : '';
+  const normDistinctProfileUrl = (u?: unknown) => {
+    if (typeof u !== 'string' || !u.trim()) return '';
+    try {
+      const p = new URL(u.trim());
+      if (p.protocol !== 'https:') return '';
+      const path = p.pathname.toLowerCase().replace(/\/+$/, '');
+      if (!path || path === '/home' || path === '/feed' || path === '/me') return '';
+      if (/^\/new\/note-manager|^\/creator-micro\/content|^\/platform\/upload-manager/.test(path)) {
+        return '';
+      }
+      return `${p.origin.toLowerCase()}${path}`;
+    } catch {
+      return '';
+    }
+  };
+  const safeHttps = (u?: unknown) => {
+    if (typeof u !== 'string' || !u.trim()) return '';
+    try {
+      const p = new URL(u.trim());
+      return p.protocol === 'https:' ? p.toString() : '';
+    } catch {
+      return '';
+    }
+  };
+
+  const nextAccounts = [...existingAccounts];
+  const resolvedAccounts: SocialAccount[] = [];
+  let added = 0;
+  let updated = 0;
+  let lastTouchedLabel = '';
+
+  for (const item of detected) {
+    const rawHandle = typeof item.handle === 'string' ? item.handle.trim() : '';
+    const rawName = typeof item.displayName === 'string' ? item.displayName.trim() : '';
+    if (!rawHandle && !rawName) continue;
+
+    const cleanHandle = rawHandle || rawName;
+    const cleanName = rawName || rawHandle;
+    const targetNormHandle = normHandle(cleanHandle);
+    const targetProfileNorm = normDistinctProfileUrl(item.profileUrl || item.pageUrl);
+    const safeProfileUrl = safeHttps(item.profileUrl);
+    const safeCreatorUrl = safeHttps(item.creatorUrl);
+
+    let matchIdx = -1;
+    if (targetNormHandle) {
+      matchIdx = nextAccounts.findIndex(
+        (a) => a.platform === item.platform && normHandle(a.handle) === targetNormHandle
+      );
+    }
+    if (matchIdx < 0 && targetProfileNorm) {
+      matchIdx = nextAccounts.findIndex((a) => {
+        if (a.platform !== item.platform) return false;
+        const existingProf = normDistinctProfileUrl(a.profileUrl);
+        if (!existingProf || existingProf !== targetProfileNorm) return false;
+        const existingNormHandle = normHandle(a.handle);
+        return !existingNormHandle || !targetNormHandle || existingNormHandle === targetNormHandle;
+      });
+    }
+    if (matchIdx < 0 && cleanName) {
+      const nameLower = cleanName.toLowerCase();
+      matchIdx = nextAccounts.findIndex((a) => {
+        if (a.platform !== item.platform) return false;
+        if (a.displayName.trim().toLowerCase() !== nameLower) return false;
+        const existingNormHandle = normHandle(a.handle);
+        return !existingNormHandle || !targetNormHandle || existingNormHandle === targetNormHandle;
+      });
+    }
+
+    if (matchIdx >= 0) {
+      const existing = nextAccounts[matchIdx];
+      const merged: SocialAccount = {
+        ...existing,
+        authMode: 'extension',
+        displayName: cleanName || existing.displayName,
+        handle: rawHandle || existing.handle,
+        profileUrl: safeProfileUrl || existing.profileUrl,
+        creatorUrl: safeCreatorUrl || existing.creatorUrl,
+        lastSyncedAt: now,
+      };
+      nextAccounts[matchIdx] = merged;
+      resolvedAccounts.push(merged);
+      updated += 1;
+      lastTouchedLabel = `${PLATFORM_SPECS[item.platform].shortName} (${rawHandle || cleanName})`;
+    } else {
+      const created: SocialAccount = {
+        id: uid('acc'),
+        platform: item.platform,
+        accountType: 'personal',
+        authMode: 'extension',
+        displayName: cleanName,
+        handle: cleanHandle,
+        profileUrl: safeProfileUrl,
+        creatorUrl: safeCreatorUrl,
+        lastSyncedAt: now,
+      };
+      nextAccounts.push(created);
+      resolvedAccounts.push(created);
+      added += 1;
+      lastTouchedLabel = `${PLATFORM_SPECS[item.platform].shortName} (${cleanHandle})`;
+    }
+  }
+
+  return { nextAccounts, resolvedAccounts, added, updated, lastTouchedLabel };
+}
+
 function clearLegacyWorkspaceStorage(): void {
   try {
     for (const key of LEGACY_STORAGE_KEYS) {
@@ -238,6 +372,7 @@ interface WorkspaceContextValue {
     nextStatus?: VariantStatus;
     publishedUrl?: string | null;
     syncSource?: SyncedExternalPost['source'];
+    capturedAccount?: Omit<DetectedSocialAccountInput, 'platform'> | null;
   }) => void;
   createHandoffToken: (variantId: string) => Promise<HandoffTokenRecord>;
   consumeHandoffToken: (handoffId: string) => void;
@@ -254,8 +389,11 @@ interface WorkspaceContextValue {
   restoreMedia: (mediaId: string) => void;
   purgeDeletedMedia: () => number;
   upsertSelectorConfig: (config: DeclarativeSelectorConfig, notes: string) => void;
-  updateAccount: (accountId: string, patch: Partial<SocialAccount>) => void;
-  addAccount: (account: Omit<SocialAccount, 'id' | 'lastSyncedAt'>) => void;
+  upsertSyncedAccounts: (
+    detected: DetectedSocialAccountInput[],
+    options?: { silent?: boolean }
+  ) => { added: number; updated: number };
+  requestExtensionAccountScan: (platform?: Platform) => void;
   deleteAccount: (accountId: string) => void;
   updateSyncedPost: (syncedPostId: string, patch: Partial<SyncedExternalPost>) => void;
   deleteSyncedPost: (syncedPostId: string) => void;
@@ -374,6 +512,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const requestExtensionSyncPull = useCallback(() => {
     if (typeof window === 'undefined') return;
     window.postMessage({ type: 'POSTROUTER_PULL_SYNC', manual: true }, window.location.origin);
+  }, []);
+
+  const requestExtensionAccountScan = useCallback((platform?: Platform) => {
+    if (typeof window === 'undefined') return;
+    window.postMessage(
+      { type: 'POSTROUTER_SCAN_OPEN_ACCOUNTS', platform },
+      window.location.origin
+    );
   }, []);
 
   const addPendingCapture = useCallback((entry: PendingCapture) => {
@@ -537,12 +683,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const now = new Date().toISOString();
         const postId = uid('post');
         const variants: PostVariant[] = initialPlatforms.map((platform) => {
-          const account = data.accounts.find((a) => a.platform === platform);
           const isChina = PLATFORM_SPECS[platform].region === 'china';
           return {
             id: uid('var'),
             postId,
-            socialAccountId: account?.id ?? null,
+            socialAccountId: null,
             platform,
             title: postInput.title.slice(0, PLATFORM_SPECS[platform].titleLimit ?? 160),
             body: postInput.body,
@@ -627,14 +772,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addVariant: (postId, platform) => {
         const now = new Date().toISOString();
         const post = data.posts.find((p) => p.id === postId);
-        const account = data.accounts.find((a) => a.platform === platform);
         const isChina = PLATFORM_SPECS[platform].region === 'china';
         const needsAi = isChina && Boolean(post?.aiGenerated);
         const siblingWithMedia = post?.variants.find((v) => v.mediaAssetIds.length > 0);
         const variant: PostVariant = {
           id: uid('var'),
           postId,
-          socialAccountId: account?.id ?? null,
+          socialAccountId: null,
           platform,
           title: post?.title.slice(0, PLATFORM_SPECS[platform].titleLimit ?? 160) ?? '',
           body: post?.body ?? '',
@@ -694,7 +838,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }));
         notify('Variant removed');
       },
-      recordPublishEvent: ({ postId, variantId, platform, actorType, eventType, note, nextStatus, publishedUrl, syncSource }) => {
+      recordPublishEvent: ({
+        postId,
+        variantId,
+        platform,
+        actorType,
+        eventType,
+        note,
+        nextStatus,
+        publishedUrl,
+        syncSource,
+        capturedAccount,
+      }) => {
         const now = new Date().toISOString();
         const event: PublishEvent = {
           id: uid('evt'),
@@ -706,8 +861,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           note,
           createdAt: now,
         };
+        let nextAccountsSnapshot: SocialAccount[] | null = null;
         commit((prev) => {
           const isPublishedEvent = eventType === 'marked_published' || eventType === 'url_captured';
+          let accounts = prev.accounts;
+          let capturedResolvedAcc: SocialAccount | undefined;
+
+          if (
+            isPublishedEvent &&
+            capturedAccount &&
+            (capturedAccount.handle?.trim() || capturedAccount.displayName?.trim())
+          ) {
+            const rec = reconcileDetectedAccounts(
+              prev.accounts,
+              [{ ...capturedAccount, platform }],
+              now
+            );
+            accounts = rec.nextAccounts;
+            capturedResolvedAcc = rec.resolvedAccounts[0];
+          }
+          nextAccountsSnapshot = accounts;
+
           const posts = prev.posts.map((p) => {
             if (p.id !== postId) return p;
             return {
@@ -728,18 +902,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               }),
             };
           });
-          // Also add to synced feed when marked published or auto-captured by extension
+          // Add to synced feed when marked published or auto-captured by extension, linked to the resolved account
           let syncedPosts = prev.syncedPosts;
           if (isPublishedEvent) {
             const targetPost = posts.find((p) => p.id === postId);
             const targetVariant = targetPost?.variants.find((v) => v.id === variantId);
             if (targetVariant) {
               const extKey = publishedUrl ? `url:${publishedUrl}` : `id:local_${variantId}`;
-              const fallbackAcc = prev.accounts.find((a) => a.platform === platform);
+              const fallbackAcc = accounts.find((a) => a.platform === platform);
               const matchedAcc =
+                capturedResolvedAcc ||
                 (targetVariant.socialAccountId
-                  ? prev.accounts.find((a) => a.id === targetVariant.socialAccountId)
-                  : undefined) || fallbackAcc;
+                  ? accounts.find((a) => a.id === targetVariant.socialAccountId)
+                  : undefined) ||
+                fallbackAcc;
               const accountId = matchedAcc?.id ?? targetVariant.socialAccountId ?? `acc_${platform}`;
               const pubNorm = normalizeSocialPostUrl(publishedUrl);
               const pubId = extractCanonicalPostId(platform, publishedUrl);
@@ -757,8 +933,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   {
                     id: uid('sync'),
                     socialAccountId: accountId,
-                    accountHandle: matchedAcc?.handle || undefined,
-                    accountName: matchedAcc?.displayName || undefined,
+                    accountHandle: matchedAcc?.handle || capturedAccount?.handle || undefined,
+                    accountName: matchedAcc?.displayName || capturedAccount?.displayName || undefined,
                     platform: targetVariant.platform,
                     externalKey: extKey,
                     externalUrl: publishedUrl || undefined,
@@ -781,9 +957,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   i === existingIdx
                     ? {
                         ...sp,
+                        socialAccountId: capturedResolvedAcc ? accountId : sp.socialAccountId,
                         thumbnailUrl: existing.thumbnailUrl || thumb,
-                        accountHandle: existing.accountHandle || matchedAcc?.handle || undefined,
-                        accountName: existing.accountName || matchedAcc?.displayName || undefined,
+                        accountHandle:
+                          capturedResolvedAcc?.handle ||
+                          capturedAccount?.handle ||
+                          existing.accountHandle ||
+                          matchedAcc?.handle ||
+                          undefined,
+                        accountName:
+                          capturedResolvedAcc?.displayName ||
+                          capturedAccount?.displayName ||
+                          existing.accountName ||
+                          matchedAcc?.displayName ||
+                          undefined,
                         excerpt:
                           targetVariant.body.length > existing.excerpt.length
                             ? targetVariant.body.slice(0, 1200)
@@ -796,11 +983,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           }
           return {
             ...prev,
+            accounts,
             posts,
             syncedPosts,
             events: [event, ...prev.events].slice(0, 100),
           };
         });
+        if (nextAccountsSnapshot) {
+          accountsRef.current = nextAccountsSnapshot;
+        }
       },
       createHandoffToken: async (variantId) => {
         const now = new Date();
@@ -1139,22 +1330,46 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
         notify(`Saved selector config for ${PLATFORM_SPECS[config.platform].name} v${config.version}`, 'success');
       },
-      updateAccount: (accountId, patch) => {
-        commit((prev) => ({
-          ...prev,
-          accounts: prev.accounts.map((a) => (a.id === accountId ? { ...a, ...patch } : a)),
-        }));
-        notify('Account updated', 'success');
+      upsertSyncedAccounts: (detected, options) => {
+        if (!Array.isArray(detected) || detected.length === 0) {
+          return { added: 0, updated: 0 };
+        }
+        const now = new Date().toISOString();
+        let added = 0;
+        let updated = 0;
+        let lastTouchedLabel = '';
+        let nextAccountsSnapshot: SocialAccount[] | null = null;
+
+        commit((prev) => {
+          const rec = reconcileDetectedAccounts(prev.accounts, detected, now);
+          added = rec.added;
+          updated = rec.updated;
+          lastTouchedLabel = rec.lastTouchedLabel;
+          nextAccountsSnapshot = rec.nextAccounts;
+          return { ...prev, accounts: rec.nextAccounts };
+        });
+
+        if (nextAccountsSnapshot) {
+          accountsRef.current = nextAccountsSnapshot;
+        }
+        if (!options?.silent && (added > 0 || updated > 0)) {
+          if (added > 0 && updated === 0) {
+            notify(
+              added === 1 ? `Connected ${lastTouchedLabel}` : `Connected ${added} accounts via extension`,
+              'success'
+            );
+          } else if (updated > 0 && added === 0) {
+            notify(
+              updated === 1 ? `Updated ${lastTouchedLabel}` : `Updated ${updated} accounts via extension`,
+              'success'
+            );
+          } else {
+            notify(`Synced ${added + updated} accounts via extension`, 'success');
+          }
+        }
+        return { added, updated };
       },
-      addAccount: (accountInput) => {
-        const account: SocialAccount = {
-          ...accountInput,
-          id: uid('acc'),
-          lastSyncedAt: null,
-        };
-        commit((prev) => ({ ...prev, accounts: [...prev.accounts, account] }));
-        notify(`Connected ${account.displayName}`, 'success');
-      },
+      requestExtensionAccountScan,
       deleteAccount: (accountId) => {
         commit((prev) => ({
           ...prev,
@@ -1571,10 +1786,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [addPendingCapture, commit, dismissToast, emptyFallback, extVersion, isDemoUser, notify, query.data, query.isFetching, queryClient, queryKey, removePendingCapture, requestExtensionSyncPull, theme, toggleTheme, toasts, user, userId]);
+  }, [addPendingCapture, commit, dismissToast, emptyFallback, extVersion, isDemoUser, notify, query.data, query.isFetching, queryClient, queryKey, removePendingCapture, requestExtensionAccountScan, requestExtensionSyncPull, theme, toggleTheme, toasts, user, userId]);
 
   const recordPublishEventRef = useRef(value.recordPublishEvent);
   recordPublishEventRef.current = value.recordPublishEvent;
+  const upsertSyncedAccountsRef = useRef(value.upsertSyncedAccounts);
+  upsertSyncedAccountsRef.current = value.upsertSyncedAccounts;
   const importSyncedPostsRef = useRef(value.importSyncedPosts);
   importSyncedPostsRef.current = value.importSyncedPosts;
   const saveMaterialsRef = useRef(value.saveMaterials);
@@ -1613,6 +1830,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         const batchIds: string[] = [];
         const candidates: Omit<SyncedExternalPost, 'id' | 'syncedAt'>[] = [];
+        const detectedAccounts: DetectedSocialAccountInput[] = [];
+        const seenDetectedKeys = new Set<string>();
         const normHandle = (h?: unknown) =>
           typeof h === 'string'
             ? h
@@ -1622,15 +1841,58 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 .replace(/^(?:u|user)\//i, '')
                 .replace(/\/+$/, '')
             : '';
-        const normPageUrl = (u?: unknown) => {
+        const normDistinctUrl = (u?: unknown) => {
           if (typeof u !== 'string' || !u.trim()) return '';
           try {
             const p = new URL(u.trim());
-            return `${p.origin.toLowerCase()}${p.pathname.toLowerCase().replace(/\/+$/, '')}`;
+            const path = p.pathname.toLowerCase().replace(/\/+$/, '');
+            if (!path || path === '/home' || path === '/feed' || path === '/me') return '';
+            if (/^\/new\/note-manager|^\/creator-micro\/content|^\/platform\/upload-manager/.test(path)) {
+              return '';
+            }
+            return `${p.origin.toLowerCase()}${path}`;
           } catch {
             return '';
           }
         };
+
+        for (const batch of batches) {
+          if (!batch || typeof batch !== 'object' || typeof batch.id !== 'string') continue;
+          batchIds.push(batch.id);
+          const batchPlatform = typeof batch.platform === 'string' ? batch.platform : '';
+          const batchAccount =
+            batch.account && typeof batch.account === 'object' ? (batch.account as Record<string, unknown>) : null;
+          if (validPlatforms.has(batchPlatform) && batchAccount) {
+            const bHandle = typeof batchAccount.handle === 'string' ? batchAccount.handle.trim() : '';
+            const bName = typeof batchAccount.displayName === 'string' ? batchAccount.displayName.trim() : '';
+            if (bHandle || bName) {
+              const dedupKey = `${batchPlatform}:${normHandle(bHandle) || bName.toLowerCase()}`;
+              if (!seenDetectedKeys.has(dedupKey)) {
+                seenDetectedKeys.add(dedupKey);
+                detectedAccounts.push({
+                  platform: batchPlatform as Platform,
+                  handle: bHandle || undefined,
+                  displayName: bName || undefined,
+                  profileUrl:
+                    typeof batchAccount.profileUrl === 'string' ? batchAccount.profileUrl : undefined,
+                  creatorUrl:
+                    typeof batchAccount.creatorUrl === 'string' ? batchAccount.creatorUrl : undefined,
+                  pageUrl: typeof batch.pageUrl === 'string' ? batch.pageUrl : undefined,
+                });
+              }
+            }
+          }
+        }
+
+        // Upsert parsed accounts first so newly added accounts are immediately available for post linking
+        if (detectedAccounts.length > 0) {
+          const hasAnyPostItems = batches.some(
+            (b: unknown) =>
+              Boolean(b && typeof b === 'object' && Array.isArray((b as { items?: unknown[] }).items) && (b as { items: unknown[] }).items.length > 0)
+          );
+          upsertSyncedAccountsRef.current(detectedAccounts, { silent: hasAnyPostItems });
+        }
+
         const matchAccount = (
           platform: Platform,
           rawHandle: unknown,
@@ -1644,11 +1906,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const byHandle = platformAccounts.find((a) => normHandle(a.handle) === targetHandle);
             if (byHandle) return byHandle;
           }
-          const targetPage = normPageUrl(pageUrl);
+          const targetPage = normDistinctUrl(pageUrl);
           if (targetPage) {
             const byUrl = platformAccounts.find((a) => {
-              const pUrl = normPageUrl(a.profileUrl);
-              const cUrl = normPageUrl(a.creatorUrl);
+              const pUrl = normDistinctUrl(a.profileUrl);
+              const cUrl = normDistinctUrl(a.creatorUrl);
               return (pUrl && targetPage.startsWith(pUrl)) || (cUrl && targetPage.startsWith(cUrl));
             });
             if (byUrl) return byUrl;
@@ -1663,7 +1925,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
         for (const batch of batches) {
           if (!batch || typeof batch !== 'object' || typeof batch.id !== 'string') continue;
-          batchIds.push(batch.id);
           const batchAccount =
             batch.account && typeof batch.account === 'object' ? (batch.account as Record<string, unknown>) : null;
           const rawItems = Array.isArray(batch.items) ? batch.items : [];
@@ -1934,6 +2195,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               nextStatus: 'published',
               publishedUrl: res.publishedUrl,
               syncSource: 'extension_publish_capture',
+              capturedAccount: res.publishedAccount ?? undefined,
             });
             notify(
               `Captured & saved live link from ${PLATFORM_SPECS[item.platform].shortName}`,

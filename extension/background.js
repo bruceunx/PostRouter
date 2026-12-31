@@ -21,6 +21,18 @@ const POSTROUTER_TAB_PATTERNS = [
   'http://localhost:3000/*',
   'http://127.0.0.1:3000/*',
 ];
+const PLATFORM_TAB_PATTERNS = {
+  x: ['https://x.com/*', 'https://twitter.com/*'],
+  linkedin: ['https://www.linkedin.com/*', 'https://linkedin.com/*'],
+  facebook: ['https://www.facebook.com/*', 'https://facebook.com/*'],
+  instagram: ['https://www.instagram.com/*', 'https://instagram.com/*'],
+  tiktok: ['https://www.tiktok.com/*', 'https://tiktok.com/*'],
+  reddit: ['https://www.reddit.com/*', 'https://old.reddit.com/*'],
+  xiaohongshu: ['https://creator.xiaohongshu.com/*', 'https://creator.rednote.com/*'],
+  douyin: ['https://creator.douyin.com/*'],
+  bilibili: ['https://member.bilibili.com/*'],
+  wechat_mp: ['https://mp.weixin.qq.com/*'],
+};
 
 function prunePendingJobs() {
   const cutoff = Date.now() - PENDING_JOB_TTL_MS;
@@ -327,6 +339,95 @@ async function deleteCaptureJob(tabId) {
   }
 }
 
+function extractAccountFromPublishedUrl(platform, rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const path = parsed.pathname || '';
+    if (platform === 'x') {
+      const m = /^\/([A-Za-z0-9_]{1,30})\/status\/\d+/.exec(path);
+      if (m?.[1] && m[1].toLowerCase() !== 'i') {
+        return {
+          handle: `@${m[1]}`,
+          displayName: `@${m[1]}`,
+          profileUrl: `https://x.com/${m[1]}`,
+          creatorUrl: `https://x.com/${m[1]}`,
+        };
+      }
+    }
+    if (platform === 'instagram') {
+      const m = /^\/([A-Za-z0-9._]{2,40})\/(?:p|reel|tv)\//.exec(path);
+      if (m?.[1] && !/^(p|reel|tv|explore|reels|direct|accounts)$/i.test(m[1])) {
+        return {
+          handle: `@${m[1]}`,
+          displayName: m[1],
+          profileUrl: `https://www.instagram.com/${m[1]}/`,
+          creatorUrl: `https://www.instagram.com/${m[1]}/`,
+        };
+      }
+    }
+    if (platform === 'tiktok') {
+      const m = /^\/@([A-Za-z0-9._]{2,40})\/(?:video|photo)\/\d+/.exec(path);
+      if (m?.[1]) {
+        return {
+          handle: `@${m[1]}`,
+          displayName: `@${m[1]}`,
+          profileUrl: `https://www.tiktok.com/@${m[1]}`,
+          creatorUrl: 'https://www.tiktok.com/tiktokstudio/content',
+        };
+      }
+    }
+    if (platform === 'reddit') {
+      const m = /^\/user\/([A-Za-z0-9_-]{2,40})\/comments\//i.exec(path);
+      if (m?.[1] && m[1].toLowerCase() !== 'me') {
+        return {
+          handle: `u/${m[1]}`,
+          displayName: `u/${m[1]}`,
+          profileUrl: `https://www.reddit.com/user/${m[1]}`,
+          creatorUrl: `https://www.reddit.com/user/${m[1]}/submitted/`,
+        };
+      }
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  return null;
+}
+
+async function extractTabAccount(tabId, platform, cleanUrl) {
+  let detected = null;
+  if (tabId != null) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          window.__POSTROUTER_SYNC_MODE__ = 'account_only';
+        },
+      });
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['page-sync.js'],
+      });
+      const acc = results?.[0]?.result?.account;
+      if (acc && (acc.handle || acc.displayName)) {
+        detected = acc;
+      }
+    } catch {
+      // Ignore script injection failures on navigated/closed tabs
+    }
+  }
+  const fromUrl = extractAccountFromPublishedUrl(platform, cleanUrl);
+  if (detected && fromUrl) {
+    return {
+      handle: detected.handle || fromUrl.handle,
+      displayName: detected.displayName || fromUrl.displayName,
+      profileUrl: detected.profileUrl || fromUrl.profileUrl,
+      creatorUrl: detected.creatorUrl || fromUrl.creatorUrl,
+    };
+  }
+  return detected || fromUrl || null;
+}
+
 async function finalizePublishCapture(tabId, job, rawUrl, note) {
   if (!job) {
     return { ok: false, error: 'Tracking session expired or missing.' };
@@ -339,8 +440,17 @@ async function finalizePublishCapture(tabId, job, rawUrl, note) {
   if (!cleanUrl) {
     return { ok: false, error: 'URL did not match a published post permalink.' };
   }
+  const liveAccount = await extractTabAccount(tabId, platform, cleanUrl);
+  const capturedAccount = liveAccount || job.account || null;
   const finalNote = note || `Captured live link on ${platform}.`;
-  const report = await reportEvent(job.apiOrigin, job.mediaToken, 'publish_captured', finalNote, cleanUrl);
+  const report = await reportEvent(
+    job.apiOrigin,
+    job.mediaToken,
+    'publish_captured',
+    finalNote,
+    cleanUrl,
+    capturedAccount
+  );
   if (!report.ok) {
     return {
       ok: false,
@@ -350,6 +460,9 @@ async function finalizePublishCapture(tabId, job, rawUrl, note) {
   }
   job.captured = true;
   job.publishedUrl = cleanUrl;
+  if (capturedAccount) {
+    job.account = capturedAccount;
+  }
   await deleteCaptureJob(tabId);
   await chrome.storage.session.set({
     lastHandoff: {
@@ -358,11 +471,12 @@ async function finalizePublishCapture(tabId, job, rawUrl, note) {
       mediaCount: typeof job.mediaCount === 'number' ? job.mediaCount : (job.files?.length ?? 0),
       status: 'published',
       publishedUrl: cleanUrl,
+      account: capturedAccount,
       note: finalNote,
       updatedAt: new Date().toISOString(),
     },
   });
-  return { ok: true, publishedUrl: cleanUrl };
+  return { ok: true, publishedUrl: cleanUrl, account: capturedAccount };
 }
 
 function arrayBufferToBase64(buffer) {
@@ -502,12 +616,16 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
   });
 }
 
-async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl) {
+async function reportEvent(apiOrigin, mediaToken, eventType, note, publishedUrl, account) {
   if (!apiOrigin || !mediaToken) {
     return { ok: false, status: 0, error: 'Missing handoff credentials.' };
   }
   try {
-    const body = publishedUrl ? { eventType, note, publishedUrl } : { eventType, note };
+    const body = { eventType, note };
+    if (publishedUrl) body.publishedUrl = publishedUrl;
+    if (account && (account.handle || account.displayName)) {
+      body.account = account;
+    }
     const res = await fetchWithTimeout(
       `${apiOrigin}/api/extension/handoffs/event`,
       {
@@ -778,6 +896,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const eventType = message.eventType === 'fill_succeeded' ? 'fill_succeeded' : 'fill_fallback';
       const note = typeof message.note === 'string' ? message.note.slice(0, 500) : '';
       void reportEvent(job.apiOrigin, job.mediaToken, eventType, note);
+      if (eventType === 'fill_succeeded' && tabId != null) {
+        void (async () => {
+          const capJob = await getCaptureJob(tabId);
+          if (capJob && !capJob.account) {
+            const detectedAcc = await extractTabAccount(tabId, capJob.platform || job.payload.platform);
+            if (detectedAcc) {
+              capJob.account = detectedAcc;
+              await saveCaptureJob(tabId, capJob);
+            }
+          }
+        })();
+      }
       void chrome.storage.session.set({
         lastHandoff: {
           handoffId: job.handoffId,
@@ -799,6 +929,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const job = await getCaptureJob(tabId);
       if (job && !job.captured) {
         job.publishClickedAt = Date.now();
+        if (!job.account) {
+          const detectedAcc = await extractTabAccount(tabId, job.platform || job.payload?.platform);
+          if (detectedAcc) {
+            job.account = detectedAcc;
+          }
+        }
         await saveCaptureJob(tabId, job);
       }
       sendResponse({ ok: Boolean(job) });
@@ -855,7 +991,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const items = Array.isArray(extracted.items) ? extracted.items : [];
-        if (items.length === 0) {
+        const hasAccount = Boolean(
+          extracted.account && (extracted.account.handle || extracted.account.displayName)
+        );
+        if (items.length === 0 && !hasAccount) {
           if (extracted.emptyMessage) {
             sendResponse({
               ok: false,
@@ -868,7 +1007,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({
             ok: false,
             platform: extracted.platform,
-            error: `No published posts detected on this ${extracted.platform} page yet. Scroll slightly so posts load and try again.${diagSuffix}`,
+            error: `No account or published posts detected on this ${extracted.platform} page yet. Make sure you are signed in and try again.${diagSuffix}`,
           });
           return;
         }
@@ -887,7 +1026,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               (b) => b && b.id && Date.parse(b.syncedAt || '') > cutoff
             )
           : [];
-        const nextBatches = [batch, ...existing].slice(0, 10);
+        const nextBatches = [batch, ...existing].slice(0, 12);
         await chrome.storage.local.set({ [SYNC_BATCHES_KEY]: nextBatches });
 
         // Push immediately to any open signed-in PostRouter tabs (skip /login so batches stay clearly queued)
@@ -916,6 +1055,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ok: true,
           platform: extracted.platform,
           count: items.length,
+          accountOnly: items.length === 0 && hasAccount,
+          account: extracted.account || null,
           deliveredToTab,
           queuedTotal: nextBatches.length,
         });
@@ -923,6 +1064,80 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({
           ok: false,
           error: err?.message || 'Failed to sync active tab.',
+        });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'POSTROUTER_SCAN_OPEN_ACCOUNTS') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, scannedTabs: 0, batches: [], error: 'Unauthorized sender.' });
+      return false;
+    }
+    (async () => {
+      try {
+        const requestedPlatform =
+          typeof message.platform === 'string' && PLATFORM_TAB_PATTERNS[message.platform]
+            ? message.platform
+            : null;
+        const urlPatterns = requestedPlatform
+          ? PLATFORM_TAB_PATTERNS[requestedPlatform]
+          : Object.values(PLATFORM_TAB_PATTERNS).flat();
+        const tabs = await chrome.tabs.query({ url: urlPatterns });
+        const batches = [];
+        let scannedTabs = 0;
+
+        for (const tab of tabs) {
+          if (tab.id == null || !tab.url || !tab.url.startsWith('https://')) continue;
+          scannedTabs += 1;
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              func: () => {
+                window.__POSTROUTER_SYNC_MODE__ = 'account_only';
+              },
+            });
+            const results = await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              files: ['page-sync.js'],
+            });
+            const extracted = results?.[0]?.result;
+            const acc = extracted?.account;
+            if (extracted?.ok && acc && (acc.handle || acc.displayName)) {
+              batches.push({
+                id: `syb_acc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                platform: extracted.platform,
+                pageUrl: extracted.pageUrl,
+                account: acc,
+                syncedAt: new Date().toISOString(),
+                items: [],
+              });
+            }
+          } catch {
+            // Skip unloaded/restricted tabs
+          }
+        }
+
+        if (batches.length > 0 && sender?.tab?.id != null) {
+          chrome.tabs.sendMessage(sender.tab.id, {
+            type: 'POSTROUTER_PUSH_SYNC_BATCH',
+            batches,
+          }).catch(() => {});
+        }
+
+        sendResponse({
+          ok: true,
+          scannedTabs,
+          detectedCount: batches.length,
+          batches,
+        });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          scannedTabs: 0,
+          batches: [],
+          error: err?.message || 'Could not scan open platform tabs.',
         });
       }
     })();

@@ -31,6 +31,13 @@ export interface CreateHandoffResponse {
   error?: string;
 }
 
+export interface PublishedAccountInfo {
+  handle?: string;
+  displayName?: string;
+  profileUrl?: string;
+  creatorUrl?: string;
+}
+
 export interface HandoffStatusResponse {
   ok: boolean;
   consumedAt?: string | null;
@@ -40,6 +47,7 @@ export interface HandoffStatusResponse {
   expiresAt?: string;
   publishedUrl?: string | null;
   publishedCapturedAt?: string | null;
+  publishedAccount?: PublishedAccountInfo | null;
 }
 
 function buildHeaders(extra?: HeadersInit): Headers {

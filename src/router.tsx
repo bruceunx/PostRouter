@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   createRootRoute,
   createRoute,
@@ -5,10 +6,14 @@ import {
   lazyRouteComponent,
   Outlet,
   redirect,
+  type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
+import { BrandMark } from './components/BrandMark';
 import { LoadingSkeleton } from './components/ui';
 import { isAuthenticated } from './lib/auth';
+import { attemptStaleChunkReload, isStaleChunkError } from './lib/chunkRecovery';
+import { useI18n } from './lib/i18n';
 import { type Platform, PlatformSchema } from './lib/schemas';
 
 const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage');
@@ -236,11 +241,54 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
+function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
+  const { t } = useI18n();
+
+  useEffect(() => {
+    if (isStaleChunkError(error)) {
+      attemptStaleChunkReload();
+    }
+  }, [error]);
+
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center px-4 py-12 text-[#18181B] dark:text-[#F4F4F5]">
+      <div className="w-full max-w-sm rounded-xl border border-[#E6E4E0] bg-white p-6 text-center shadow-xs dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="mx-auto flex h-10 w-10 items-center justify-center">
+          <BrandMark className="h-8 w-8" />
+        </div>
+        <h2 className="mt-3 font-display text-base font-semibold">
+          {t.login.routeErrorTitle}
+        </h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-[#71717A] dark:text-[#A1A1AA]">
+          {t.login.routeErrorDesc}
+        </p>
+        <div className="mt-5 flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex h-9 items-center justify-center rounded-lg bg-[#C94B26] px-4 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] cursor-pointer dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
+          >
+            {t.login.reloadPage}
+          </button>
+          <button
+            type="button"
+            onClick={() => reset()}
+            className="inline-flex h-9 items-center justify-center rounded-lg border border-[#D8D5CF] bg-white px-4 text-xs font-medium text-[#3F3F46] transition-colors hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
+          >
+            {t.login.retrySession}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
   defaultPendingMs: 150,
   defaultPendingComponent: () => <LoadingSkeleton variant="cards" count={3} />,
+  defaultErrorComponent: RouteErrorFallback,
 });
 
 declare module '@tanstack/react-router' {

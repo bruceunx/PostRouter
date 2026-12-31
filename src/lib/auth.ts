@@ -151,43 +151,65 @@ export const authClient = createAuthClient({
   },
 });
 
+const SESSION_CHECK_TIMEOUT_MS = 8_000;
+const SESSION_RETRY_DELAYS_MS = [400, 1_000];
+
+export type SessionCheckResult =
+  | { status: 'authenticated'; user: AuthUser }
+  | { status: 'unauthenticated' }
+  | { status: 'error' };
+
 // Uses /api/me so the client always receives the authoritative server-side role and avatar.
-export async function fetchSessionUser(): Promise<AuthUser | null> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+// Only explicit 401/403 clears credentials; transient wake-up/network failures return 'error'.
+export async function fetchSessionCheck(): Promise<SessionCheckResult> {
+  for (let attempt = 0; attempt <= SESSION_RETRY_DELAYS_MS.length; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
     try {
       const res = await fetch('/api/me', {
         method: 'GET',
         credentials: 'include',
         cache: 'no-store',
+        signal: controller.signal,
         headers: buildAuthHeaders(),
       });
       if (res.status === 401 || res.status === 403) {
         setSessionToken(null);
         cachedUser = null;
-        return null;
+        return { status: 'unauthenticated' };
       }
       if (!res.ok) {
-        if (attempt === 0 && res.status >= 500) {
-          await new Promise((r) => setTimeout(r, 300));
+        if (attempt < SESSION_RETRY_DELAYS_MS.length && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, SESSION_RETRY_DELAYS_MS[attempt]));
           continue;
         }
-        cachedUser = null;
-        return null;
+        return { status: 'error' };
       }
       const payload = (await res.json()) as { user?: AuthUser } | null;
-      cachedUser = payload?.user ? normalizeUser(payload.user) : null;
-      return cachedUser;
-    } catch {
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 300));
-        continue;
+      if (payload?.user) {
+        cachedUser = normalizeUser(payload.user);
+        return { status: 'authenticated', user: cachedUser };
       }
       cachedUser = null;
-      return null;
+      return { status: 'unauthenticated' };
+    } catch {
+      if (attempt < SESSION_RETRY_DELAYS_MS.length) {
+        await new Promise((r) => setTimeout(r, SESSION_RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+      return { status: 'error' };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
-  cachedUser = null;
-  return null;
+  return { status: 'error' };
+}
+
+export async function fetchSessionUser(): Promise<AuthUser | null> {
+  const result = await fetchSessionCheck();
+  if (result.status === 'authenticated') return result.user;
+  if (result.status === 'unauthenticated') return null;
+  return cachedUser;
 }
 
 export async function fetchAuthConfig(): Promise<AuthConfigResponse> {
@@ -498,6 +520,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   isAdmin: boolean;
   loading: boolean;
+  sessionError: boolean;
   demoEnabled: boolean;
   signupEnabled: boolean;
   demoEmail: string | null;
@@ -515,13 +538,31 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const [demoEnabled, setDemoEnabled] = useState(false);
   const [signupEnabled, setSignupEnabled] = useState(false);
   const [demoEmail, setDemoEmail] = useState<string | null>(null);
 
   const refreshSession = useCallback(async () => {
-    const nextUser = await fetchSessionUser();
-    setUser(nextUser);
+    setLoading(true);
+    setSessionError(false);
+    const [sessionRes, config] = await Promise.all([
+      fetchSessionCheck(),
+      fetchAuthConfig(),
+    ]);
+    if (sessionRes.status === 'authenticated') {
+      setUser(sessionRes.user);
+      setSessionError(false);
+    } else if (sessionRes.status === 'unauthenticated') {
+      setUser(null);
+      setSessionError(false);
+    } else {
+      setSessionError(true);
+    }
+    setDemoEnabled(config.demoLoginEnabled);
+    setSignupEnabled(Boolean(config.signupEnabled));
+    setDemoEmail(config.demoEmail);
+    setLoading(false);
   }, []);
 
   const refreshAuthConfig = useCallback(async () => {
@@ -534,12 +575,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [sessionUser, config] = await Promise.all([
-        fetchSessionUser(),
+      const [sessionRes, config] = await Promise.all([
+        fetchSessionCheck(),
         fetchAuthConfig(),
       ]);
       if (!active) return;
-      setUser(sessionUser);
+      if (sessionRes.status === 'authenticated') {
+        setUser(sessionRes.user);
+        setSessionError(false);
+      } else if (sessionRes.status === 'unauthenticated') {
+        setUser(null);
+        setSessionError(false);
+      } else {
+        setSessionError(true);
+      }
       setDemoEnabled(config.demoLoginEnabled);
       setSignupEnabled(Boolean(config.signupEnabled));
       setDemoEmail(config.demoEmail);
@@ -550,10 +599,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Automatically re-verify if the device reconnects after a wake-up error
+  useEffect(() => {
+    if (!sessionError) return;
+    const handleOnline = () => {
+      void refreshSession();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [refreshSession, sessionError]);
+
   const signIn = useCallback(async (email: string, password: string) => {
     const result = await signInWithEmail(email, password);
     if (result.ok) {
       setUser(cachedUser);
+      setSessionError(false);
     }
     return result;
   }, []);
@@ -562,6 +622,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await signUpWithEmail(name, email, password);
     if (result.ok) {
       setUser(cachedUser);
+      setSessionError(false);
     }
     return result;
   }, []);
@@ -570,6 +631,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await signInWithDemo();
     if (result.ok) {
       setUser(cachedUser);
+      setSessionError(false);
     }
     return result;
   }, []);
@@ -585,6 +647,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await signOutSession();
     setUser(null);
+    setSessionError(false);
   }, []);
 
   const isAdmin = user?.role === 'admin';
@@ -594,6 +657,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       isAdmin,
       loading,
+      sessionError,
       demoEnabled,
       signupEnabled,
       demoEmail,
@@ -605,7 +669,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshSession,
       refreshAuthConfig,
     }),
-    [user, isAdmin, loading, demoEnabled, signupEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession, refreshAuthConfig]
+    [user, isAdmin, loading, sessionError, demoEnabled, signupEnabled, demoEmail, signIn, signUp, signInDemo, updateProfile, signOut, refreshSession, refreshAuthConfig]
   );
 
   return createElement(AuthContext.Provider, { value }, children);

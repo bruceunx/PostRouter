@@ -21,7 +21,7 @@ const queryClient = new QueryClient({
 });
 
 function AuthGate() {
-  const { loading } = useAuth();
+  const { loading, sessionError, refreshSession } = useAuth();
   const { t } = useI18n();
 
   if (loading) {
@@ -30,6 +30,40 @@ function AuthGate() {
         <div className="flex items-center gap-2.5 text-sm">
           <BrandMark className="h-6 w-6" />
           <span>{t.login.loadingSession}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (sessionError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F3F1] px-4 text-[#18181B] dark:bg-[#0C0C0E] dark:text-[#F4F4F5]">
+        <div className="w-full max-w-sm rounded-xl border border-[#E6E4E0] bg-white p-6 text-center shadow-xs dark:border-[#27272A] dark:bg-[#121215]">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center">
+            <BrandMark className="h-8 w-8" />
+          </div>
+          <h1 className="mt-3 font-display text-base font-semibold">
+            {t.login.sessionErrorTitle}
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#71717A] dark:text-[#A1A1AA]">
+            {t.login.sessionErrorDesc}
+          </p>
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshSession()}
+              className="inline-flex h-9 items-center justify-center rounded-lg bg-[#C94B26] px-4 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] cursor-pointer dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
+            >
+              {t.login.retrySession}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-[#D8D5CF] bg-white px-4 text-xs font-medium text-[#3F3F46] transition-colors hover:bg-[#FAF9F7] cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#27272A]"
+            >
+              {t.login.reloadPage}
+            </button>
+          </div>
         </div>
       </div>
     );

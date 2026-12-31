@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Repeat,
+  Send,
 } from 'lucide-react';
 import { useI18n } from '@/src/lib/i18n';
 import { useWorkspace } from '@/src/lib/workspaceStore';
@@ -16,8 +17,16 @@ import {
   getTzDateTimeParts,
   resolveEffectiveTaskDueAt,
 } from '@/src/lib/taskRepeat';
+import {
+  PLATFORM_SPECS,
+  VARIANT_STATUS_TONE,
+  type MasterPost,
+  type PostVariant,
+  type TaskPriority,
+  type VariantStatus,
+  type WorkTask,
+} from '@/src/lib/schemas';
 import { cn, formatDateTimeInTz } from '@/src/lib/utils';
-import type { TaskPriority, WorkTask } from '@/src/lib/schemas';
 
 interface NotifiedTaskEntry {
   task: WorkTask;
@@ -27,6 +36,21 @@ interface NotifiedTaskEntry {
   isOverdue: boolean;
   repeatLabel: string | null;
 }
+
+interface NotifiedPostEntry {
+  post: MasterPost;
+  variant: PostVariant;
+  scheduledAt: string;
+  dueMs: number;
+  isOverdue: boolean;
+}
+
+const ACTIONABLE_POST_STATUSES = new Set<VariantStatus>([
+  'ready',
+  'reminded',
+  'filled',
+  'opened',
+]);
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   high: 0,
@@ -118,11 +142,20 @@ export function TodayTasksNotification() {
     };
   }, [open]);
 
-  const { overdueEntries, todayEntries, totalCount, todayLabel } = useMemo(() => {
+  const {
+    overdueEntries,
+    todayEntries,
+    overduePostEntries,
+    todayPostEntries,
+    totalCount,
+    todayLabel,
+  } = useMemo(() => {
     const now = new Date(nowTick);
     const todayKey = getDateKeyInTz(now, data.timezone);
     const overdue: NotifiedTaskEntry[] = [];
     const today: NotifiedTaskEntry[] = [];
+    const overduePosts: NotifiedPostEntry[] = [];
+    const todayPosts: NotifiedPostEntry[] = [];
 
     for (const task of data.tasks) {
       if (task.status === 'done') continue;
@@ -151,23 +184,63 @@ export function TodayTasksNotification() {
       }
     }
 
+    for (const post of data.posts) {
+      if (post.status === 'archived') continue;
+      for (const variant of post.variants) {
+        if (!ACTIONABLE_POST_STATUSES.has(variant.status)) continue;
+        if (!variant.scheduledAt) continue;
+        const parsed = new Date(variant.scheduledAt);
+        const dueMs = parsed.getTime();
+        if (!Number.isFinite(dueMs)) continue;
+
+        const dateKey = getDateKeyInTz(parsed, data.timezone);
+        if (dateKey > todayKey) continue;
+
+        const entry: NotifiedPostEntry = {
+          post,
+          variant,
+          scheduledAt: variant.scheduledAt,
+          dueMs,
+          isOverdue: dateKey < todayKey,
+        };
+
+        if (entry.isOverdue) {
+          overduePosts.push(entry);
+        } else {
+          todayPosts.push(entry);
+        }
+      }
+    }
+
     const sortEntries = (a: NotifiedTaskEntry, b: NotifiedTaskEntry) => {
       if (a.dueMs !== b.dueMs) return a.dueMs - b.dueMs;
       return PRIORITY_RANK[a.task.priority] - PRIORITY_RANK[b.task.priority];
     };
+    const sortPosts = (a: NotifiedPostEntry, b: NotifiedPostEntry) => a.dueMs - b.dueMs;
 
     overdue.sort(sortEntries);
     today.sort(sortEntries);
+    overduePosts.sort(sortPosts);
+    todayPosts.sort(sortPosts);
 
     return {
       overdueEntries: overdue,
       todayEntries: today,
-      totalCount: overdue.length + today.length,
+      overduePostEntries: overduePosts,
+      todayPostEntries: todayPosts,
+      totalCount: overdue.length + today.length + overduePosts.length + todayPosts.length,
       todayLabel: formatTodayHeaderDate(now, data.timezone, lang),
     };
-  }, [data.tasks, data.timezone, lang, nowTick]);
+  }, [data.posts, data.tasks, data.timezone, lang, nowTick]);
 
-  const hasOverdue = overdueEntries.length > 0;
+  const hasOverdue = overdueEntries.length > 0 || overduePostEntries.length > 0;
+  const hasMultipleSections =
+    [
+      overdueEntries.length > 0,
+      todayEntries.length > 0,
+      overduePostEntries.length > 0,
+      todayPostEntries.length > 0,
+    ].filter(Boolean).length > 1;
 
   const handleListPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!suppressHover) return;
@@ -299,6 +372,77 @@ export function TodayTasksNotification() {
     );
   };
 
+  const renderPostEntry = (entry: NotifiedPostEntry) => {
+    const { post, variant, scheduledAt, isOverdue } = entry;
+    const spec = PLATFORM_SPECS[variant.platform];
+    const timeText = isOverdue
+      ? formatDateTimeInTz(scheduledAt, data.timezone)
+      : formatTimeInTz(scheduledAt, data.timezone);
+    const needsAiLabel = variant.aiDisclosureRequired && !variant.aiDisclosureConfirmed;
+
+    return (
+      <Link
+        key={variant.id}
+        to="/posts/$postId"
+        params={{ postId: post.id }}
+        search={{ platform: variant.platform }}
+        onClick={() => setOpen(false)}
+        className={cn(
+          'group flex items-start gap-2.5 px-3.5 py-2.5 transition-colors',
+          !suppressHover && 'hover:bg-[#FAF9F7] dark:hover:bg-[#27272A]/60'
+        )}
+      >
+        <div
+          className={cn(
+            'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md',
+            isOverdue
+              ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#7F1D1D]/50 dark:text-[#FCA5A5]'
+              : 'bg-[#FDF1EC] text-[#C94B26] dark:bg-[#431A0F]/60 dark:text-[#F07C56]'
+          )}
+        >
+          <Send className="h-2.5 w-2.5" />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <span
+              className={cn(
+                'truncate text-sm font-medium text-[#18181B] dark:text-[#F4F4F5]',
+                !suppressHover && 'group-hover:text-[#C94B26] dark:group-hover:text-[#F6A082]'
+              )}
+            >
+              {variant.title || post.title}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 text-[12px] font-medium tabular-nums pt-0.5',
+                isOverdue
+                  ? 'text-[#DC2626] dark:text-[#F87171]'
+                  : 'text-[#71717A] dark:text-[#A1A1AA]'
+              )}
+            >
+              {timeText}
+            </span>
+          </div>
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+            <span className="font-medium text-[#3F3F46] dark:text-[#D4D4D8]">
+              {lang === 'zh' ? spec.nativeName : spec.name}
+            </span>
+            <span className={VARIANT_STATUS_TONE[variant.status]}>
+              {t.variantStatus[variant.status]}
+            </span>
+            {needsAiLabel && (
+              <span className="font-medium text-[#B45309] dark:text-[#FBBF24]">
+                {t.notifications.aiLabelDue}
+              </span>
+            )}
+          </div>
+        </div>
+      </Link>
+    );
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <button
@@ -394,7 +538,7 @@ export function TodayTasksNotification() {
 
               {todayEntries.length > 0 && (
                 <div>
-                  {overdueEntries.length > 0 && (
+                  {hasMultipleSections && (
                     <div className="sticky top-0 flex items-center justify-between border-b border-[#E6E4E0] bg-[#FAF9F7]/95 px-3.5 py-1.5 text-[12px] font-semibold text-[#52525B] backdrop-blur-xs dark:border-[#27272A] dark:bg-[#161619]/95 dark:text-[#A1A1AA]">
                       <span>{t.notifications.todaySection}</span>
                       <span className="tabular-nums">{todayEntries.length}</span>
@@ -405,17 +549,49 @@ export function TodayTasksNotification() {
                   </div>
                 </div>
               )}
+
+              {overduePostEntries.length > 0 && (
+                <div>
+                  <div className="sticky top-0 flex items-center justify-between border-b border-[#FEE2E2] bg-[#FEF2F2]/90 px-3.5 py-1.5 text-[12px] font-semibold text-[#B91C1C] backdrop-blur-xs dark:border-[#7F1D1D]/50 dark:bg-[#450A0A]/70 dark:text-[#FCA5A5]">
+                    <span>{t.notifications.postsOverdueSection}</span>
+                    <span className="tabular-nums">{overduePostEntries.length}</span>
+                  </div>
+                  <div className="divide-y divide-[#F0EEEA] dark:divide-[#27272A]/70">
+                    {overduePostEntries.map(renderPostEntry)}
+                  </div>
+                </div>
+              )}
+
+              {todayPostEntries.length > 0 && (
+                <div>
+                  <div className="sticky top-0 flex items-center justify-between border-b border-[#E6E4E0] bg-[#FAF9F7]/95 px-3.5 py-1.5 text-[12px] font-semibold text-[#52525B] backdrop-blur-xs dark:border-[#27272A] dark:bg-[#161619]/95 dark:text-[#A1A1AA]">
+                    <span>{t.notifications.postsTodaySection}</span>
+                    <span className="tabular-nums">{todayPostEntries.length}</span>
+                  </div>
+                  <div className="divide-y divide-[#F0EEEA] dark:divide-[#27272A]/70">
+                    {todayPostEntries.map(renderPostEntry)}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* Footer */}
-          <div className="flex items-center justify-between border-t border-[#E6E4E0] bg-[#FAF9F7] px-3.5 py-2 dark:border-[#27272A] dark:bg-[#0B1220]">
+          <div className="flex items-center justify-between gap-3 border-t border-[#E6E4E0] bg-[#FAF9F7] px-3.5 py-2 dark:border-[#27272A] dark:bg-[#0B1220]">
             <Link
               to="/tasks"
               onClick={() => setOpen(false)}
-              className="inline-flex w-full items-center justify-between text-xs font-medium text-[#C94B26] transition-colors hover:text-[#B03E1E] dark:text-[#F07C56] dark:hover:text-[#F6A082]"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#C94B26] transition-colors hover:text-[#B03E1E] dark:text-[#F07C56] dark:hover:text-[#F6A082]"
             >
               <span>{t.notifications.viewAllTasks}</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+            <Link
+              to="/posts"
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#52525B] transition-colors hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]"
+            >
+              <span>{t.notifications.viewAllPosts}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           </div>

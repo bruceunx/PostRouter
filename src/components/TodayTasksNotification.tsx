@@ -45,12 +45,7 @@ interface NotifiedPostEntry {
   isOverdue: boolean;
 }
 
-const ACTIONABLE_POST_STATUSES = new Set<VariantStatus>([
-  'ready',
-  'reminded',
-  'filled',
-  'opened',
-]);
+const EXCLUDED_POST_STATUSES = new Set<VariantStatus>(['published', 'skipped']);
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   high: 0,
@@ -187,7 +182,7 @@ export function TodayTasksNotification() {
     for (const post of data.posts) {
       if (post.status === 'archived') continue;
       for (const variant of post.variants) {
-        if (!ACTIONABLE_POST_STATUSES.has(variant.status)) continue;
+        if (EXCLUDED_POST_STATUSES.has(variant.status)) continue;
         if (!variant.scheduledAt) continue;
         const parsed = new Date(variant.scheduledAt);
         const dueMs = parsed.getTime();

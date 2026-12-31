@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
-import { ClipboardCopy, ExternalLink, Link2, Loader2, RotateCcw, Trash2, Upload, Video } from 'lucide-react';
+import { ClipboardCopy, ExternalLink, Eye, FileText, Link2, Loader2, Play, RotateCcw, Trash2, Upload, Video } from 'lucide-react';
 import { useAuth } from '@/src/lib/auth';
 import { useI18n } from '@/src/lib/i18n';
 import {
@@ -16,6 +16,7 @@ import { useWorkspace } from '@/src/lib/workspaceStore';
 import { cn, copyToClipboard, formatBytes, formatDateShort } from '@/src/lib/utils';
 import { Button, Input, Modal, PageHeader, SafeImage, Surface } from '@/src/components/ui';
 import { ConfirmModal } from '@/src/components/ConfirmModal';
+import { MediaPreviewModal } from '@/src/components/MediaPreviewModal';
 import { Pagination } from '@/src/components/Pagination';
 
 const MAX_DIRECT_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -69,6 +70,7 @@ export function MediaLibraryPage() {
   const [savingLink, setSavingLink] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [cleaningUp, setCleaningUp] = useState(false);
+  const [previewAsset, setPreviewAsset] = useState<ServerMediaAsset | null>(null);
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
   const dragDepthRef = useRef(0);
@@ -638,10 +640,17 @@ export function MediaLibraryPage() {
                   ? 'Bilibili'
                   : null;
             const durationText = formatVideoDuration(asset.durationSec);
+            const isVideoCard = isExternal || asset.mediaType === 'video' || (asset.mimeType || '').toLowerCase().startsWith('video/');
+            const isPdfCard = !isExternal && ((asset.mimeType || '').toLowerCase().includes('pdf') || /\.pdf$/i.test(asset.originalFilename || ''));
 
             return (
               <Surface key={asset.id} className="overflow-hidden flex flex-col">
-                <div className="relative h-44 w-full overflow-hidden border-b border-[#E6E4E0] dark:border-[#27272A]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewAsset(asset)}
+                  aria-label={`${t.media.preview}: ${asset.originalFilename}`}
+                  className="group/thumb relative block h-44 w-full overflow-hidden border-b border-[#E6E4E0] text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C94B26] dark:border-[#27272A]"
+                >
                   {isExternal && !asset.previewUrl ? (
                     <div
                       className={cn(
@@ -656,6 +665,20 @@ export function MediaLibraryPage() {
                         {providerLabel} · {t.media.externalBadge}
                       </span>
                     </div>
+                  ) : !asset.previewUrl && isVideoCard ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#F4F4F5] to-[#E4E4E7] text-[#52525B] dark:from-[#27272A] dark:to-[#121215] dark:text-[#D4D4D8]">
+                      <Video className="h-7 w-7 opacity-80" />
+                      <span className="text-xs font-medium">
+                        {`VIDEO · ${formatBytes(asset.byteSize)}`}
+                      </span>
+                    </div>
+                  ) : !asset.previewUrl && isPdfCard ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#FDF1EC] to-[#F4F3F1] text-[#B03E1E] dark:from-[#431A0F]/40 dark:to-[#121215] dark:text-[#F6A082]">
+                      <FileText className="h-7 w-7 opacity-85" />
+                      <span className="text-xs font-medium">
+                        {`PDF · ${formatBytes(asset.byteSize)}`}
+                      </span>
+                    </div>
                   ) : (
                     <SafeImage
                       src={asset.previewUrl}
@@ -665,9 +688,14 @@ export function MediaLibraryPage() {
                           ? `${providerLabel} · ${t.media.externalBadge}`
                           : `${asset.mediaType.toUpperCase()} · ${formatBytes(asset.byteSize)}`
                       }
-                      className="h-full w-full"
+                      className="h-full w-full transition-transform duration-200 group-hover/thumb:scale-[1.02]"
                     />
                   )}
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover/thumb:bg-black/25">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100">
+                      {isVideoCard ? <Play className="h-4 w-4 ml-0.5" /> : <Eye className="h-4 w-4" />}
+                    </span>
+                  </span>
                   {providerLabel && (
                     <span
                       className={cn(
@@ -683,11 +711,16 @@ export function MediaLibraryPage() {
                       {durationText}
                     </span>
                   )}
-                </div>
+                </button>
                 <div className="flex flex-1 flex-col p-4">
-                  <div className="truncate text-sm font-semibold text-[#18181B] dark:text-[#F4F4F5]">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAsset(asset)}
+                    className="truncate text-left text-sm font-semibold text-[#18181B] hover:text-[#C94B26] cursor-pointer dark:text-[#F4F4F5] dark:hover:text-[#F6A082]"
+                    title={asset.originalFilename}
+                  >
                     {asset.originalFilename}
-                  </div>
+                  </button>
                   <div className="mt-1 font-mono text-[12px] tabular-nums text-[#71717A] dark:text-[#A1A1AA]">
                     {isExternal
                       ? `${t.media.externalBadge} · ${providerLabel}${durationText ? ` · ${durationText}` : ''}`
@@ -905,6 +938,14 @@ export function MediaLibraryPage() {
         }
         confirmLabel={lang === 'zh' ? '永久删除' : 'Delete Permanently'}
         cancelLabel={t.common.cancel}
+      />
+
+      <MediaPreviewModal
+        asset={previewAsset}
+        assets={shown}
+        onSelect={setPreviewAsset}
+        onClose={() => setPreviewAsset(null)}
+        onNotify={notify}
       />
     </div>
   );

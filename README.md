@@ -12,6 +12,7 @@
     <a href="#english"><strong>English</strong></a> ·
     <a href="#简体中文"><strong>简体中文</strong></a> ·
     <a href="#free-cloudflare-self-hosting">Cloudflare Setup</a> ·
+    <a href="CHANGELOG.md">Changelog</a> ·
     <a href="LICENSE">MIT License</a>
   </p>
 </div>
@@ -37,15 +38,16 @@
 
 ## English
 
-**PostRouter** is a **safe, platform-compliant post management center**. Unlike auto-posting bots, **PostRouter never auto-publishes**—it only **auto-fills prepared drafts** so you always review and click **Publish** yourself.
+**PostRouter** is a **safe, platform-compliant multi-platform post management center**. Unlike auto-posting bots, **PostRouter never auto-publishes**—it only **auto-fills prepared drafts** in your real browser session so you always review and click **Publish** yourself.
 
 ### Why PostRouter
 - **Account Safety First:** Follows platform rules. No cookie scraping, no bots, no auto-publish.
-- **10 Platforms in One Place:** Manage drafts, calendar schedules, tasks, media, and history for X, LinkedIn, Facebook, Instagram, TikTok, Reddit, Xiaohongshu, Douyin, Bilibili, and WeChat MP.
-- **Auto-Fill Extension:** Fills drafts into platform composers, clips web inspiration, and syncs published history (read-only).
-- **Scored News & Trends:** Pulls feeds (including Horizon), deduplicates, and scores topics to spark popular posts.
-- **Materials for Leads:** Collect, tag, translate, and convert leads or ideas straight into drafts.
-- **Privacy & Control:** EN/ZH UI, optional BYO AI, backup export, safety confirmations, and admin toggles (Demo Account & Public Registration).
+- **10 Platforms in One Place:** Manage drafts, calendar schedules, tasks, projects, media, and history for X, LinkedIn, Facebook, Instagram, TikTok, Reddit, Xiaohongshu, Douyin, Bilibili, and WeChat MP.
+- **Draft-Only Chrome Extension (v1.0.60):** Pre-fills titles, copy, hashtags, and real media files into native composers, validates required fields before handoff, clips web inspiration, and syncs published history (read-only).
+- **Browser-Synced Accounts & Multi-Account Attribution:** Drafts link to the target platform instead of manual account guesses. Scan open tabs to sync accounts or let the extension capture both the published URL and active browser account upon manual publish—automatically adding new accounts and logging the post under the right profile (read-only on mobile).
+- **Master-to-Variant AI Assist (Optional BYO AI):** Generate or polish a master draft (with optional title/topic and tomorrow 9:00 AM default schedule), then polish per platform with language defaults (English for global platforms, Chinese for Xiaohongshu/Douyin/Bilibili/WeChat MP) updating title, copy, and hashtags together.
+- **Scored News, Trends & Leads:** Pulls feeds (including Horizon), deduplicates, and scores topics to spark posts; organize leads and materials straight into drafts.
+- **Privacy & Control:** Bilingual EN/ZH UI, China 2026 AI disclosure checklists, backup export, safety confirmations, and admin toggles (Demo Account & Public Registration).
 
 ### Free Cloudflare Self-Hosting
 
@@ -93,15 +95,16 @@ bun run cf:deploy
 
 ## 简体中文
 
-**PostRouter** 是一个**安全、合规的多平台发帖管理中心**。与自动发帖机器人不同，**PostRouter 绝不自动发帖**——我们仅提供**草稿自动填充**，最终**「发布」**始终由你亲自确认，全力守护账号安全。
+**PostRouter** 是一个**安全、合规的多平台发帖管理中心**。与自动发帖机器人不同，**PostRouter 绝不自动发帖**——我们仅在你的真实浏览器会话中**自动填充草稿**，最终**「发布」**始终由你亲自核对后点击，全力守护账号安全。
 
 ### 核心亮点
 - **账号安全优先：** 严格遵守平台规则。不抓 Cookie、无机器人、不自动发帖。
-- **统一管理 10 大平台：** 在一处管理 X、LinkedIn、Facebook、Instagram、TikTok、Reddit、小红书、抖音、Bilibili、微信公众号的草稿、日历、任务、媒体与历史。
-- **自动填充浏览器扩展：** 一键填充草稿到发布页、收藏灵感，并只读同步已发布历史。
-- **热点提取与评分：** 汇聚新闻、趋势与订阅源（含 Horizon），去重评分，发掘热门选题。
-- **素材库管理线索：** 收藏、标签、翻译线索与灵感，一键转为帖子草稿。
-- **隐私与管理：** 中英双语、可选自有 AI、备份导出、危险操作确认、管理员开关（演示账号 / 公开注册）。
+- **统一管理 10 大平台：** 在一处管理 X、LinkedIn、Facebook、Instagram、TikTok、Reddit、小红书、抖音、Bilibili、微信公众号的草稿、日历、任务、项目、媒体与历史。
+- **安全填充浏览器扩展（v1.0.60）：** 将标题、正文、标签与真实图片/视频文件预填到原生发布页；分发前自动校验必填项；支持网页灵感收藏与只读同步已发布历史。
+- **浏览器账号同步与自动归属：** 帖子仅关联目标平台，避免手动配置造成账号错配。支持一键扫描已打开标签页识别账号，并在你手动点击发布后自动回传发布链接与当前登录账号信息——新账号会自动建档并记录该条发布（移动端无扩展时保持只读）。
+- **主稿与多平台 AI 润色（可选自有 AI）：** 新建主稿支持可选标题/主题与次日 9:00 默认排期；各平台版本支持按语言润色（海外平台默认英文，小红书等中文平台默认中文），同步优化标题、正文与标签。
+- **热点提取与素材线索：** 汇聚新闻、趋势与订阅源（含 Horizon），去重评分发掘热门选题；收藏线索与灵感并一键转为草稿。
+- **隐私与合规控制：** 中英双语、2026 国内平台 AI 声明核对清单、备份导出、危险操作确认、管理员开关（演示账号 / 公开注册）。
 
 ### 免费 Cloudflare 自部署
 
@@ -145,4 +148,4 @@ bun run cf:deploy
 
 ---
 
-<p align="center">Licensed under the <a href="LICENSE">MIT License</a>.</p>
+<p align="center">See <a href="CHANGELOG.md">CHANGELOG.md</a> for release history · Licensed under the <a href="LICENSE">MIT License</a>.</p>

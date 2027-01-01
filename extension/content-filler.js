@@ -3134,7 +3134,7 @@
     if (groupMatch?.[1] && multi && /^\d{6,}$/.test(multi)) {
       return `https://www.facebook.com/groups/${groupMatch[1]}/posts/${multi}/`;
     }
-    const postMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
+    const postMatch = /^\/(?:(?:[^/]+\/)?posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
     if (postMatch) {
       return `https://www.facebook.com${path}`;
     }
@@ -3165,6 +3165,71 @@
     return null;
   }
 
+  const INSTAGRAM_RESERVED_SLUGS = new Set([
+    'p',
+    'reel',
+    'reels',
+    'tv',
+    'explore',
+    'direct',
+    'accounts',
+    'stories',
+    'create',
+    'home',
+    'notifications',
+    'search',
+    'settings',
+    'about',
+    'legal',
+    'privacy',
+    'terms',
+    'developer',
+    'developers',
+    'directory',
+    'lite',
+    'api',
+    'web',
+    'emails',
+    'session',
+    'challenge',
+    'oauth',
+    'audio',
+  ]);
+
+  function isInstagramReservedSlug(slug) {
+    return !slug || INSTAGRAM_RESERVED_SLUGS.has(String(slug).toLowerCase());
+  }
+
+  function extractInstagramPostUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    const rawHost = parsed.hostname.toLowerCase();
+    if (rawHost === 'l.instagram.com' || rawHost === 'lm.instagram.com') return null;
+    const host = rawHost.replace(/^(?:www\.|m\.|web\.|mobile\.)/, '');
+    if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) return null;
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const lowerPath = path.toLowerCase();
+    if (/\/(compose|submit|upload|publish|edit|login|signin|create|accounts|direct|audio)\b/.test(lowerPath)) {
+      return null;
+    }
+    const userMatch = /^\/([A-Za-z0-9._]{2,40})\/(p|reel|reels|tv)\/([A-Za-z0-9_-]{6,})$/i.exec(path);
+    if (userMatch && !isInstagramReservedSlug(userMatch[1])) {
+      const kind = userMatch[2].toLowerCase() === 'reels' ? 'reel' : userMatch[2].toLowerCase();
+      return `https://www.instagram.com/${userMatch[1]}/${kind}/${userMatch[3]}/`;
+    }
+    const directMatch = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]{6,})$/i.exec(path);
+    if (directMatch) {
+      const kind = directMatch[1].toLowerCase() === 'reels' ? 'reel' : directMatch[1].toLowerCase();
+      return `https://www.instagram.com/${kind}/${directMatch[2]}/`;
+    }
+    return null;
+  }
+
   function resolveCapturedPostUrl(platform, rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
     if (platform === 'xiaohongshu') {
@@ -3172,6 +3237,9 @@
     }
     if (platform === 'facebook') {
       return extractFacebookPostUrl(rawUrl, true);
+    }
+    if (platform === 'instagram') {
+      return extractInstagramPostUrl(rawUrl);
     }
     return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
   }
@@ -3183,6 +3251,9 @@
     }
     if (platform === 'facebook') {
       return Boolean(extractFacebookPostUrl(rawUrl, true));
+    }
+    if (platform === 'instagram') {
+      return Boolean(extractInstagramPostUrl(rawUrl));
     }
     let parsed;
     try {
@@ -3207,7 +3278,7 @@
       case 'facebook':
         return Boolean(extractFacebookPostUrl(rawUrl, true));
       case 'instagram':
-        return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
+        return Boolean(extractInstagramPostUrl(rawUrl));
       case 'tiktok':
         return host.endsWith('tiktok.com') && /^\/@[^/]+\/(video|photo)\/\d+/.test(path);
       case 'reddit':
@@ -3262,11 +3333,27 @@
 
   function isFacebookConfirmationContainer(el) {
     if (!el || el.nodeType !== 1) return false;
-    if (el.closest('[role="alert"], [role="status"], [data-pagelet*="Toast"], [data-pagelet*="Notification"]')) {
+    if (
+      el.closest(
+        '[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"], [data-pagelet*="Toast"], [data-pagelet*="Notification"]'
+      )
+    ) {
       return !isFacebookComposerDialog(el);
     }
     const dlg = el.closest('[role="dialog"], [aria-modal="true"]');
-    return Boolean(dlg && !dlg.querySelector('[contenteditable="true"], textarea, input[type="file"]'));
+    if (dlg && !dlg.querySelector('[contenteditable="true"], textarea, input[type="file"]')) {
+      return true;
+    }
+    // Plain confirmation anchor text (e.g. "View post" toast without alert role)
+    if (el.tagName === 'A' && !isFacebookComposerDialog(el)) {
+      const lbl = cleanFacebookInvisibleText(
+        `${el.getAttribute('aria-label') || ''} ${el.textContent || ''}`
+      );
+      if (/^(?:view|open|see)\s+(?:your\s+)?post|查看(?:帖子|貼文|动态|動態|贴文)$/i.test(lbl)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function extractFacebookUnitMessage(unit) {
@@ -3280,31 +3367,35 @@
 
   function collectFacebookUnits() {
     const candidates = [];
-    const scope =
-      document.querySelector('[role="feed"], [data-pagelet^="ProfileTimeline"]') ||
-      document.querySelector('[role="main"]') ||
-      document;
-    for (const el of scope.querySelectorAll('[data-pagelet^="FeedUnit"], [role="article"]')) {
-      if (el.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
-      if (isFacebookComposerDialog(el)) continue;
-      if (el.getAttribute('role') === 'article' && isFacebookCommentArticle(el)) continue;
-      const parentArticle = el.parentElement?.closest?.('[role="article"]');
-      if (parentArticle && !isFacebookCommentArticle(parentArticle) && parentArticle !== el) continue;
-      candidates.push(el);
+    const scopes = Array.from(
+      document.querySelectorAll('[role="feed"], [data-pagelet^="ProfileTimeline"], [role="main"]')
+    );
+    const activeScopes = scopes.length > 0 ? scopes : [document];
+    for (const scope of activeScopes) {
+      for (const el of scope.querySelectorAll('[data-pagelet^="FeedUnit"], [role="article"], [aria-posinset]')) {
+        if (el.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+        if (isFacebookComposerDialog(el)) continue;
+        if (el.getAttribute('role') === 'article' && isFacebookCommentArticle(el)) continue;
+        const parentArticle = el.parentElement?.closest?.('[role="article"]');
+        if (parentArticle && !isFacebookCommentArticle(parentArticle) && parentArticle !== el) continue;
+        candidates.push(el);
+      }
     }
     // Fallback for Facebook layouts where feed units don't carry role="article" / FeedUnit data-pagelet
     if (candidates.length === 0) {
-      for (const msg of scope.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]')) {
-        if (msg.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
-        if (isFacebookComposerDialog(msg)) continue;
-        let cur = msg;
-        for (let i = 0; i < 10 && cur.parentElement && cur.parentElement !== scope && cur.parentElement.tagName !== 'BODY'; i++) {
-          cur = cur.parentElement;
-          if (cur.querySelector('[data-ad-rendering-role="like_button"], [aria-label*="Like" i], [aria-label*="赞"]')) {
-            break;
+      for (const scope of activeScopes) {
+        for (const msg of scope.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]')) {
+          if (msg.closest('#postrouter-fill-banner, nav, [role="tablist"], form')) continue;
+          if (isFacebookComposerDialog(msg)) continue;
+          let cur = msg;
+          for (let i = 0; i < 10 && cur.parentElement && cur.parentElement !== scope && cur.parentElement.tagName !== 'BODY'; i++) {
+            cur = cur.parentElement;
+            if (cur.querySelector('[data-ad-rendering-role="like_button"], [aria-label*="Like" i], [aria-label*="赞"]')) {
+              break;
+            }
           }
+          candidates.push(cur);
         }
-        candidates.push(cur);
       }
     }
     const unique = Array.from(new Set(candidates));
@@ -3321,8 +3412,8 @@
 
   function isFacebookFreshTimestampText(raw) {
     const t = cleanFacebookInvisibleText(raw).toLowerCase();
-    if (!t || t.length > 40) return false;
-    return /^(just now|now|a few seconds?( ago)?|\d+\s*s(ec(ond)?s?)?(\s*ago)?|[12]\s*m(in(ute)?s?)?(\s*ago)?|刚刚|刚才|几秒前|[12]\s*分钟前|[12]\s*分鐘前)$/.test(t);
+    if (!t || t.length > 48) return false;
+    return /^(just now|now|a moment ago|a few seconds?( ago)?|less than a minute ago|\d+\s*s(ec(ond)?s?)?(\s*ago)?|[1-5]\s*m(in(ute)?s?)?(\s*ago)?|刚刚|刚才|几秒前|[1-5]\s*分钟(前)?|[1-5]\s*分鐘(前)?)$/.test(t);
   }
 
   function isFacebookOldTimestampText(raw) {
@@ -3333,8 +3424,11 @@
 
   function unitHasFacebookTimestamp(unit, predicate) {
     if (!unit) return false;
-    for (const a of unit.querySelectorAll('a[href="#"], a[href*="/posts/"], a[href*="/permalink"], a[href*="story_fbid="], a[href*="/share/"]')) {
-      if (a.querySelector('img, svg, image')) continue;
+    for (const a of unit.querySelectorAll('a[href], a[role="link"], abbr')) {
+      if (a.closest('[data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"], [data-ad-rendering-role="share_button"]')) {
+        continue;
+      }
+      if (a.querySelector('img, image')) continue;
       const lbl = a.getAttribute('aria-label') || a.getAttribute('title') || '';
       const txt = a.innerText || a.textContent || '';
       if (predicate(lbl) || predicate(txt)) return true;
@@ -3375,23 +3469,32 @@
 
   function findFacebookTimestampPlaceholderAnchor(unit) {
     if (!unit) return null;
-    for (const a of unit.querySelectorAll('a[href="#"]')) {
+    for (const a of unit.querySelectorAll('a[href], a[role="link"]')) {
+      const rawHref = (a.getAttribute('href') || '').trim();
+      const isPlaceholderHref =
+        !rawHref ||
+        rawHref === '#' ||
+        rawHref === '/#' ||
+        rawHref.endsWith('/#') ||
+        /^https:\/\/(?:www|m|web|mobile)\.facebook\.com\/(?:\?.*)?#?$/i.test(rawHref) ||
+        /^\/\?(?:[^#]*)#?$/.test(rawHref);
+      if (!isPlaceholderHref) continue;
       if (a.closest('h1, h2, h3, h4, form, nav, [data-ad-rendering-role="profile_name"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"], [data-ad-rendering-role="share_button"]')) {
         continue;
       }
       const closestArticle = a.closest('[role="article"]');
       if (closestArticle && closestArticle !== unit && isFacebookCommentArticle(closestArticle)) continue;
-      if (a.querySelector('img, svg, image')) continue;
+      if (a.querySelector('img, image')) continue;
       const rect = a.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
       const lbl = a.getAttribute('aria-label') || a.getAttribute('title') || '';
       const txt = a.innerText || a.textContent || '';
       const cleanTxt = cleanFacebookInvisibleText(txt);
-      if (cleanTxt.length > 40) continue;
+      if (cleanTxt.length > 48) continue;
       if (
         isFacebookFreshTimestampText(lbl) ||
         isFacebookFreshTimestampText(cleanTxt) ||
-        (!isFacebookOldTimestampText(lbl) && !isFacebookOldTimestampText(cleanTxt) && /\d|\bnow\b|刚刚|刚才/.test(`${lbl} ${cleanTxt}`.toLowerCase()))
+        (!isFacebookOldTimestampText(lbl) && !isFacebookOldTimestampText(cleanTxt) && /\d|\bnow\b|刚刚|刚才|just now/i.test(`${lbl} ${cleanTxt}`))
       ) {
         return a;
       }
@@ -3401,24 +3504,33 @@
 
   async function hydrateFacebookAnchorUrl(unit, anchor) {
     try {
+      anchor.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false, cancelable: true }));
       anchor.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, cancelable: true }));
+      anchor.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true }));
       anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
-      await sleep(180);
-      const rawHref = anchor.getAttribute('href') || '';
-      if (rawHref && rawHref !== '#') {
-        try {
-          const abs = new URL(rawHref, window.location.origin).toString();
-          const resolved = extractFacebookPostUrl(abs, true);
-          if (resolved) return resolved;
-        } catch {
-          // ignore
+      anchor.dispatchEvent(new FocusEvent('focusin', { bubbles: true, cancelable: true }));
+      anchor.dispatchEvent(new FocusEvent('focus', { bubbles: false, cancelable: true }));
+      for (const waitMs of [140, 140, 160]) {
+        await sleep(waitMs);
+        const rawHref = anchor.getAttribute('href') || '';
+        if (rawHref && rawHref !== '#' && rawHref !== '/#') {
+          try {
+            const abs = new URL(rawHref, window.location.origin).toString();
+            const resolved = extractFacebookPostUrl(abs, true);
+            if (resolved) return resolved;
+          } catch {
+            // ignore
+          }
         }
+        const fromUnit = extractFacebookLinkFromUnit(unit, true);
+        if (fromUnit) return fromUnit;
       }
-      return extractFacebookLinkFromUnit(unit, true);
+      return null;
     } catch {
       return null;
     } finally {
       try {
+        anchor.dispatchEvent(new FocusEvent('blur', { bubbles: false, cancelable: true }));
         anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true }));
         anchor.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, cancelable: true }));
         anchor.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, cancelable: true }));
@@ -3470,6 +3582,224 @@
     return keys;
   }
 
+  function extractInstagramShortcode(rawUrl) {
+    const clean = extractInstagramPostUrl(rawUrl);
+    if (!clean) return '';
+    const m = /\/(?:p|reel|tv)\/([A-Za-z0-9_-]{6,})\/?$/i.exec(clean);
+    return m?.[1] || '';
+  }
+
+  function detectInstagramUsername() {
+    // 1. From profile URL if currently on own/user profile page with edit profile controls or sidebar match
+    const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], aside a[href^="/"]'));
+    for (const link of navLinks) {
+      const href = link.getAttribute('href') || '';
+      const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
+      if (!lm || isInstagramReservedSlug(lm[1])) continue;
+      const img = link.querySelector('img[alt]');
+      const text = cleanFacebookInvisibleText(link.textContent || '');
+      const aria = cleanFacebookInvisibleText(link.getAttribute('aria-label') || '');
+      const hasProfileIcon = Boolean(link.querySelector('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"]'));
+      if (
+        img ||
+        hasProfileIcon ||
+        /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(text) ||
+        /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(aria)
+      ) {
+        return lm[1];
+      }
+    }
+    // 2. Sidebar avatar img alt text ("<username>'s profile picture")
+    for (const img of document.querySelectorAll('nav img[alt], aside img[alt]')) {
+      const alt = cleanFacebookInvisibleText(img.getAttribute('alt') || '');
+      const am = /^([A-Za-z0-9._]{2,40})(?:'s\s+profile\s+picture|’s\s+profile\s+picture|的头像|的大頭貼)/i.exec(alt);
+      if (am && !isInstagramReservedSlug(am[1])) return am[1];
+    }
+    // 3. Embedded script JSON viewer object (zero cookie access)
+    for (const script of document.querySelectorAll('script[type="application/json"], script:not([src])')) {
+      const raw = script.textContent || '';
+      if (!raw || raw.length > 400000 || (!raw.includes('"viewer"') && !raw.includes('PolarisViewer') && !raw.includes('CurrentUserInitialData'))) {
+        continue;
+      }
+      const vm = /"viewer"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+      if (vm && !isInstagramReservedSlug(vm[1])) return vm[1];
+      const pm = /"PolarisViewer"[^"]{0,80}"data"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+      if (pm && !isInstagramReservedSlug(pm[1])) return pm[1];
+    }
+    // 4. Fallback to path if clearly a profile page
+    try {
+      const pathMatch = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(window.location.pathname || '');
+      if (pathMatch && !isInstagramReservedSlug(pathMatch[1])) {
+        return pathMatch[1];
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  }
+
+  function getInstagramAppId() {
+    for (const script of document.querySelectorAll('script[type="application/json"], script:not([src])')) {
+      const raw = script.textContent || '';
+      if (!raw || raw.length > 400000 || !raw.includes('appId')) continue;
+      const m = /"(?:X-IG-App-ID|appId)"\s*:\s*"(\d{10,20})"/.exec(raw);
+      if (m?.[1]) return m[1];
+    }
+    return '936619743392459';
+  }
+
+  async function fetchInstagramRecentPosts(username) {
+    if (!username || isInstagramReservedSlug(username)) {
+      return { ok: false, posts: [] };
+    }
+    const headers = {
+      'X-IG-App-ID': getInstagramAppId(),
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'application/json',
+    };
+    const fetchJson = async (url) => {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers,
+          cache: 'no-store',
+          ...(ctrl ? { signal: ctrl.signal } : {}),
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    const feedData = await fetchJson(
+      `/api/v1/feed/user/${encodeURIComponent(username)}/username/?count=6`
+    );
+    if (Array.isArray(feedData?.items)) {
+      const posts = feedData.items
+        .filter((item) => item && typeof item.code === 'string' && item.code.length >= 6)
+        .map((item) => ({
+          code: item.code,
+          isReel: item.product_type === 'clips' || item.media_type === 2 && item.product_type === 'clips',
+          takenAtSec: Number(item.taken_at || 0),
+          caption: typeof item.caption?.text === 'string' ? item.caption.text : '',
+        }));
+      return { ok: true, posts };
+    }
+
+    const profileData = await fetchJson(
+      `/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`
+    );
+    const edges = profileData?.data?.user?.edge_owner_to_timeline_media?.edges;
+    if (Array.isArray(edges)) {
+      const posts = edges
+        .map((e) => e?.node)
+        .filter((node) => node && typeof node.shortcode === 'string' && node.shortcode.length >= 6)
+        .map((node) => ({
+          code: node.shortcode,
+          isReel: Boolean(node.is_video && (node.product_type === 'clips' || node.__typename === 'GraphVideo')),
+          takenAtSec: Number(node.taken_at_timestamp || 0),
+          caption: String(node.edge_media_to_caption?.edges?.[0]?.node?.text || ''),
+        }));
+      return { ok: true, posts };
+    }
+    return { ok: false, posts: [] };
+  }
+
+  function isInstagramConfirmationDialogPresent() {
+    const confirmRegex =
+      /(?:your\s+)?(?:post|reel|video|photo)\s+(?:has\s+been\s+)?shared|(?:post|reel)\s+shared|帖子已分享|貼文已分享|连续短片已分享|連續短片已分享|已分享你的|已发布|已發佈|publicación\s+compartida|publication\s+partagée|beitrag\s+geteilt|投稿がシェアされました|게시물이\s*공유되었습니다/i;
+    const sharingRegex = /^(?:sharing|uploading|正在分享|正在上传|正在上傳)\b/i;
+    for (const box of document.querySelectorAll('[role="dialog"], [aria-modal="true"], [role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) {
+      if (box.closest('#postrouter-fill-banner')) continue;
+      const text = cleanFacebookInvisibleText(box.textContent || '');
+      if (!text || text.length > 600) continue;
+      if (sharingRegex.test(text)) continue;
+      if (confirmRegex.test(text)) return true;
+    }
+    return false;
+  }
+
+  function extractInstagramLinkFromConfirmation(baselineLinks) {
+    for (const box of document.querySelectorAll('[role="dialog"], [aria-modal="true"], [role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) {
+      if (box.closest('#postrouter-fill-banner')) continue;
+      if (box.querySelector('input[type="file"], div[contenteditable="true"], textarea')) continue;
+      for (const a of box.querySelectorAll('a[href]')) {
+        try {
+          const abs = new URL(a.getAttribute('href'), window.location.origin).toString();
+          const resolved = extractInstagramPostUrl(abs);
+          if (resolved && !baselineLinks.has(resolved)) return resolved;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return null;
+  }
+
+  function extractInstagramLinkFromOwnDom(igUsername, igBodyNeedle, igBodyNeedleFull, baselineLinks) {
+    const lowerUser = String(igUsername || '').toLowerCase();
+    // 1. Check article feed units strictly matching own username, caption needle, or fresh timestamp
+    for (const article of document.querySelectorAll('article')) {
+      if (article.closest('#postrouter-fill-banner, [role="dialog"], [aria-modal="true"]')) continue;
+      const bodyKey = normalizeFacebookBodyKey(article.innerText || article.textContent || '');
+      const bodyMatches = Boolean(
+        bodyKey &&
+          ((igBodyNeedle.length >= 5 && bodyKey.includes(igBodyNeedle)) ||
+            (igBodyNeedleFull.length >= 5 && bodyKey.includes(igBodyNeedleFull)))
+      );
+      let authorMatches = false;
+      if (lowerUser) {
+        for (const a of article.querySelectorAll('header a[href^="/"], a[role="link"][href^="/"]')) {
+          const m = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(a.getAttribute('href') || '');
+          if (m && m[1].toLowerCase() === lowerUser) {
+            authorMatches = true;
+            break;
+          }
+        }
+      }
+      let isFresh = false;
+      const timeEl = article.querySelector('time[datetime], time');
+      if (timeEl) {
+        const dt = Date.parse(timeEl.getAttribute('datetime') || '');
+        if (Number.isFinite(dt) && Date.now() - dt < 5 * 60 * 1000) {
+          isFresh = true;
+        } else if (isFacebookFreshTimestampText(timeEl.textContent || '')) {
+          isFresh = true;
+        }
+      }
+      if (!bodyMatches && !(authorMatches && isFresh)) continue;
+      for (const a of article.querySelectorAll('a[href]')) {
+        try {
+          const abs = new URL(a.getAttribute('href'), window.location.origin).toString();
+          const resolved = extractInstagramPostUrl(abs);
+          if (resolved && !baselineLinks.has(resolved)) return resolved;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    // 2. If currently on the user's own profile page, check new grid post links
+    const currentPathUser = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(window.location.pathname || '')?.[1]?.toLowerCase() || '';
+    if (lowerUser && currentPathUser === lowerUser) {
+      for (const a of document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"], main a[href*="/reels/"]')) {
+        try {
+          const abs = new URL(a.getAttribute('href'), window.location.origin).toString();
+          const resolved = extractInstagramPostUrl(abs);
+          if (resolved && !baselineLinks.has(resolved)) return resolved;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return null;
+  }
+
   function isPublishButtonTarget(target, platform) {
     if (!target || typeof target.closest !== 'function') return false;
     if (target.closest('#postrouter-fill-banner')) return false;
@@ -3484,9 +3814,15 @@
     )
       .replace(/\s+/g, ' ')
       .trim();
-    if (!label || label.length > 36) return false;
-    if (/cancel|draft|save|discard|back|next|close|preview|delete|取消|草稿|暂存|保存|返回|下一步|关闭|预览|删除/i.test(label)) {
+    if (!label || label.length > 60) return false;
+    if (/cancel|draft|save|discard|back|next|close|preview|delete|schedule|audience|copy link|tag people|add location|取消|草稿|暂存|保存|返回|下一步|关闭|预览|删除|定时|排期|复制链接|添加地点|标记用户/i.test(label)) {
       return false;
+    }
+    if (platform === 'instagram') {
+      if (!btn.closest('[role="dialog"], [aria-modal="true"], form')) return false;
+      return /^(share|share now|share post|share reel|post|publish|submit|分享|立即分享|分享帖子|分享貼文|分享连续短片|分享連續短片|发布|發布|發帖|发帖|compartir|partager|teilen|シェア|공유)$/i.test(
+        label
+      );
     }
     if (
       platform === 'facebook' &&
@@ -3495,7 +3831,16 @@
     ) {
       return false;
     }
-    return /^(post|publish|share|share now|post to facebook|submit|tweet|post now|publish now|立即发布|立即发帖|发布|发表|投稿|发帖|發佈|發表|發帖|立即發佈|發布筆記|发布笔记|发布图文|发布视频|发布帖子|發布貼文|发布动态|發布動態|立即分享|立即投稿)$/i.test(
+    if (
+      platform === 'facebook' &&
+      btn.closest('[role="dialog"], [aria-modal="true"], form') &&
+      /^(?:post|publish|share)(?:\s+(?:now|to\s+(?:facebook|feed|news\s*feed|your\s*feed|profile|group|.+)|as\s+.+))?$/i.test(
+        label
+      )
+    ) {
+      return true;
+    }
+    return /^(post|publish|share|share now|post to facebook|post to feed|post to news feed|share to feed|share to news feed|submit|tweet|post now|publish now|立即发布|立即发帖|发布|发表|投稿|发帖|發佈|發表|發帖|立即發佈|發布筆記|发布笔记|发布图文|发布视频|发布帖子|發布貼文|发布动态|發布動態|发布到动态|發佈到動態|分享到动态|分享到動態|发帖到动态|立即分享|立即投稿)$/i.test(
       label
     );
   }
@@ -3511,11 +3856,52 @@
     const platform = payload?.platform;
     if (!platform) return;
     const initialUrl = window.location.href;
-    const fbBodyNeedle = platform === 'facebook' ? normalizeFacebookBodyKey(payload?.body || '').slice(0, 28) : '';
+    const firstContentLine = String(payload?.body || '')
+      .split(/[\r\n]+/)
+      .map((l) => l.trim())
+      .find((l) => l && !/^https?:\/\//i.test(l) && !/^#/.test(l)) || payload?.body || '';
+    const bodyNeedle =
+      platform === 'facebook' || platform === 'instagram'
+        ? normalizeFacebookBodyKey(firstContentLine).slice(0, 28)
+        : '';
+    const bodyNeedleFull =
+      platform === 'facebook' || platform === 'instagram'
+        ? normalizeFacebookBodyKey(payload?.body || '').slice(0, 28)
+        : '';
+    const fbBodyNeedle = bodyNeedle;
+    const fbBodyNeedleFull = bodyNeedleFull;
     let baselineLinks = snapshotCreatedLinks(platform);
     let baselineFbUnitKeys = platform === 'facebook' ? snapshotFacebookUnitKeys() : new Set();
     let fbAttemptedAnchors = new WeakMap();
     let fbScanning = false;
+
+    // Instagram: pre-snapshot logged-in username & recent post shortcodes before Share is clicked
+    let igUsername = platform === 'instagram' ? detectInstagramUsername() : '';
+    let igBaselineCodes = null;
+    let igBaselinePromise = null;
+    let igScanning = false;
+    let igLastApiCheckAt = 0;
+    let igConfirmed = false;
+    const ensureIgBaseline = () => {
+      if (platform !== 'instagram' || igBaselinePromise) return igBaselinePromise;
+      if (!igUsername) igUsername = detectInstagramUsername();
+      if (!igUsername) return null;
+      igBaselinePromise = fetchInstagramRecentPosts(igUsername)
+        .then((res) => {
+          if (res.ok) {
+            const codes = new Set();
+            for (const p of res.posts) codes.add(p.code);
+            igBaselineCodes = codes;
+          }
+          return res;
+        })
+        .catch(() => ({ ok: false, posts: [] }));
+      return igBaselinePromise;
+    };
+    if (platform === 'instagram') {
+      ensureIgBaseline();
+    }
+
     let publishStartedAt = 0;
     let captured = false;
     let pollTimer = null;
@@ -3554,6 +3940,82 @@
       );
     };
 
+    const scanInstagramOnce = async () => {
+      if (captured || igScanning) return;
+      igScanning = true;
+      try {
+        // 1. Direct permalink inside confirmation dialog / toast
+        const confirmUrl = extractInstagramLinkFromConfirmation(baselineLinks);
+        if (confirmUrl) {
+          finishCapture(confirmUrl);
+          return;
+        }
+
+        const wasConfirmed = igConfirmed;
+        if (!igConfirmed && isInstagramConfirmationDialogPresent()) {
+          igConfirmed = true;
+        }
+
+        if (!igUsername) {
+          igUsername = detectInstagramUsername();
+        }
+
+        // 2. Own-post DOM match (never captures random other users' posts on home feed)
+        const domUrl = extractInstagramLinkFromOwnDom(
+          igUsername,
+          bodyNeedle,
+          bodyNeedleFull,
+          baselineLinks
+        );
+        if (domUrl) {
+          finishCapture(domUrl);
+          return;
+        }
+
+        // 3. Same-origin recent-posts API lookup (handles Instagram's linkless "Post shared" modal)
+        const now = Date.now();
+        const justConfirmed = igConfirmed && !wasConfirmed;
+        const shouldPollApi =
+          igUsername &&
+          (justConfirmed ||
+            (publishStartedAt && now - publishStartedAt >= 2000 && now - igLastApiCheckAt >= 3000));
+        if (shouldPollApi) {
+          igLastApiCheckAt = now;
+          const res = await fetchInstagramRecentPosts(igUsername);
+          if (res.ok && res.posts.length > 0 && !captured) {
+            const baselineShortcodes = new Set();
+            for (const link of baselineLinks) {
+              const sc = extractInstagramShortcode(link);
+              if (sc) baselineShortcodes.add(sc);
+            }
+            const publishStartedSec = Math.floor((publishStartedAt || now) / 1000);
+            for (const post of res.posts) {
+              if (!post?.code) continue;
+              if (baselineShortcodes.has(post.code)) continue;
+              if (igBaselineCodes && igBaselineCodes.has(post.code)) continue;
+              const capKey = normalizeFacebookBodyKey(post.caption || '');
+              const capMatches = Boolean(
+                capKey &&
+                  ((bodyNeedle.length >= 5 && capKey.includes(bodyNeedle)) ||
+                    (bodyNeedleFull.length >= 5 && capKey.includes(bodyNeedleFull)))
+              );
+              const isRecentAfterClick =
+                post.takenAtSec > 0 && post.takenAtSec >= publishStartedSec - (igBaselineCodes ? 45 : 20);
+              const allowByBaselineDiff = Boolean(igBaselineCodes && (igConfirmed || isRecentAfterClick || capMatches));
+              const allowWithoutBaseline = Boolean(!igBaselineCodes && (capMatches || isRecentAfterClick));
+              if (allowByBaselineDiff || allowWithoutBaseline) {
+                const kind = post.isReel ? 'reel' : 'p';
+                finishCapture(`https://www.instagram.com/${igUsername}/${kind}/${post.code}/`);
+                return;
+              }
+            }
+          }
+        }
+      } finally {
+        igScanning = false;
+      }
+    };
+
     const scanFacebookOnce = async () => {
       if (captured || fbScanning) return;
       fbScanning = true;
@@ -3580,12 +4042,16 @@
         for (let i = 0; i < units.length; i++) {
           const unit = units[i];
           const unitKey = normalizeFacebookBodyKey(extractFacebookUnitMessage(unit)).slice(0, 80);
-          const bodyMatches = Boolean(fbBodyNeedle.length >= 8 && unitKey && unitKey.includes(fbBodyNeedle));
+          const bodyMatches = Boolean(
+            unitKey &&
+              ((fbBodyNeedle.length >= 5 && unitKey.includes(fbBodyNeedle)) ||
+                (fbBodyNeedleFull.length >= 5 && unitKey.includes(fbBodyNeedleFull)))
+          );
           const isNewUnit = Boolean(unitKey && !baselineFbUnitKeys.has(unitKey));
           const isFresh = unitHasFacebookTimestamp(unit, isFacebookFreshTimestampText);
           const isOld = unitHasFacebookTimestamp(unit, isFacebookOldTimestampText);
 
-          if (bodyMatches || (isNewUnit && isFresh) || (i === 0 && isNewUnit && !isOld)) {
+          if (bodyMatches || (isNewUnit && isFresh) || (i <= 1 && isNewUnit && !isOld)) {
             prioritized.push({ unit, allowMedia: bodyMatches || isFresh });
           }
         }
@@ -3598,11 +4064,11 @@
           }
         }
 
-        // 3. Hydrate lazy <a href="#"> timestamp anchors on up to top 3 matching/new units
+        // 3. Hydrate lazy placeholder timestamp anchors on up to top 5 matching/new units
         const now = Date.now();
         let hydratedCount = 0;
         for (const { unit } of prioritized) {
-          if (hydratedCount >= 3 || captured) break;
+          if (hydratedCount >= 5 || captured) break;
           const anchor = findFacebookTimestampPlaceholderAnchor(unit);
           if (!anchor) continue;
           const lastTry = fbAttemptedAnchors.get(anchor) || 0;
@@ -3616,14 +4082,16 @@
           }
         }
 
-        // 4. After 2.5s, allow a strong permalink appearing on the top feed unit if it isn't old
+        // 4. After 2.5s, allow a strong permalink appearing on the top 2 feed units if not old
         if (publishStartedAt && now - publishStartedAt > 2500 && units.length > 0) {
-          const topUnit = units[0];
-          if (!unitHasFacebookTimestamp(topUnit, isFacebookOldTimestampText)) {
-            const topStrong = extractFacebookLinkFromUnit(topUnit, false);
-            if (topStrong && !baselineLinks.has(topStrong)) {
-              finishCapture(topStrong);
-              return;
+          for (let i = 0; i < Math.min(2, units.length); i++) {
+            const topUnit = units[i];
+            if (!unitHasFacebookTimestamp(topUnit, isFacebookOldTimestampText)) {
+              const topStrong = extractFacebookLinkFromUnit(topUnit, i === 0);
+              if (topStrong && !baselineLinks.has(topStrong)) {
+                finishCapture(topStrong);
+                return;
+              }
             }
           }
         }
@@ -3644,6 +4112,10 @@
       }
       if (platform === 'facebook') {
         void scanFacebookOnce();
+        return;
+      }
+      if (platform === 'instagram') {
+        void scanInstagramOnce();
         return;
       }
       for (const root of collectDeepRoots(document)) {
@@ -3683,23 +4155,27 @@
       }
     };
 
-    const onClick = (ev) => {
-      if (captured) return;
-      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
-      const clickedBtn = path.some((node) => node && node.nodeType === 1 && isPublishButtonTarget(node, platform));
-      if (!clickedBtn) return;
+    const maxPollMs = platform === 'instagram' ? 120000 : 90000;
 
+    const beginPublishWatch = () => {
+      if (captured) return;
       publishStartedAt = Date.now();
       baselineLinks = snapshotCreatedLinks(platform);
       if (platform === 'facebook') {
         baselineFbUnitKeys = snapshotFacebookUnitKeys();
         fbAttemptedAnchors = new WeakMap();
       }
+      if (platform === 'instagram') {
+        igConfirmed = false;
+        igLastApiCheckAt = 0;
+        if (!igUsername) igUsername = detectInstagramUsername();
+        if (!igBaselineCodes) ensureIgBaseline();
+      }
       chrome.runtime.sendMessage({ type: 'POSTROUTER_PUBLISH_CLICKED' });
 
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(() => {
-        if (captured || Date.now() - publishStartedAt > 90000) {
+        if (captured || Date.now() - publishStartedAt > maxPollMs) {
           if (pollTimer) clearInterval(pollTimer);
           pollTimer = null;
           return;
@@ -3708,14 +4184,34 @@
       }, 750);
     };
 
+    const onClick = (ev) => {
+      if (captured) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
+      const clickedBtn = path.some((node) => node && node.nodeType === 1 && isPublishButtonTarget(node, platform));
+      if (!clickedBtn) return;
+      beginPublishWatch();
+    };
+
+    const onKeyDown = (ev) => {
+      if (captured || platform !== 'facebook') return;
+      if (!(ev.metaKey || ev.ctrlKey) || ev.key !== 'Enter') return;
+      const target = ev.target;
+      if (target && typeof target.closest === 'function' && target.closest('#postrouter-fill-banner')) return;
+      if (target && typeof target.closest === 'function' && target.closest('[role="dialog"], [aria-modal="true"], form')) {
+        beginPublishWatch();
+      }
+    };
+
     const cleanup = () => {
       document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onKeyDown, true);
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = null;
       window.__postrouterPublishWatcherCleanup = null;
     };
 
     document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
     window.__postrouterPublishWatcherCleanup = cleanup;
   }
 

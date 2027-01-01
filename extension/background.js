@@ -147,7 +147,7 @@ function extractFacebookPostUrl(rawUrl, allowMediaLinks = true) {
   if (groupMatch?.[1] && multi && /^\d{6,}$/.test(multi)) {
     return `https://www.facebook.com/groups/${groupMatch[1]}/posts/${multi}/`;
   }
-  const postMatch = /^\/(?:[^/]+\/posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
+  const postMatch = /^\/(?:(?:[^/]+\/)?posts|groups\/[^/]+\/(?:posts|permalink)|permalink)\/(pfbid[A-Za-z0-9]+|\d{6,})/i.exec(path);
   if (postMatch) {
     return `https://www.facebook.com${path}`;
   }
@@ -178,6 +178,67 @@ function extractFacebookPostUrl(rawUrl, allowMediaLinks = true) {
   return null;
 }
 
+const INSTAGRAM_RESERVED_SLUGS = new Set([
+  'p',
+  'reel',
+  'reels',
+  'tv',
+  'explore',
+  'direct',
+  'accounts',
+  'stories',
+  'create',
+  'home',
+  'notifications',
+  'search',
+  'settings',
+  'about',
+  'legal',
+  'privacy',
+  'terms',
+  'developer',
+  'developers',
+  'directory',
+  'lite',
+  'api',
+  'web',
+  'emails',
+  'session',
+  'challenge',
+  'oauth',
+  'audio',
+]);
+
+function extractInstagramPostUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const rawHost = parsed.hostname.toLowerCase();
+  if (rawHost === 'l.instagram.com' || rawHost === 'lm.instagram.com') return null;
+  const host = rawHost.replace(/^(?:www\.|m\.|web\.|mobile\.)/, '');
+  if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) return null;
+  const path = parsed.pathname.replace(/\/+$/, '');
+  const lowerPath = path.toLowerCase();
+  if (/\/(compose|submit|upload|publish|edit|login|signin|create|accounts|direct|audio)\b/.test(lowerPath)) {
+    return null;
+  }
+  const userMatch = /^\/([A-Za-z0-9._]{2,40})\/(p|reel|reels|tv)\/([A-Za-z0-9_-]{6,})$/i.exec(path);
+  if (userMatch && !INSTAGRAM_RESERVED_SLUGS.has(userMatch[1].toLowerCase())) {
+    const kind = userMatch[2].toLowerCase() === 'reels' ? 'reel' : userMatch[2].toLowerCase();
+    return `https://www.instagram.com/${userMatch[1]}/${kind}/${userMatch[3]}/`;
+  }
+  const directMatch = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]{6,})$/i.exec(path);
+  if (directMatch) {
+    const kind = directMatch[1].toLowerCase() === 'reels' ? 'reel' : directMatch[1].toLowerCase();
+    return `https://www.instagram.com/${kind}/${directMatch[2]}/`;
+  }
+  return null;
+}
+
 function resolveCapturedPostUrl(platform, rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return null;
   if (platform === 'xiaohongshu') {
@@ -185,6 +246,9 @@ function resolveCapturedPostUrl(platform, rawUrl) {
   }
   if (platform === 'facebook') {
     return extractFacebookPostUrl(rawUrl, true);
+  }
+  if (platform === 'instagram') {
+    return extractInstagramPostUrl(rawUrl);
   }
   return isCreatedPostUrl(platform, rawUrl) ? rawUrl.trim() : null;
 }
@@ -196,6 +260,9 @@ function isCreatedPostUrl(platform, rawUrl) {
   }
   if (platform === 'facebook') {
     return Boolean(extractFacebookPostUrl(rawUrl, true));
+  }
+  if (platform === 'instagram') {
+    return Boolean(extractInstagramPostUrl(rawUrl));
   }
   let parsed;
   try {
@@ -223,7 +290,7 @@ function isCreatedPostUrl(platform, rawUrl) {
     case 'facebook':
       return Boolean(extractFacebookPostUrl(rawUrl, true));
     case 'instagram':
-      return host.endsWith('instagram.com') && /^\/(?:[^/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/.test(path);
+      return Boolean(extractInstagramPostUrl(rawUrl));
     case 'tiktok':
       return host.endsWith('tiktok.com') && /^\/@[^/]+\/(video|photo)\/\d+/.test(path);
     case 'reddit':
@@ -356,8 +423,8 @@ function extractAccountFromPublishedUrl(platform, rawUrl) {
       }
     }
     if (platform === 'instagram') {
-      const m = /^\/([A-Za-z0-9._]{2,40})\/(?:p|reel|tv)\//.exec(path);
-      if (m?.[1] && !/^(p|reel|tv|explore|reels|direct|accounts)$/i.test(m[1])) {
+      const m = /^\/([A-Za-z0-9._]{2,40})\/(?:p|reel|reels|tv)\//.exec(path);
+      if (m?.[1] && !INSTAGRAM_RESERVED_SLUGS.has(m[1].toLowerCase())) {
         return {
           handle: `@${m[1]}`,
           displayName: m[1],

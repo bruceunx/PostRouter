@@ -731,8 +731,9 @@
           break;
         }
         case 'instagram': {
+          const igReserved = /^(explore|reels|direct|accounts|p|reel|tv|stories|create|home|notifications|search|settings|about|legal|privacy|terms|developer|developers|directory|lite|api|web|emails|session|challenge|oauth|audio)$/i;
           const m = /^\/([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
-          if (m && !/^(explore|reels|direct|accounts|p|reel|stories)$/i.test(m[1])) {
+          if (m && !igReserved.test(m[1])) {
             const headerName = document.querySelector('header h1, header h2, header section span');
             return {
               handle: `@${m[1]}`,
@@ -745,14 +746,28 @@
           for (const link of navLinks) {
             const href = link.getAttribute('href') || '';
             const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
-            if (!lm || /^(explore|reels|direct|accounts|p|reel|stories)$/i.test(lm[1])) continue;
+            if (!lm || igReserved.test(lm[1])) continue;
             const img = link.querySelector('img[alt]');
-            if (img || /profile/i.test(link.textContent || '')) {
+            const hasProfileIcon = Boolean(link.querySelector('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"]'));
+            const lbl = cleanText(link.textContent || link.getAttribute('aria-label') || '', 40);
+            if (img || hasProfileIcon || /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl)) {
               return {
                 handle: `@${lm[1]}`,
                 displayName: lm[1],
                 profileUrl: `https://www.instagram.com/${lm[1]}/`,
                 creatorUrl: `https://www.instagram.com/${lm[1]}/`,
+              };
+            }
+          }
+          for (const img of document.querySelectorAll('nav img[alt], aside img[alt]')) {
+            const alt = cleanText(img.getAttribute('alt') || '', 120);
+            const am = /^([A-Za-z0-9._]{2,40})(?:'s\s+profile\s+picture|’s\s+profile\s+picture|的头像|的大頭貼)/i.exec(alt);
+            if (am && !igReserved.test(am[1])) {
+              return {
+                handle: `@${am[1]}`,
+                displayName: am[1],
+                profileUrl: `https://www.instagram.com/${am[1]}/`,
+                creatorUrl: `https://www.instagram.com/${am[1]}/`,
               };
             }
           }

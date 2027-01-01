@@ -269,7 +269,7 @@ const PLATFORM_GUIDANCE: Record<SupportedPlatform | 'general', string> = {
   xiaohongshu: '小红书 (Xiaohongshu): punchy, curiosity-sparking standalone title <= 20 chars, relatable first-person sharing tone in "body", scannable emoji/bullet structure, 3-6 #tags.',
   douyin: '抖音 (Douyin): crisp short standalone title <= 30 chars, conversational spoken rhythm in "body", 2-5 topic tags.',
   bilibili: 'Bilibili (B站): community-native concise standalone title <= 80 chars and clear summary/highlights in "body" for viewers.',
-  wechat_mp: '微信公众号 (WeChat Official Account): compelling standalone editorial article title <= 64 chars (separate from "body") and well-structured article body with clear subheadings, readable paragraphs, and thoughtful conclusion.',
+  wechat_mp: '微信公众号 (WeChat Official Account): compelling standalone editorial article title <= 64 chars (separate from "body") and clean plain-text DOCX-style article body with clear plain section headings, readable paragraph breaks, and thoughtful conclusion. Do NOT use any Markdown syntax (no ##, **, *, backticks, or [text](url) links).',
 };
 
 export function validateAiAssistRequest(raw: unknown):

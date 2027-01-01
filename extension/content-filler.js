@@ -1217,28 +1217,354 @@
     return null;
   }
 
+  function escapeWechatHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function stripMarkdownToPlainText(raw) {
+    const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let inFence = false;
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (/^```/.test(trimmed)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) {
+        out.push(rawLine);
+        continue;
+      }
+      if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+        out.push('');
+        continue;
+      }
+      let line = rawLine
+        .replace(/^\s{0,3}#{1,6}\s+/, '')
+        .replace(/^\s*>\s?/, '')
+        .replace(/^\s*[-*+]\s+/, '• ')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/__([^_]+)__/g, '$1')
+        .replace(/\*([^*\n]+)\*/g, '$1')
+        .replace(/(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])/g, '$1')
+        .replace(/~~([^~]+)~~/g, '$1')
+        .replace(/`([^`]+)`/g, '$1');
+      out.push(line.replace(/[ \t]+$/, ''));
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function renderWechatInlineHtml(raw) {
+    let s = escapeWechatHtml(raw);
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
+      return `<a href="${url}" style="color:#576b95;text-decoration:none;">${label}</a>`;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
+    s = s.replace(
+      /`([^`]+)`/g,
+      '<code style="background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:14px;">$1</code>'
+    );
+    return s;
+  }
+
+  function markdownToWechatHtml(raw) {
+    const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+    const blocks = [];
+    let listType = null;
+    let listItems = [];
+    let paraLines = [];
+    let inFence = false;
+    let fenceLines = [];
+
+    const flushPara = () => {
+      if (paraLines.length === 0) return;
+      const html = paraLines.map((l) => renderWechatInlineHtml(l)).join('<br/>');
+      blocks.push(
+        `<p style="margin:0 0 16px;line-height:1.8;font-size:15px;color:#1f2937;">${html}</p>`
+      );
+      paraLines = [];
+    };
+    const flushList = () => {
+      if (!listType || listItems.length === 0) return;
+      const tag = listType === 'ol' ? 'ol' : 'ul';
+      const inner = listItems
+        .map((it) => `<li style="margin:0 0 6px;line-height:1.75;color:#1f2937;">${renderWechatInlineHtml(it)}</li>`)
+        .join('');
+      blocks.push(`<${tag} style="margin:0 0 16px;padding-left:22px;font-size:15px;">${inner}</${tag}>`);
+      listType = null;
+      listItems = [];
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (/^```/.test(trimmed)) {
+        if (!inFence) {
+          flushPara();
+          flushList();
+          inFence = true;
+          fenceLines = [];
+        } else {
+          blocks.push(
+            `<pre style="margin:0 0 16px;padding:12px;background:#f7f7f7;border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;color:#1f2937;">${escapeWechatHtml(fenceLines.join('\n'))}</pre>`
+          );
+          inFence = false;
+          fenceLines = [];
+        }
+        continue;
+      }
+      if (inFence) {
+        fenceLines.push(rawLine);
+        continue;
+      }
+      if (!trimmed) {
+        flushPara();
+        flushList();
+        continue;
+      }
+      if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+        flushPara();
+        flushList();
+        blocks.push('<hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;"/>');
+        continue;
+      }
+      const hMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+      if (hMatch) {
+        flushPara();
+        flushList();
+        const lvl = hMatch[1].length;
+        const size = lvl <= 2 ? 18 : 16;
+        const tag = lvl <= 2 ? 'h2' : 'h3';
+        blocks.push(
+          `<${tag} style="margin:24px 0 12px;font-size:${size}px;font-weight:700;line-height:1.45;color:#111827;">${renderWechatInlineHtml(hMatch[2])}</${tag}>`
+        );
+        continue;
+      }
+      const bqMatch = /^>\s?(.*)$/.exec(trimmed);
+      if (bqMatch) {
+        flushPara();
+        flushList();
+        blocks.push(
+          `<blockquote style="margin:0 0 16px;padding:10px 14px;border-left:3px solid #d1d5db;background:#f9fafb;color:#4b5563;font-size:14px;line-height:1.75;">${renderWechatInlineHtml(bqMatch[1])}</blockquote>`
+        );
+        continue;
+      }
+      const ulMatch = /^\s*[-*+•]\s+(.+)$/.exec(rawLine);
+      if (ulMatch) {
+        flushPara();
+        if (listType && listType !== 'ul') flushList();
+        listType = 'ul';
+        listItems.push(ulMatch[1]);
+        continue;
+      }
+      const olMatch = /^\s*\d+[.)、]\s+(.+)$/.exec(rawLine);
+      if (olMatch) {
+        flushPara();
+        if (listType && listType !== 'ol') flushList();
+        listType = 'ol';
+        listItems.push(olMatch[1]);
+        continue;
+      }
+      flushList();
+      paraLines.push(trimmed);
+    }
+    flushPara();
+    flushList();
+    if (inFence && fenceLines.length > 0) {
+      blocks.push(
+        `<pre style="margin:0 0 16px;padding:12px;background:#f7f7f7;border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;color:#1f2937;">${escapeWechatHtml(fenceLines.join('\n'))}</pre>`
+      );
+    }
+    return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;color:#1f2937;">${blocks.join('')}</section>`;
+  }
+
+  async function fillWechatBody(el, rawText) {
+    const cleanPlain = stripMarkdownToPlainText(rawText);
+    const cleanHtml = markdownToWechatHtml(rawText);
+    const getEditorText = () => (el.innerText || el.textContent || '').trim();
+    const minExpected = Math.min(6, cleanPlain.trim().length);
+
+    placeCaretInEditor(el);
+    await sleep(200);
+
+    // 1. Prefer rich HTML + clean plain text paste so WeChat's ProseMirror imports DOCX-style formatting
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/html', cleanHtml);
+      dt.setData('text/plain', cleanPlain);
+      const pasteEvent = new ClipboardEvent('paste', {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true,
+      });
+      const notCancelled = el.dispatchEvent(pasteEvent);
+      await sleep(400);
+      const current = getEditorText();
+      if (current.length >= minExpected || (!notCancelled && current.length > 0)) {
+        return true;
+      }
+    } catch {
+      // fall through to clean plain text
+    }
+
+    // 2. Fallback: insert clean plain text with NO raw Markdown markers
+    return fillContentEditable(el, cleanPlain);
+  }
+
+  function findWechatTitleInput(selectors) {
+    const candidates = [
+      ...(Array.isArray(selectors) ? selectors : []),
+      'textarea#title',
+      'input#title',
+      'div#title[contenteditable="true"]',
+      '#js_title_main [contenteditable="true"]',
+      '.js_title_main [contenteditable="true"]',
+      '.js_title_main textarea',
+      '.js_title_main input',
+      '.title_editor [contenteditable="true"]',
+      '.title_editor textarea',
+      '.title_editor input',
+      '.appmsg_title [contenteditable="true"]',
+      '.appmsg_title textarea',
+      '.appmsg_title input',
+      'textarea[name="title"]',
+      'input[name="title"]',
+      '#title_input',
+      'textarea[placeholder*="请在这里输入标题"]',
+      'input[placeholder*="请在这里输入标题"]',
+      '[data-placeholder*="请在这里输入标题"][contenteditable="true"]',
+      'textarea[placeholder*="标题"]',
+      'input[placeholder*="标题"]',
+      '[data-placeholder*="标题"][contenteditable="true"]',
+      'div[aria-label*="标题"][contenteditable="true"]',
+    ];
+    for (const sel of candidates) {
+      if (typeof sel !== 'string' || !sel.trim()) continue;
+      for (const root of collectDeepRoots(document)) {
+        let els = [];
+        try {
+          els = root.querySelectorAll(sel);
+        } catch {
+          continue;
+        }
+        for (const el of els) {
+          if (!el || el.closest?.('#postrouter-fill-banner')) continue;
+          if (el.id === 'author' || el.id === 'js_digest' || el.closest?.('#author, .js_author_main, #js_digest')) {
+            continue;
+          }
+          const ph = String(
+            el.getAttribute?.('placeholder') || el.getAttribute?.('data-placeholder') || el.getAttribute?.('aria-label') || ''
+          );
+          if (/作者|摘要|author|digest/i.test(ph)) continue;
+          if (isVisible(el) || (el.parentElement && isVisible(el.parentElement))) {
+            return resolveEditable(el);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  async function waitForWechatTitleInput(selectors, timeoutMs = 10000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const el = findWechatTitleInput(selectors);
+      if (el) return el;
+      await sleep(300);
+    }
+    return null;
+  }
+
   function findWechatCoverFileInput() {
     const coverSelectors = [
       '#js_cover_area input[type="file"]',
       '.js_cover_area input[type="file"]',
+      '.js_cover_btn_area input[type="file"]',
       '.appmsg_thumb_wrp input[type="file"]',
       '.js_cover_preview_new input[type="file"]',
+      '.select-cover__btn input[type="file"]',
       '.cover_upload input[type="file"]',
-      '[class*="cover"] input[type="file"][accept*="image"]',
-      '[class*="cover"] input[type="file"]',
+      '.weui-desktop-popover input[type="file"][accept*="image"]',
+      '.js_imagedialog input[type="file"]',
+      '.weui-desktop-dialog input[type="file"][accept*="image"]',
+      'input.weui-desktop-upload__input[type="file"]',
+      '[id*="cover" i] input[type="file"]',
+      '[class*="cover" i] input[type="file"][accept*="image"]',
+      '[class*="cover" i] input[type="file"]',
+      '[class*="thumb" i] input[type="file"][accept*="image"]',
       'input[type="file"][name*="cover" i]',
     ];
     for (const sel of coverSelectors) {
-      try {
-        const inputs = document.querySelectorAll(sel);
+      for (const root of collectDeepRoots(document)) {
+        let inputs = [];
+        try {
+          inputs = root.querySelectorAll(sel);
+        } catch {
+          continue;
+        }
         for (const inp of inputs) {
           if (inp && inp.type === 'file') return inp;
         }
-      } catch {
-        // ignore invalid selector
       }
     }
     return null;
+  }
+
+  function triggerWechatCoverPicker() {
+    const triggerSelectors = [
+      '.js_cover_btn_area',
+      '#js_cover_area .js_cover_btn_area',
+      '#js_cover_area .select-cover__btn',
+      '.select-cover__btn',
+      '.js_cover_area button',
+      '#js_cover_area button',
+      '.js_cover_area',
+      '#js_cover_area',
+    ];
+    for (const sel of triggerSelectors) {
+      for (const root of collectDeepRoots(document)) {
+        let els = [];
+        try {
+          els = root.querySelectorAll(sel);
+        } catch {
+          continue;
+        }
+        for (const el of els) {
+          if (!isVisible(el) || el.closest?.('#postrouter-fill-banner')) continue;
+          try {
+            el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true }));
+            el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
+            singleClick(el);
+            return true;
+          } catch {
+            // continue
+          }
+        }
+      }
+    }
+    // Text fallback: click "选择封面" / "拖拽或选择封面"
+    for (const root of collectDeepRoots(document)) {
+      for (const el of root.querySelectorAll('a, button, span, div[role="button"], label')) {
+        if (!isVisible(el) || el.closest?.('#postrouter-fill-banner')) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!/^(?:选择封面|拖拽或选择封面|上传封面|更换封面)$/.test(txt)) continue;
+        try {
+          singleClick(el);
+          return true;
+        } catch {
+          // continue
+        }
+      }
+    }
+    return false;
   }
 
   async function attachCoverImageForWechatMp(editorEl, composerRoot, mediaSelectors, fileObjects) {
@@ -1256,10 +1582,21 @@
     const coverFile = imageFiles[0];
 
     // 1. Prefer WeChat MP's dedicated cover upload input so the first image lands as the cover
-    const coverInput = findWechatCoverFileInput();
+    let coverInput = findWechatCoverFileInput();
+    if (!coverInput) {
+      // Many WeChat MP editor layouts only mount the cover file input after opening the "选择封面" picker
+      if (triggerWechatCoverPicker()) {
+        const start = Date.now();
+        while (Date.now() - start < 2000 && !coverInput) {
+          await sleep(250);
+          coverInput = findWechatCoverFileInput();
+        }
+      }
+    }
     if (coverInput) {
       try {
         setFileInputFiles(coverInput, [coverFile], ['input', 'change']);
+        await sleep(350);
         return {
           attached: 1,
           method: 'wechat_cover_input',
@@ -2793,18 +3130,24 @@
     ) {
       const titleEl = isReddit
         ? await waitForRedditTitleInput(selectors?.fields?.title?.selectors, 6000)
-        : isBilibili || isDouyin
-          ? await waitForDeepSelector(titleSelectors, 6000, document)
-          : await waitForSelector(
-              titleSelectors,
-              isXhs || isWechatMp ? 6000 : 3000,
-              composerRoot || document,
-              { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
-            );
+        : isWechatMp
+          ? await waitForWechatTitleInput(titleSelectors, 10000)
+          : isBilibili || isDouyin
+            ? await waitForDeepSelector(titleSelectors, 6000, document)
+            : await waitForSelector(
+                titleSelectors,
+                isXhs ? 6000 : 3000,
+                composerRoot || document,
+                { excludeInsideDialog: Boolean(editorEl && !composerRoot) }
+              );
       if (titleEl) {
         const resolvedTitle = resolveEditable(titleEl);
         if (resolvedTitle.tagName === 'TEXTAREA' || resolvedTitle.tagName === 'INPUT') {
           fillInputValue(resolvedTitle, payload.title);
+          if (isWechatMp) {
+            resolvedTitle.dispatchEvent(new Event('keyup', { bubbles: true }));
+            resolvedTitle.dispatchEvent(new Event('blur', { bubbles: true }));
+          }
         } else {
           titleFilled = await fillContentEditable(resolvedTitle, payload.title);
         }
@@ -2813,12 +3156,15 @@
       }
     }
 
-    // 5. Fill main body copy
+    // 5. Fill main body copy (WeChat MP uses DOCX-style rich HTML + clean plain text fallback, never raw Markdown)
+    const copyFallbackText = isWechatMp ? stripMarkdownToPlainText(fullText) : fullText;
     let bodyFilled = false;
     if (editorEl) {
       if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
-        fillInputValue(editorEl, fullText);
+        fillInputValue(editorEl, copyFallbackText);
         bodyFilled = true;
+      } else if (isWechatMp) {
+        bodyFilled = await fillWechatBody(editorEl, fullText);
       } else {
         bodyFilled = await fillContentEditable(editorEl, fullText);
       }
@@ -2916,8 +3262,10 @@
         composerRoot = editorEl.closest(DIALOG_ROOT_SELECTOR) || composerRoot;
         await sleep(300);
         if (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT') {
-          fillInputValue(editorEl, fullText);
+          fillInputValue(editorEl, copyFallbackText);
           bodyFilled = true;
+        } else if (isWechatMp) {
+          bodyFilled = await fillWechatBody(editorEl, fullText);
         } else {
           bodyFilled = await fillContentEditable(editorEl, fullText);
         }
@@ -2963,7 +3311,8 @@
     })();
     const titlePrefix = extVersion ? `PostRouter v${extVersion}` : 'PostRouter';
 
-    if (bodyFilled && allMediaAttached) {
+    const allReady = bodyFilled && allMediaAttached && (!isWechatMp || titleFilled);
+    if (allReady) {
       const mediaNote =
         files.length > 0
           ? `${mediaResult.attached} real media file${mediaResult.attached === 1 ? '' : 's'} attached via ${mediaResult.method}.`
@@ -2973,7 +3322,7 @@
         title: `${titlePrefix} — Draft Ready`,
         message: `${mediaNote} Review your post and click Publish manually.`,
         tone: 'success',
-        copyText: titleFilled ? null : fullText,
+        copyText: titleFilled ? null : copyFallbackText,
         reminders,
       });
       chrome.runtime.sendMessage({

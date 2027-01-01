@@ -765,6 +765,41 @@ export interface CopyPackMediaItem {
   mediaType?: MediaType;
 }
 
+export function stripMarkdownToPlainText(raw: string): string {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let inFence = false;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^```/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      out.push(rawLine);
+      continue;
+    }
+    if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+      out.push('');
+      continue;
+    }
+    const line = rawLine
+      .replace(/^\s{0,3}#{1,6}\s+/, '')
+      .replace(/^\s*>\s?/, '')
+      .replace(/^\s*[-*+]\s+/, '• ')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/\*([^*\n]+)\*/g, '$1')
+      .replace(/(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])/g, '$1')
+      .replace(/~~([^~]+)~~/g, '$1')
+      .replace(/`([^`]+)`/g, '$1');
+    out.push(line.replace(/[ \t]+$/, ''));
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function formatCopyPack(
   variant: PostVariant,
   attachedMedia: CopyPackMediaItem[] = []
@@ -775,7 +810,11 @@ export function formatCopyPack(
     parts.push('');
   }
   if (variant.body.trim()) {
-    parts.push(variant.body.trim());
+    parts.push(
+      variant.platform === 'wechat_mp'
+        ? stripMarkdownToPlainText(variant.body.trim())
+        : variant.body.trim()
+    );
   }
   if (variant.targetUrl.trim()) {
     parts.push('');
@@ -802,20 +841,148 @@ export function formatCopyPack(
   return parts.join('\n');
 }
 
+function escapeWeChatHtml(s: string): string {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderWeChatInlineHtml(raw: string): string {
+  let s = escapeWeChatHtml(raw);
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label: string, url: string) => {
+    return `<a href="${url}" style="color:#576b95;text-decoration:none;">${label}</a>`;
+  });
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
+  s = s.replace(
+    /`([^`]+)`/g,
+    '<code style="background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:14px;">$1</code>'
+  );
+  return s;
+}
+
 export function formatWeChatHtml(variant: PostVariant): string {
-  const esc = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const paragraphs = variant.body
-    .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 16px;line-height:1.8;color:#1f2937;">${esc(p).replace(/\n/g, '<br/>')}</p>`)
-    .join('\n');
+  const lines = String(variant.body || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks: string[] = [];
+  let listType: 'ul' | 'ol' | null = null;
+  let listItems: string[] = [];
+  let paraLines: string[] = [];
+  let inFence = false;
+  let fenceLines: string[] = [];
+
+  const flushPara = () => {
+    if (paraLines.length === 0) return;
+    const html = paraLines.map((l) => renderWeChatInlineHtml(l)).join('<br/>');
+    blocks.push(
+      `<p style="margin:0 0 16px;line-height:1.8;font-size:15px;color:#1f2937;">${html}</p>`
+    );
+    paraLines = [];
+  };
+  const flushList = () => {
+    if (!listType || listItems.length === 0) return;
+    const tag = listType;
+    const inner = listItems
+      .map(
+        (it) =>
+          `<li style="margin:0 0 6px;line-height:1.75;color:#1f2937;">${renderWeChatInlineHtml(it)}</li>`
+      )
+      .join('');
+    blocks.push(`<${tag} style="margin:0 0 16px;padding-left:22px;font-size:15px;">${inner}</${tag}>`);
+    listType = null;
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^```/.test(trimmed)) {
+      if (!inFence) {
+        flushPara();
+        flushList();
+        inFence = true;
+        fenceLines = [];
+      } else {
+        blocks.push(
+          `<pre style="margin:0 0 16px;padding:12px;background:#f7f7f7;border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;color:#1f2937;">${escapeWeChatHtml(fenceLines.join('\n'))}</pre>`
+        );
+        inFence = false;
+        fenceLines = [];
+      }
+      continue;
+    }
+    if (inFence) {
+      fenceLines.push(rawLine);
+      continue;
+    }
+    if (!trimmed) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+      flushPara();
+      flushList();
+      blocks.push('<hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;"/>');
+      continue;
+    }
+    const hMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+    if (hMatch) {
+      flushPara();
+      flushList();
+      const lvl = hMatch[1].length;
+      const size = lvl <= 2 ? 18 : 16;
+      const tag = lvl <= 2 ? 'h2' : 'h3';
+      blocks.push(
+        `<${tag} style="margin:24px 0 12px;font-size:${size}px;font-weight:700;line-height:1.45;color:#111827;">${renderWeChatInlineHtml(hMatch[2])}</${tag}>`
+      );
+      continue;
+    }
+    const bqMatch = /^>\s?(.*)$/.exec(trimmed);
+    if (bqMatch) {
+      flushPara();
+      flushList();
+      blocks.push(
+        `<blockquote style="margin:0 0 16px;padding:10px 14px;border-left:3px solid #d1d5db;background:#f9fafb;color:#4b5563;font-size:14px;line-height:1.75;">${renderWeChatInlineHtml(bqMatch[1])}</blockquote>`
+      );
+      continue;
+    }
+    const ulMatch = /^\s*[-*+•]\s+(.+)$/.exec(rawLine);
+    if (ulMatch) {
+      flushPara();
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(ulMatch[1]);
+      continue;
+    }
+    const olMatch = /^\s*\d+[.)、]\s+(.+)$/.exec(rawLine);
+    if (olMatch) {
+      flushPara();
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(olMatch[1]);
+      continue;
+    }
+    flushList();
+    paraLines.push(trimmed);
+  }
+  flushPara();
+  flushList();
+  if (inFence && fenceLines.length > 0) {
+    blocks.push(
+      `<pre style="margin:0 0 16px;padding:12px;background:#f7f7f7;border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;color:#1f2937;">${escapeWeChatHtml(fenceLines.join('\n'))}</pre>`
+    );
+  }
+
   const titleHtml = variant.title
-    ? `<h1 style="font-size:20px;font-weight:700;margin:0 0 20px;color:#111827;">${esc(variant.title)}</h1>\n`
+    ? `<h1 style="font-size:20px;font-weight:700;margin:0 0 20px;color:#111827;">${escapeWeChatHtml(variant.title)}</h1>\n`
     : '';
   const disclaimer = variant.aiDisclosureRequired
-    ? `<p style="margin:24px 0 0;font-size:12px;color:#6b7280;">声明：本文部分内容或素材由人工智能辅助生成，经人工审核编辑发布。</p>`
+    ? `\n<p style="margin:24px 0 0;font-size:12px;color:#6b7280;">声明：本文部分内容或素材由人工智能辅助生成，经人工审核编辑发布。</p>`
     : '';
-  return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:15px;">\n${titleHtml}${paragraphs}\n${disclaimer}\n</section>`;
+  return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;color:#1f2937;">\n${titleHtml}${blocks.join('\n')}${disclaimer}\n</section>`;
 }
 
 export const X_TCO_URL_LENGTH = 23;

@@ -38,6 +38,8 @@ export interface AiAssistRequestPayload {
   platform?: Platform | 'general';
   titleLimit?: number | null;
   bodyLimit?: number | null;
+  totalLimit?: number | null;
+  targetUrl?: string;
   hashtags?: string[];
   sourceContext?: string;
 }

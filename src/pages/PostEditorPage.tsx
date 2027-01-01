@@ -1350,10 +1350,9 @@ export function PostEditorPage({
       targetLanguage: getPlatformPolishLang(activeVariant.platform),
       platform: activeVariant.platform,
       titleLimit: hasSeparateTitle ? spec.titleLimit : null,
-      bodyLimit:
-        bodyMetrics && bodyMetrics.extrasOverhead > 0
-          ? Math.max(40, spec.bodyLimit - bodyMetrics.extrasOverhead)
-          : spec.bodyLimit,
+      bodyLimit: spec.bodyLimit,
+      totalLimit: bodyMetrics?.includesExtras ? spec.bodyLimit : null,
+      targetUrl: activeVariant.targetUrl.trim() || undefined,
       hashtags:
         activeVariant.hashtags.length > 0 ? activeVariant.hashtags : existingPost.tags,
       sourceContext: sourceContext || undefined,
@@ -1383,8 +1382,20 @@ export function PostEditorPage({
     } else if (activeVariant.title) {
       patch.title = '';
     }
-    if (activeVariant.platform !== 'reddit' && res.hashtags.length > 0) {
-      patch.hashtags = res.hashtags;
+    if (activeVariant.platform !== 'reddit') {
+      const nextTags = res.hashtags;
+      if (nextTags.length > 0) {
+        patch.hashtags = nextTags;
+      } else if (activeVariant.hashtags.length > 0 && bodyMetrics?.includesExtras) {
+        const wouldOverflow =
+          getVariantBodyMetrics({
+            platform: activeVariant.platform,
+            body: res.body || activeVariant.body,
+            hashtags: activeVariant.hashtags,
+            targetUrl: activeVariant.targetUrl,
+          }).totalCount > spec.bodyLimit;
+        if (wouldOverflow) patch.hashtags = [];
+      }
     }
     updateVariant(existingPost.id, activeVariant.id, patch);
     notify(t.ai.applied, 'success');
@@ -1442,10 +1453,9 @@ export function PostEditorPage({
         targetLanguage: getPlatformPolishLang(v.platform),
         platform: v.platform,
         titleLimit: hasSeparateTitle ? vSpec.titleLimit : null,
-        bodyLimit:
-          vMetrics.extrasOverhead > 0
-            ? Math.max(40, vSpec.bodyLimit - vMetrics.extrasOverhead)
-            : vSpec.bodyLimit,
+        bodyLimit: vSpec.bodyLimit,
+        totalLimit: vMetrics.includesExtras ? vSpec.bodyLimit : null,
+        targetUrl: v.targetUrl.trim() || undefined,
         hashtags: v.hashtags.length > 0 ? v.hashtags : existingPost.tags,
         sourceContext: sourceContext || undefined,
       });
@@ -1462,8 +1472,19 @@ export function PostEditorPage({
       } else if (v.title) {
         patch.title = '';
       }
-      if (v.platform !== 'reddit' && res.hashtags.length > 0) {
-        patch.hashtags = res.hashtags;
+      if (v.platform !== 'reddit') {
+        if (res.hashtags.length > 0) {
+          patch.hashtags = res.hashtags;
+        } else if (v.hashtags.length > 0 && vMetrics.includesExtras) {
+          const wouldOverflow =
+            getVariantBodyMetrics({
+              platform: v.platform,
+              body: res.body || v.body,
+              hashtags: v.hashtags,
+              targetUrl: v.targetUrl,
+            }).totalCount > vSpec.bodyLimit;
+          if (wouldOverflow) patch.hashtags = [];
+        }
       }
       updateVariant(existingPost.id, v.id, patch);
       successCount++;

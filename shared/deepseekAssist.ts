@@ -78,6 +78,8 @@ export interface AiAssistInput {
   platform: SupportedPlatform | 'general';
   titleLimit: number | null;
   bodyLimit: number | null;
+  totalLimit?: number | null;
+  targetUrl?: string;
   hashtags: string[];
   sourceContext?: string;
 }
@@ -258,7 +260,7 @@ export function platformUsesTitle(platform: SupportedPlatform | 'general'): bool
 
 const PLATFORM_GUIDANCE: Record<SupportedPlatform | 'general', string> = {
   general: 'Clear, engaging cross-platform social writing with crisp paragraph spacing and a standalone title.',
-  x: 'X (Twitter): NO separate title field (always return "title": ""). Punchy hook at the start of "body", concise scannable lines, conversational tone, strictly <= 280 characters unless longer is requested, minimal 1-3 hashtags.',
+  x: 'X (Twitter): NO separate title field (always return "title": ""). Punchy hook at the start of "body", concise scannable lines, conversational tone, strictly <= 280 weighted units TOTAL (body + appended URL + appended #hashtags + blank lines; ASCII = 1, CJK/emoji = 2, each URL = 23 via t.co), 1-3 concise hashtags.',
   linkedin: 'LinkedIn: crisp standalone headline/title plus strong opening hook line in "body", structured readable paragraphs or short bullet points, thoughtful professional takeaway, 3-5 relevant hashtags.',
   facebook: 'Facebook: NO separate title field (always return "title": ""). Warm conversational storytelling inside "body", clear question or CTA for engagement.',
   instagram: 'Instagram: NO separate title field (always return "title": ""). Vivid caption opening inside "body", clean line breaks, relatable storytelling, 3-8 hashtags at the end.',
@@ -321,7 +323,16 @@ export function validateAiAssistRequest(raw: unknown):
     ? Math.round(obj.bodyLimit)
     : null;
   const bodyLimit =
-    rawBodyLimit !== null && rawBodyLimit >= 50 && rawBodyLimit <= 70000 ? rawBodyLimit : null;
+    rawBodyLimit !== null && rawBodyLimit >= 20 && rawBodyLimit <= 70000 ? rawBodyLimit : null;
+
+  const rawTotalLimit = typeof obj.totalLimit === 'number' && Number.isFinite(obj.totalLimit)
+    ? Math.round(obj.totalLimit)
+    : null;
+  const totalLimit =
+    rawTotalLimit !== null && rawTotalLimit >= 20 && rawTotalLimit <= 70000 ? rawTotalLimit : null;
+
+  const targetUrl =
+    typeof obj.targetUrl === 'string' ? obj.targetUrl.trim().slice(0, 2000) : '';
 
   const hashtags = Array.isArray(obj.hashtags)
     ? obj.hashtags
@@ -342,14 +353,248 @@ export function validateAiAssistRequest(raw: unknown):
       platform,
       titleLimit,
       bodyLimit,
+      totalLimit,
+      targetUrl,
       hashtags,
       sourceContext,
     },
   };
 }
 
+const AI_X_TCO_URL_LENGTH = 23;
+const AI_URL_TOKEN_REGEX = /https?:\/\/[^\s)）\]】>"'，。！？；：、]+/gi;
+const AI_COMBINED_EXTRAS_PLATFORMS = new Set<SupportedPlatform>([
+  'x',
+  'linkedin',
+  'facebook',
+  'instagram',
+  'tiktok',
+  'xiaohongshu',
+  'douyin',
+]);
+
+function countPlainChars(text: string): number {
+  return Array.from(text).length;
+}
+
+function getXWeightForCodePoint(codePoint: number): number {
+  if (
+    (codePoint >= 0x0000 && codePoint <= 0x10ff) ||
+    (codePoint >= 0x2000 && codePoint <= 0x200d) ||
+    (codePoint >= 0x2010 && codePoint <= 0x201f) ||
+    (codePoint >= 0x2032 && codePoint <= 0x2037)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
+function countXWeightedText(text: string): number {
+  if (!text) return 0;
+  let total = 0;
+  let lastIndex = 0;
+  AI_URL_TOKEN_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = AI_URL_TOKEN_REGEX.exec(text)) !== null) {
+    const before = text.slice(lastIndex, match.index);
+    for (const ch of before) {
+      total += getXWeightForCodePoint(ch.codePointAt(0) ?? 0);
+    }
+    total += AI_X_TCO_URL_LENGTH;
+    lastIndex = match.index + match[0].length;
+  }
+  const rest = text.slice(lastIndex);
+  for (const ch of rest) {
+    total += getXWeightForCodePoint(ch.codePointAt(0) ?? 0);
+  }
+  return total;
+}
+
+function formatTagsForCount(hashtags: string[]): string {
+  return hashtags
+    .map((h) => String(h).replace(/^#/, '').trim())
+    .filter(Boolean)
+    .map((h) => `#${h}`)
+    .join(' ');
+}
+
+function combinesExtras(platform: SupportedPlatform | 'general'): boolean {
+  return platform !== 'general' && AI_COMBINED_EXTRAS_PLATFORMS.has(platform);
+}
+
+interface CombinedPostCount {
+  totalCount: number;
+  bodyCount: number;
+  linkCount: number;
+  hashtagCount: number;
+  spacingCount: number;
+  hasLinkAdded: boolean;
+  hasHashtagsAdded: boolean;
+  usesXCounting: boolean;
+}
+
+function measureCombinedPost(
+  platform: SupportedPlatform | 'general',
+  body: string,
+  hashtags: string[],
+  targetUrl?: string
+): CombinedPostCount {
+  const usesXCounting = platform === 'x';
+  const countFn = usesXCounting ? countXWeightedText : countPlainChars;
+  const trimmedBody = body.trim();
+  if (!combinesExtras(platform)) {
+    const bodyCount = countFn(trimmedBody);
+    return {
+      totalCount: bodyCount,
+      bodyCount,
+      linkCount: 0,
+      hashtagCount: 0,
+      spacingCount: 0,
+      hasLinkAdded: false,
+      hasHashtagsAdded: false,
+      usesXCounting,
+    };
+  }
+  const trimmedUrl = (targetUrl || '').trim();
+  const hasLinkAdded = Boolean(trimmedUrl && !trimmedBody.includes(trimmedUrl));
+  const tagLine = formatTagsForCount(hashtags);
+  const hasHashtagsAdded = Boolean(tagLine);
+  const parts: string[] = [];
+  if (trimmedBody) parts.push(trimmedBody);
+  if (hasLinkAdded) parts.push(trimmedUrl);
+  if (hasHashtagsAdded) parts.push(tagLine);
+  const combined = parts.join('\n\n');
+  const bodyCount = countFn(trimmedBody);
+  const linkCount = hasLinkAdded ? (usesXCounting ? AI_X_TCO_URL_LENGTH : countPlainChars(trimmedUrl)) : 0;
+  const hashtagCount = hasHashtagsAdded ? countFn(tagLine) : 0;
+  const totalCount = countFn(combined);
+  const spacingCount = Math.max(0, totalCount - bodyCount - linkCount - hashtagCount);
+  return {
+    totalCount,
+    bodyCount,
+    linkCount,
+    hashtagCount,
+    spacingCount,
+    hasLinkAdded,
+    hasHashtagsAdded,
+    usesXCounting,
+  };
+}
+
+function trimToMaxCountCleanly(
+  text: string,
+  maxUnits: number,
+  usesXCounting: boolean
+): string {
+  const trimmed = text.trim();
+  if (!trimmed || maxUnits <= 0) return '';
+  const countFn = usesXCounting ? countXWeightedText : countPlainChars;
+  if (countFn(trimmed) <= maxUnits) return trimmed;
+
+  // Walk to the hard character index that stays <= maxUnits without cutting inside a URL
+  const chars = Array.from(trimmed);
+  let cutIdx = chars.length;
+  for (let i = chars.length; i >= 0; i -= 1) {
+    const candidate = chars.slice(0, i).join('');
+    if (countFn(candidate) <= maxUnits) {
+      cutIdx = i;
+      break;
+    }
+  }
+  let rawSlice = chars.slice(0, cutIdx).join('');
+
+  // Never leave a half-cut https:// URL at the tail
+  const partialUrlMatch = /\s*https?:\/\/\S*$/.exec(rawSlice);
+  if (partialUrlMatch && partialUrlMatch.index !== undefined) {
+    const fullAtSamePos = trimmed.slice(partialUrlMatch.index).match(/^\s*(https?:\/\/\S+)/);
+    if (fullAtSamePos && !rawSlice.endsWith(fullAtSamePos[1])) {
+      rawSlice = rawSlice.slice(0, partialUrlMatch.index);
+    }
+  }
+
+  const minAcceptable = Math.floor(rawSlice.length * 0.45);
+  // 1. Prefer last complete sentence boundary
+  const sentenceRe = /[.!?。！？…]+["'”’)\]]*(?=\s|$)|\n+/g;
+  let bestSentenceEnd = -1;
+  let sm: RegExpExecArray | null;
+  while ((sm = sentenceRe.exec(rawSlice)) !== null) {
+    const end = sm.index + sm[0].length;
+    if (end >= minAcceptable) bestSentenceEnd = end;
+  }
+  if (bestSentenceEnd > 0) {
+    return rawSlice.slice(0, bestSentenceEnd).trim();
+  }
+
+  // 2. Otherwise cut at last clause/word boundary (never mid-word)
+  const boundaryRe = /[\s,;:，；：、]/g;
+  let bestBoundary = -1;
+  let bm: RegExpExecArray | null;
+  while ((bm = boundaryRe.exec(rawSlice)) !== null) {
+    if (bm.index >= minAcceptable) bestBoundary = bm.index;
+  }
+  const base = (bestBoundary > 0 ? rawSlice.slice(0, bestBoundary) : rawSlice)
+    .replace(/[\s,;:，；：、\-—]+$/, '')
+    .trim();
+  if (!base) return '';
+  const ellipsis = '…';
+  if (countFn(`${base}${ellipsis}`) <= maxUnits) {
+    return `${base}${ellipsis}`;
+  }
+  return base;
+}
+
+function fitOutputToLimits(
+  input: AiAssistInput,
+  output: { title: string; body: string; hashtags: string[] }
+): { title: string; body: string; hashtags: string[] } {
+  const usesTitle = platformUsesTitle(input.platform);
+  const usesX = input.platform === 'x';
+  const title = !usesTitle
+    ? ''
+    : input.titleLimit !== null
+      ? trimToMaxCountCleanly(output.title, input.titleLimit, false)
+      : output.title.slice(0, 300).trim();
+
+  let body = output.body.trim();
+  let hashtags = input.platform === 'reddit' ? [] : [...output.hashtags];
+
+  const effectiveTotalLimit = combinesExtras(input.platform)
+    ? input.totalLimit ?? input.bodyLimit
+    : null;
+
+  if (effectiveTotalLimit !== null) {
+    let measured = measureCombinedPost(input.platform, body, hashtags, input.targetUrl);
+    // Drop trailing hashtags one by one before ever truncating the body text
+    while (measured.totalCount > effectiveTotalLimit && hashtags.length > 0) {
+      hashtags.pop();
+      measured = measureCombinedPost(input.platform, body, hashtags, input.targetUrl);
+    }
+    if (measured.totalCount > effectiveTotalLimit) {
+      const overhead = measured.totalCount - measured.bodyCount;
+      const availableBodyUnits = Math.max(0, effectiveTotalLimit - overhead);
+      body = trimToMaxCountCleanly(body, availableBodyUnits, usesX);
+    }
+  } else if (input.bodyLimit !== null) {
+    body = trimToMaxCountCleanly(body, input.bodyLimit, usesX);
+  } else {
+    body = body.slice(0, 25000);
+  }
+
+  return { title, body, hashtags };
+}
+
 function buildPrompts(input: AiAssistInput): { system: string; user: string } {
   const usesTitle = platformUsesTitle(input.platform);
+  const includesExtras = combinesExtras(input.platform);
+  const effectiveTotalLimit = includesExtras ? input.totalLimit ?? input.bodyLimit : null;
+  const trimmedUrl = (input.targetUrl || '').trim();
+  const usesX = input.platform === 'x';
+  const urlWeight =
+    trimmedUrl && includesExtras
+      ? usesX
+        ? AI_X_TCO_URL_LENGTH
+        : countPlainChars(trimmedUrl)
+      : 0;
   const limitLines: string[] = [];
   if (!usesTitle) {
     limitLines.push(
@@ -363,7 +608,25 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
       limitLines.push(`- Title character limit: strictly <= ${input.titleLimit} characters.`);
     }
   }
-  if (input.bodyLimit !== null) {
+  if (effectiveTotalLimit !== null) {
+    const unitLabel = usesX ? 'weighted characters (ASCII/spaces = 1, CJK/emoji = 2, each URL = 23)' : 'characters';
+    limitLines.push(
+      `- COMBINED total limit: strictly <= ${effectiveTotalLimit} ${unitLabel} including "body", the appended link (if any), the appended "#hashtags" line, and blank-line separators ("\\n\\n"). Aim ~5-10% below the limit so sentences finish naturally without truncation.`
+    );
+    if (trimmedUrl) {
+      limitLines.push(
+        `- Separate Target URL that will be automatically appended to the final post (do NOT repeat it inside "body" unless placing it inline): ${trimmedUrl} (reserves ${urlWeight} ${usesX ? 'weighted chars via t.co' : 'chars'} + 2 newlines).`
+      );
+    }
+    if (input.platform !== 'reddit') {
+      limitLines.push(
+        '- Separate "hashtags" array will be appended as "#tag1 #tag2" at the end of the post and COUNTS toward the combined limit. Keep hashtags concise (1-3 short tags on X) so the body stays strong and complete.'
+      );
+    }
+    limitLines.push(
+      '- Do NOT include #hashtags at the end of "body" — return them ONLY in the "hashtags" array so they are not duplicated.'
+    );
+  } else if (input.bodyLimit !== null) {
     limitLines.push(`- Body character limit: strictly <= ${input.bodyLimit} characters.`);
   }
 
@@ -371,6 +634,7 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
     'You are an expert multilingual social media editor and translator inside a creator publishing workspace.',
     'Always return a single valid JSON object with exact keys: "title" (string), "body" (string), and "hashtags" (array of strings without # prefix).',
     'Preserve factual details, URLs, numbers, code blocks, and Markdown structure (headings, lists, quotes) unless compressing for a character limit.',
+    'Every sentence in your output must end cleanly and naturally — never trail off mid-thought or exceed the limit.',
     'Do not wrap the JSON in markdown fences or add commentary outside the JSON object.',
   ].join(' ');
 
@@ -382,7 +646,7 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
           : '';
         return usesTitle
           ? `Generate a complete, ready-to-publish post draft with a tailored standalone title and body adapted to the target platform voice, formatting norms, and strictly within all character limits using the provided topic, source notes, title, or instructions.${langNote}`
-          : `Generate a complete, ready-to-publish post draft adapted to the target platform voice, formatting norms, and strictly within the body character limit using the provided topic, source notes, or instructions. Return "title": "" since this platform has no separate title field.${langNote}`;
+          : `Generate a complete, ready-to-publish post draft adapted to the target platform voice, formatting norms, and strictly within the combined character limit using the provided topic, source notes, or instructions. Return "title": "" since this platform has no separate title field.${langNote}`;
       }
       case 'rewrite': {
         const langNote = input.targetLanguage
@@ -391,23 +655,23 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
         const tagNote =
           input.platform === 'reddit'
             ? ' Return "hashtags": [] for Reddit.'
-            : ' Refine and return relevant platform-native "hashtags" (without # prefix) matching the polished content and language.';
+            : ' Refine and return concise, relevant platform-native "hashtags" (without # prefix) that fit together with the body and Target URL inside the combined limit.';
         return usesTitle
           ? `Polish, adapt, and tighten the separate "title", "body", and "hashtags" for the target platform voice and formatting norms while strictly fitting within all character limits. Improve clarity, hook, structure, and natural flow while preserving the core meaning.${langNote}${tagNote}`
-          : `Polish, adapt, and tighten the "body" and "hashtags" for the target platform voice and formatting norms while strictly fitting within the body character limit. Improve clarity, hook, structure, and natural flow while preserving the core meaning. Return "title": "".${langNote}${tagNote}`;
+          : `Polish, adapt, and tighten the "body" and "hashtags" for the target platform voice and formatting norms while strictly fitting within the combined character limit (including Target URL and hashtags). Improve clarity, hook, structure, and natural flow while preserving the core meaning. Return "title": "".${langNote}${tagNote}`;
       }
       case 'shorten':
         return usesTitle
-          ? 'Condense BOTH the title and body cleanly so each fits comfortably within the platform character limits while keeping the strongest hook, key insights, and any URL.'
-          : 'Condense the post body cleanly so it fits comfortably within the platform character limit while keeping the strongest hook, key insights, and any URL. Return "title": "".';
+          ? 'Condense BOTH the title and body cleanly so the combined post (including Target URL and hashtags) fits comfortably within the platform character limits with complete sentences while keeping the strongest hook and key insights.'
+          : 'Condense the post body (and trim/shorten hashtags if needed) cleanly so the combined post (including Target URL and hashtags) fits comfortably within the platform character limit with complete sentences while keeping the strongest hook and key insights. Return "title": "".';
       case 'adapt':
         return usesTitle
           ? 'Adapt BOTH a separate platform-native title and body specifically for the target platform voice, formatting norms, and strictly within character limits.'
-          : 'Adapt the content specifically for the target platform voice, formatting norms, and strictly within the body character limit. Return "title": "".';
+          : 'Adapt the content specifically for the target platform voice, formatting norms, and strictly within the combined character limit. Return "title": "".';
       case 'translate':
         return usesTitle
           ? `Translate the title, body, and hashtags accurately and naturally into ${input.targetLanguage}, adapted for the target platform and strictly within all character limits. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs).`
-          : `Translate the body and hashtags accurately and naturally into ${input.targetLanguage}, adapted for the target platform and strictly within the body character limit. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs). Return "title": "".`;
+          : `Translate the body and hashtags accurately and naturally into ${input.targetLanguage}, adapted for the target platform and strictly within the combined character limit. Preserve formatting (paragraphs, headings, bullet lists, blockquotes, code blocks, and URLs). Return "title": "".`;
     }
   })();
 
@@ -423,6 +687,7 @@ function buildPrompts(input: AiAssistInput): { system: string; user: string } {
       : input.title
         ? [`Topic context (do NOT output as a separate title): ${input.title}`]
         : ['Current title: (not used on this platform)']),
+    ...(trimmedUrl ? [`Separate Target URL (appended automatically if omitted from body): ${trimmedUrl}`] : []),
     `Current hashtags: ${input.hashtags.length > 0 ? input.hashtags.join(', ') : '(none)'}`,
     ...(input.sourceContext
       ? [
@@ -906,25 +1171,112 @@ export async function runDeepSeekAiAssist(params: {
     return completed;
   }
 
-  const parsed = parseJsonResponse(completed.text, params.input);
-  const usesTitle = platformUsesTitle(params.input.platform);
-  const boundedTitle = !usesTitle
-    ? ''
-    : params.input.titleLimit !== null
-      ? parsed.title.slice(0, params.input.titleLimit)
-      : parsed.title.slice(0, 300);
-  const boundedBody =
-    params.input.bodyLimit !== null
-      ? parsed.body.slice(0, params.input.bodyLimit)
-      : parsed.body.slice(0, 25000);
+  let parsed = parseJsonResponse(completed.text, params.input);
+  let activeModel = completed.model;
+
+  // One automatic condense retry when the combined draft (body + URL + hashtags) overflows the limit,
+  // preventing abrupt mid-sentence truncation.
+  const effectiveTotalLimit = combinesExtras(params.input.platform)
+    ? params.input.totalLimit ?? params.input.bodyLimit
+    : null;
+  const checkLimit = effectiveTotalLimit ?? params.input.bodyLimit;
+  const initialMeasured = measureCombinedPost(
+    params.input.platform,
+    parsed.body,
+    params.input.platform === 'reddit' ? [] : parsed.hashtags,
+    params.input.targetUrl
+  );
+  const titleOver =
+    platformUsesTitle(params.input.platform) &&
+    params.input.titleLimit !== null &&
+    countPlainChars(parsed.title) > params.input.titleLimit;
+
+  if ((checkLimit !== null && initialMeasured.totalCount > checkLimit) || titleOver) {
+    const overBy = checkLimit !== null ? Math.max(0, initialMeasured.totalCount - checkLimit) : 0;
+    const unitName = params.input.platform === 'x' ? 'weighted characters (ASCII=1, CJK/emoji=2, URL=23)' : 'characters';
+    const targetBodyUnits =
+      checkLimit !== null
+        ? Math.max(
+            20,
+            Math.floor((checkLimit - (initialMeasured.totalCount - initialMeasured.bodyCount)) * 0.9)
+          )
+        : null;
+    const retryUser = [
+      `Your previous draft exceeded the platform limit and MUST be rewritten cleanly with complete sentences (never cut off mid-thought).`,
+      ...(checkLimit !== null && initialMeasured.totalCount > checkLimit
+        ? [
+            `Measured length: ${initialMeasured.totalCount} ${unitName} (body: ${initialMeasured.bodyCount}, appended URL: ${initialMeasured.linkCount}, hashtags: ${initialMeasured.hashtagCount}, blank-line spacing: ${initialMeasured.spacingCount}).`,
+            `Hard combined limit: ${checkLimit} ${unitName} (OVER by ${overBy}).`,
+            ...(targetBodyUnits !== null
+              ? [`Target "body" length: <= ${targetBodyUnits} ${unitName} (and shorten or keep only 1-2 short hashtags if needed).`]
+              : []),
+          ]
+        : []),
+      ...(titleOver && params.input.titleLimit !== null
+        ? [`Previous title was ${countPlainChars(parsed.title)} chars (limit: ${params.input.titleLimit}). Shorten it cleanly.`]
+        : []),
+      ...(params.input.targetUrl ? [`Appended Target URL (keep separate, do NOT duplicate in body): ${params.input.targetUrl}`] : []),
+      ...(params.input.targetLanguage ? [`Keep the exact target language: ${params.input.targetLanguage}`] : []),
+      platformUsesTitle(params.input.platform)
+        ? `Previous title: ${parsed.title}`
+        : 'Do NOT include a separate title ("title": "").',
+      `Previous hashtags: ${parsed.hashtags.length > 0 ? parsed.hashtags.join(', ') : '(none)'}`,
+      'Previous body to tighten:',
+      parsed.body,
+    ].join('\n');
+
+    const retried = await completeWithConfiguredAi({
+      apiKey: params.apiKey,
+      model: params.model,
+      baseUrl: params.baseUrl,
+      provider: params.provider,
+      system,
+      user: retryUser,
+      temperature: 0.3,
+      maxTokens: 2048,
+      timeoutMs: 25_000,
+      jsonMode: true,
+      maxRetries: 0,
+    });
+    if (retried.ok) {
+      const retryParsed = parseJsonResponse(retried.text, {
+        ...params.input,
+        title: parsed.title,
+        body: parsed.body,
+        hashtags: parsed.hashtags,
+      });
+      const retryMeasured = measureCombinedPost(
+        params.input.platform,
+        retryParsed.body,
+        params.input.platform === 'reddit' ? [] : retryParsed.hashtags,
+        params.input.targetUrl
+      );
+      const retryTitleLen = countPlainChars(retryParsed.title);
+      const initialTitleLen = countPlainChars(parsed.title);
+      const bodyImproved =
+        checkLimit !== null &&
+        initialMeasured.totalCount > checkLimit &&
+        retryMeasured.totalCount < initialMeasured.totalCount;
+      const titleImproved =
+        titleOver &&
+        retryTitleLen < initialTitleLen &&
+        (checkLimit === null || retryMeasured.totalCount <= Math.max(checkLimit, initialMeasured.totalCount));
+      if (bodyImproved || titleImproved) {
+        parsed = retryParsed;
+        activeModel = retried.model;
+      }
+    }
+  }
+
+  const fitted = fitOutputToLimits(params.input, parsed);
 
   return {
     ok: true,
     result: {
-      title: boundedTitle,
-      body: boundedBody,
-      hashtags: parsed.hashtags,
-      model: completed.model,
+      title: fitted.title,
+      body: fitted.body,
+      hashtags: fitted.hashtags,
+      model: activeModel,
     },
   };
 }

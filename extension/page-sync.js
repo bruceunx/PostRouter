@@ -277,15 +277,34 @@
     return null;
   }
 
-  function detectPageAccount(platform) {
+  async function detectPageAccount(platform) {
     const path = window.location.pathname || '';
     const origin = window.location.origin || '';
     const isCreatorUrl = (u) => /creator|studio|member\.bilibili|mp\.weixin/i.test(u);
     const currentUrl = window.location.href;
     const roots = collectSyncRoots(document);
 
+    const fetchJsonSafe = async (url, options = {}, timeoutMs = 4000) => {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          cache: 'no-store',
+          ...options,
+          ...(ctrl ? { signal: ctrl.signal } : {}),
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
     const GENERIC_NOISE_RE =
-      /^(?:home|profile|account|avatar|logo|menu|more|settings?|login|log\s*in|sign\s*in|sign\s*up|register|logout|log\s*out|help|feedback|notifications?|messages?|search|upload|publish|create|manage|content|posts?|analytics|dashboard|studio|creator|drafts?|comments?|edit|delete|all|view|open|close|cancel|confirm|save|next|back|loading|unknown|undefined|null|none|me|首页|主页|个人主页|个人中心|我的空间|我的|账号|账户|账号信息|账号管理|账号设置|头像|默认头像|用户头像|登录|注册|退出|退出登录|扫码登录|立即登录|未登录|已登录|消息|通知|私信|动态|评论|评论管理|互动管理|数据|数据中心|数据看板|内容|内容管理|作品|作品管理|稿件|稿件管理|图文管理|视频管理|笔记管理|投稿|发布|发布笔记|发布作品|发布视频|发布图文|高清发布|创作|创作中心|创作服务平台|成长中心|活动中心|创作学院|收益管理|变现管理|帮助|帮助中心|设置|搜索|全部|草稿|草稿箱|编辑|删除|更多|展开|收起|加载中|返回|确认|取消|保存|下载|客户端|认证|官方|VIP|大会员|正式会员|UP主|粉丝|关注|获赞|收藏|点赞|转发|分享|播放|阅读)$/i;
+      /^(?:home|profile|account|avatar|logo|menu|more|settings?|login|log\s*in|sign\s*in|sign\s*up|register|logout|log\s*out|help|feedback|notifications?|messages?|search|upload|publish|create|manage|content|posts?|analytics|dashboard|studio|creator|drafts?|comments?|edit|delete|all|view|open|close|cancel|confirm|save|next|back|loading|unknown|undefined|null|none|me|首页|主页|个人主页|个人中心|我的空间|我的|账号|账户|账号信息|账号管理|账号设置|头像|默认头像|用户头像|登录|注册|退出|退出登录|扫码登录|立即登录|未登录|已登录|消息|通知|私信|动态|评论|评论管理|互动管理|数据|数据中心|数据看板|内容|内容管理|作品|作品管理|稿件|稿件管理|图文管理|视频管理|视频字幕管理|字幕管理|申诉管理|必火推广|专栏管理|音频管理|贴纸管理|笔记管理|投稿|发布|发布笔记|发布作品|发布视频|发布图文|高清发布|创作|创作中心|创作服务平台|成长中心|活动中心|创作学院|收益管理|变现管理|帮助|帮助中心|设置|搜索|全部|草稿|草稿箱|编辑|删除|更多|展开|收起|加载中|返回|确认|取消|保存|下载|客户端|认证|官方|VIP|大会员|正式会员|UP主|粉丝|关注|获赞|收藏|点赞|转发|分享|播放|阅读|小助手|创作小助手|抖音创作小助手|抖音小助手|B站小助手|小红书助手)$/i;
 
     const decodeJsonStr = (raw) => {
       if (!raw || typeof raw !== 'string') return '';
@@ -314,6 +333,20 @@
       if (/^[0-9\s.,+\-%万亿kKmMwW:/：·•|()（）\-_]+$/.test(s)) return true;
       if (/^LV\s*\d+$/i.test(s)) return true;
       if (/^(?:抖音号|小红书号|小红书账号|UID|Mid|ID)\s*[：:]/i.test(s)) return true;
+      // Reject timestamps / dates (e.g. "抖音创作小助手2026年05月27日")
+      if (/\d{4}\s*[年\-/]\s*\d{1,2}\s*[月\-/]\s*\d{1,2}/.test(s)) return true;
+      // Reject official assistant / system notification labels
+      if (/(?:小助手|官方助手|系统通知|系统消息|活动通知|创作助手|官方客服|在线客服|客服中心|消息通知|违规提醒)/.test(s)) {
+        return true;
+      }
+      // Reject concatenated nav/tab bars (e.g. "视频管理 视频字幕管理 图文管理 申诉管理 必火推广")
+      const tokens = s.split(/\s+/).filter(Boolean);
+      if (tokens.length >= 2) {
+        const navHits = tokens.filter((tk) =>
+          /(?:管理|推广|申诉|字幕|图文|视频|专栏|互动|数据|创作|权益|学院|活动|中心|设置|首页|草稿|投稿|作品|笔记|审核|收益|变现|看板|概览|分析)/.test(tk)
+        ).length;
+        if (navHits >= 2) return true;
+      }
       if (GENERIC_NOISE_RE.test(s)) return true;
       if (extraRejectRe && extraRejectRe.test(s)) return true;
       return false;
@@ -354,6 +387,13 @@
       return '';
     };
 
+    const isExcludedAccountContainer = (el) =>
+      Boolean(
+        el?.closest?.(
+          '[role="tablist"], [role="menu"], [class*="notification" i], [class*="message" i], [class*="notice" i], [class*="assist" i], [class*="toast" i], [class*="alert" i], [class*="tab-bar" i], [class*="tabbar" i]'
+        )
+      );
+
     const pickTextFromSelectors = (selectors, extraRejectRe) => {
       for (const sel of selectors) {
         for (const root of roots) {
@@ -364,7 +404,12 @@
             continue;
           }
           for (const el of els) {
-            if (isHiddenEl(el)) continue;
+            if (isHiddenEl(el) || isExcludedAccountContainer(el)) continue;
+            // Skip multi-item tab/nav containers whose text concatenates sibling links
+            const interactiveCount = el.querySelectorAll?.('a, button, li, [role="tab"], [role="menuitem"]')?.length || 0;
+            if (interactiveCount >= 2 || (el.children?.length || 0) >= 3) continue;
+            const rawText = cleanText(el.innerText || el.textContent, 120);
+            if (rawText.length > 60) continue;
             const candidate = pickFirstLineValidName(el.innerText || el.textContent, extraRejectRe);
             if (candidate) return candidate;
             const attrCand = stripAvatarLabel(
@@ -479,7 +524,8 @@
             continue;
           }
           for (const img of imgs) {
-            if (isHiddenEl(img)) continue;
+            if (isHiddenEl(img) || isExcludedAccountContainer(img)) continue;
+            if (img.closest?.('table, [role="list"], [class*="comment" i], [class*="feed-item" i]')) continue;
             const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
             const cls = `${img.className || ''} ${img.parentElement?.className || ''}`;
             const altRaw = img.getAttribute('alt') || '';
@@ -675,57 +721,164 @@
           break;
         }
         case 'linkedin': {
+          const liNoise = /^(?:linkedin|profile|me|manage\s*content|posts?|activity|analytics|notifications?|messaging|home|my\s*network|jobs|for\s*business|我|个人资料|动态|帖子|内容管理|领英)$/i;
+          const liCreatorDefault = 'https://www.linkedin.com/creator/grow/manage-content/posts/';
+          const liStripPhoto = (raw) =>
+            cleanText(
+              String(raw || '')
+                .replace(/^(?:photo\s+of\s+|picture\s+of\s+|view\s+|profile\s+of\s+)/i, '')
+                .replace(/(?:['’]s\s*(?:profile|photo|picture)|的头像|的照片)\s*$/i, ''),
+              80
+            );
           const companyMatch = /^\/company\/([^/?#]+)/i.exec(path);
           if (companyMatch) {
-            const h1 = document.querySelector('h1');
+            const h1 = pickTextFromSelectors(['h1'], liNoise);
             return {
               handle: companyMatch[1],
-              displayName: cleanText(h1?.textContent, 80) || companyMatch[1],
+              displayName: h1 || companyMatch[1],
               profileUrl: `https://www.linkedin.com/company/${companyMatch[1]}/`,
-              creatorUrl: isCreatorUrl(currentUrl)
-                ? currentUrl
-                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+              creatorUrl: isCreatorUrl(currentUrl) ? currentUrl : liCreatorDefault,
             };
           }
           const inMatch = /^\/in\/([^/?#]+)/i.exec(path);
           if (inMatch && inMatch[1].toLowerCase() !== 'me') {
-            const h1 = document.querySelector('h1');
+            const h1 = pickTextFromSelectors(['h1'], liNoise);
             return {
               handle: inMatch[1],
-              displayName: cleanText(h1?.textContent, 80) || inMatch[1],
+              displayName: h1 || inMatch[1],
               profileUrl: `https://www.linkedin.com/in/${inMatch[1]}/`,
-              creatorUrl: isCreatorUrl(currentUrl)
-                ? currentUrl
-                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+              creatorUrl: isCreatorUrl(currentUrl) ? currentUrl : liCreatorDefault,
             };
           }
-          const profileEl = document.querySelector(
-            '.feed-identity-module__actor-meta a, .profile-card-name, a[href*="/in/"] .t-bold, [class*="profile"] h1, [class*="identity"] a[href*="/in/"]'
-          );
-          if (profileEl) {
-            const href = profileEl.getAttribute?.('href') || profileEl.closest?.('a')?.getAttribute?.('href') || '';
-            const slugMatch = /\/in\/([^/?#]+)/.exec(href);
-            const slug = slugMatch && slugMatch[1] !== 'me' ? slugMatch[1] : undefined;
-            const name = cleanText(profileEl.textContent, 80);
-            if (name || slug) {
-              return {
-                handle: slug || name,
-                displayName: name || slug,
-                profileUrl: slug ? `https://www.linkedin.com/in/${slug}/` : '',
-                creatorUrl: 'https://www.linkedin.com/creator/grow/manage-content/posts/',
-              };
+
+          let liSlug = '';
+          let liName = '';
+
+          // 1. Identity / rail / nav / header links to /in/<slug>
+          const liLinkSels = [
+            '.feed-identity-module__actor-meta a[href*="/in/"]',
+            '.profile-card-member-details a[href*="/in/"]',
+            '[class*="identity" i] a[href*="/in/"]',
+            '[class*="me-card" i] a[href*="/in/"]',
+            'header a[href*="/in/"]',
+            'nav a[href*="/in/"]',
+            'aside a[href*="/in/"]',
+          ];
+          for (const sel of liLinkSels) {
+            for (const root of roots) {
+              let els = [];
+              try {
+                els = root.querySelectorAll(sel);
+              } catch {
+                continue;
+              }
+              for (const el of els) {
+                const href = el.getAttribute?.('href') || el.closest?.('a')?.getAttribute?.('href') || '';
+                const slugMatch = /\/in\/([^/?#]+)/i.exec(href);
+                if (!slugMatch?.[1] || /^(?:me|feed)$/i.test(slugMatch[1])) continue;
+                liSlug = slugMatch[1];
+                const cand = pickFirstLineValidName(el.innerText || el.textContent, liNoise);
+                if (cand) liName = cand;
+                break;
+              }
+              if (liSlug) break;
+            }
+            if (liSlug) break;
+          }
+
+          // 2. Embedded <code> / <script> JSON strictly anchored on logged-in Me / miniProfile
+          if (!liSlug || !liName) {
+            for (const root of roots) {
+              let dataNodes = [];
+              try {
+                dataNodes = root.querySelectorAll('code[id^="bpr-guid"], code, script:not([src])');
+              } catch {
+                continue;
+              }
+              for (const node of dataNodes) {
+                const raw = node.textContent || '';
+                if (!raw || raw.length > 800000) continue;
+                if (!raw.includes('com.linkedin.voyager.common.Me') && !raw.includes('"*miniProfile"') && !raw.includes('"plainId"')) {
+                  continue;
+                }
+                try {
+                  const json = JSON.parse(raw);
+                  const included = Array.isArray(json?.included) ? json.included : [];
+                  const meUrn =
+                    json?.data?.['*miniProfile'] ||
+                    json?.['*miniProfile'] ||
+                    (json?.data?.plainId ? included.find((x) => x?.$type === 'com.linkedin.voyager.identity.shared.MiniProfile')?.entityUrn : '');
+                  let meProfile = null;
+                  if (meUrn) {
+                    meProfile = included.find((x) => x && x.entityUrn === meUrn && x.publicIdentifier);
+                  }
+                  if (!meProfile && json?.data?.$type === 'com.linkedin.voyager.common.Me') {
+                    meProfile = included.find((x) => x && x.publicIdentifier && (x.firstName || x.lastName));
+                  }
+                  if (meProfile?.publicIdentifier && !/^(?:me|feed)$/i.test(meProfile.publicIdentifier)) {
+                    if (!liSlug) liSlug = String(meProfile.publicIdentifier).trim();
+                    const full = cleanText(`${meProfile.firstName || ''} ${meProfile.lastName || ''}`, 80);
+                    if (!liName && full && !isLikelyNoise(full, liNoise)) liName = full;
+                    break;
+                  }
+                } catch {
+                  // regex fallback inside strict Me block
+                  const m = /"publicIdentifier"\s*:\s*"([A-Za-z0-9._%-]{2,80})"/.exec(raw);
+                  if (m?.[1] && !/^(?:me|feed)$/i.test(m[1]) && raw.includes('com.linkedin.voyager.common.Me')) {
+                    if (!liSlug) liSlug = m[1];
+                    const fn = /"firstName"\s*:\s*"([^"]{1,60})"/.exec(raw)?.[1] || '';
+                    const ln = /"lastName"\s*:\s*"([^"]{1,60})"/.exec(raw)?.[1] || '';
+                    const full = cleanText(`${decodeJsonStr(fn)} ${decodeJsonStr(ln)}`, 80);
+                    if (!liName && full && !isLikelyNoise(full, liNoise)) liName = full;
+                    break;
+                  }
+                }
+              }
+              if (liSlug && liName) break;
             }
           }
-          const navPhoto = document.querySelector('img.global-nav__me-photo');
-          const navAlt = cleanText(navPhoto?.getAttribute('alt'), 80);
-          if (navAlt && !/^profile$/i.test(navAlt)) {
+
+          // 3. Global nav "Me" avatar photo alt text (works on /creator/grow/manage-content/posts/ & /feed/)
+          if (!liName) {
+            const photoSels = [
+              'img.global-nav__me-photo',
+              'img[class*="me-photo" i]',
+              'button.global-nav__primary-link-me-menu-trigger img[alt]',
+              'button[class*="me-menu" i] img[alt]',
+              'header img[class*="presence-entity__image" i][alt]',
+              'nav img[alt]',
+            ];
+            for (const sel of photoSels) {
+              for (const root of roots) {
+                let imgs = [];
+                try {
+                  imgs = root.querySelectorAll(sel);
+                } catch {
+                  continue;
+                }
+                for (const img of imgs) {
+                  const alt = liStripPhoto(img.getAttribute('alt') || '');
+                  if (alt && !isLikelyNoise(alt, liNoise)) {
+                    liName = alt;
+                    break;
+                  }
+                }
+                if (liName) break;
+              }
+              if (liName) break;
+            }
+          }
+
+          if (!liName) {
+            liName = pickTextFromSelectors(['.profile-card-name', '.feed-identity-module__actor-meta'], liNoise);
+          }
+
+          if (liSlug || liName) {
             return {
-              handle: navAlt,
-              displayName: navAlt,
-              profileUrl: '',
-              creatorUrl: isCreatorUrl(currentUrl)
-                ? currentUrl
-                : 'https://www.linkedin.com/creator/grow/manage-content/posts/',
+              handle: liSlug || liName,
+              displayName: liName || liSlug,
+              profileUrl: liSlug ? `https://www.linkedin.com/in/${liSlug}/` : '',
+              creatorUrl: isCreatorUrl(currentUrl) ? currentUrl : liCreatorDefault,
             };
           }
           break;
@@ -734,42 +887,118 @@
           const igReserved = /^(explore|reels|direct|accounts|p|reel|tv|stories|create|home|notifications|search|settings|about|legal|privacy|terms|developer|developers|directory|lite|api|web|emails|session|challenge|oauth|audio)$/i;
           const m = /^\/([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m && !igReserved.test(m[1])) {
-            const headerName = document.querySelector('header h1, header h2, header section span');
+            const headerName = pickTextFromSelectors(['header h1', 'header h2', 'header section span'], /^(?:instagram|profile|edit\s*profile|follow|message)$/i);
             return {
               handle: `@${m[1]}`,
-              displayName: cleanText(headerName?.textContent, 80) || m[1],
+              displayName: headerName || m[1],
               profileUrl: `https://www.instagram.com/${m[1]}/`,
               creatorUrl: `https://www.instagram.com/${m[1]}/`,
             };
           }
-          const navLinks = Array.from(document.querySelectorAll('nav a[href^="/"], aside a[href^="/"]'));
-          for (const link of navLinks) {
-            const href = link.getAttribute('href') || '';
-            const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
-            if (!lm || igReserved.test(lm[1])) continue;
-            const img = link.querySelector('img[alt]');
-            const hasProfileIcon = Boolean(link.querySelector('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"]'));
-            const lbl = cleanText(link.textContent || link.getAttribute('aria-label') || '', 40);
-            if (img || hasProfileIcon || /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl)) {
+
+          const parseIgAvatarAlt = (raw) => {
+            const alt = cleanText(raw || '', 120);
+            if (!alt) return '';
+            const patterns = [
+              /^([A-Za-z0-9._]{2,40})(?:'s\s+profile\s+picture|’s\s+profile\s+picture|的头像|的大頭貼|のプロフィール写真|님의\s*프로필\s*사진)/i,
+              /^(?:photo\s+de\s+profil\s+de|foto\s+del\s+perfil\s+de|profilbild\s+von|foto\s+profil)\s+([A-Za-z0-9._]{2,40})/i,
+            ];
+            for (const re of patterns) {
+              const am = re.exec(alt);
+              if (am?.[1] && !igReserved.test(am[1])) return am[1];
+            }
+            return '';
+          };
+
+          // 1. Nav / sidebar / role="navigation" profile link across all roots
+          for (const root of roots) {
+            const navLinks = root.querySelectorAll(
+              'nav a[href^="/"], aside a[href^="/"], [role="navigation"] a[href^="/"]'
+            );
+            for (const link of navLinks) {
+              const href = link.getAttribute('href') || '';
+              const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
+              if (!lm || igReserved.test(lm[1])) continue;
+              const img = link.querySelector('img');
+              const hasProfileIcon = Boolean(
+                link.querySelector('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"], svg[aria-label*="プロフィール"], svg[aria-label*="프로필"]')
+              );
+              const lbl = cleanText(link.textContent || link.getAttribute('aria-label') || '', 40);
+              if (
+                img ||
+                hasProfileIcon ||
+                /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl)
+              ) {
+                return {
+                  handle: `@${lm[1]}`,
+                  displayName: lm[1],
+                  profileUrl: `https://www.instagram.com/${lm[1]}/`,
+                  creatorUrl: `https://www.instagram.com/${lm[1]}/`,
+                };
+              }
+            }
+          }
+
+          // 2. Nav/header avatar img alt text (supports EN/ZH/FR/ES/DE/ID/JA/KO)
+          for (const root of roots) {
+            for (const img of root.querySelectorAll('nav img[alt], aside img[alt], [role="navigation"] img[alt], header img[alt]')) {
+              const handle = parseIgAvatarAlt(img.getAttribute('alt'));
+              if (handle) {
+                return {
+                  handle: `@${handle}`,
+                  displayName: handle,
+                  profileUrl: `https://www.instagram.com/${handle}/`,
+                  creatorUrl: `https://www.instagram.com/${handle}/`,
+                };
+              }
+            }
+          }
+
+          // 3. Embedded script JSON viewer object (zero cookie access)
+          const igScripts = getInlineScripts();
+          for (const raw of igScripts) {
+            if (!raw.includes('"viewer"') && !raw.includes('PolarisViewer') && !raw.includes('CurrentUserInitialData')) {
+              continue;
+            }
+            const vm = /"viewer"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+            const pm = /"PolarisViewer"[^"]{0,80}"data"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+            const slug = vm?.[1] || pm?.[1] || '';
+            if (slug && !igReserved.test(slug)) {
               return {
-                handle: `@${lm[1]}`,
-                displayName: lm[1],
-                profileUrl: `https://www.instagram.com/${lm[1]}/`,
-                creatorUrl: `https://www.instagram.com/${lm[1]}/`,
+                handle: `@${slug}`,
+                displayName: slug,
+                profileUrl: `https://www.instagram.com/${slug}/`,
+                creatorUrl: `https://www.instagram.com/${slug}/`,
               };
             }
           }
-          for (const img of document.querySelectorAll('nav img[alt], aside img[alt]')) {
-            const alt = cleanText(img.getAttribute('alt') || '', 120);
-            const am = /^([A-Za-z0-9._]{2,40})(?:'s\s+profile\s+picture|’s\s+profile\s+picture|的头像|的大頭貼)/i.exec(alt);
-            if (am && !igReserved.test(am[1])) {
-              return {
-                handle: `@${am[1]}`,
-                displayName: am[1],
-                profileUrl: `https://www.instagram.com/${am[1]}/`,
-                creatorUrl: `https://www.instagram.com/${am[1]}/`,
-              };
+
+          // 4. Same-origin logged-in web form data API (read-only, zero cookies read)
+          const igAppId = (() => {
+            for (const raw of igScripts) {
+              if (!raw.includes('appId')) continue;
+              const m = /"(?:X-IG-App-ID|appId)"\s*:\s*"(\d{10,20})"/.exec(raw);
+              if (m?.[1]) return m[1];
             }
+            return '936619743392459';
+          })();
+          const igFormData = await fetchJsonSafe('/api/v1/accounts/edit/web_form_data/', {
+            credentials: 'same-origin',
+            headers: {
+              'X-IG-App-ID': igAppId,
+              'X-Requested-With': 'XMLHttpRequest',
+              Accept: 'application/json',
+            },
+          });
+          const igApiUsername = String(igFormData?.form_data?.username || '').trim();
+          if (igApiUsername && /^[A-Za-z0-9._]{2,40}$/.test(igApiUsername) && !igReserved.test(igApiUsername)) {
+            const igApiName = cleanText(igFormData?.form_data?.first_name || '', 80);
+            return {
+              handle: `@${igApiUsername}`,
+              displayName: igApiName && !isLikelyNoise(igApiName) ? igApiName : igApiUsername,
+              profileUrl: `https://www.instagram.com/${igApiUsername}/`,
+              creatorUrl: `https://www.instagram.com/${igApiUsername}/`,
+            };
           }
           break;
         }
@@ -1069,7 +1298,27 @@
         }
         case 'douyin': {
           const dyReject =
-            /^(?:抖音|抖音创作者中心|抖音创作服务平台|创作者中心|创作服务平台|douyin|douyin\s*creator|巨量星图|抖\+|直播伴侣|主播中心|服务市场|功能实验室|粉丝画像|热点宝|随心推|小店|抖音电商|创作灵感|活动广场|任务中心|全部作品|管理作品|查看数据|数据总览|账号诊断)$/i;
+            /^(?:抖音|抖音创作者中心|抖音创作服务平台|抖音创作小助手|抖音小助手|创作小助手|创作者中心|创作服务平台|douyin|douyin\s*creator|巨量星图|抖\+|直播伴侣|主播中心|服务市场|功能实验室|粉丝画像|热点宝|随心推|小店|抖音电商|创作灵感|活动广场|任务中心|全部作品|管理作品|查看数据|数据总览|账号诊断|消息通知|系统通知|官方通知|违规提醒|账号状态)$/i;
+
+          // 0. Same-origin creator API (read-only, zero cookies read)
+          for (const apiPath of ['/web/api/media/user/info/', '/janus/douyin/creator/pc/user/info']) {
+            const dyData = await fetchJsonSafe(apiPath, { credentials: 'same-origin' });
+            const u = dyData?.user || dyData?.data?.user || dyData?.user_info || (dyData?.data?.nickname ? dyData.data : null);
+            if (u && typeof u === 'object') {
+              const apiName = cleanText(u.nickname || u.nick_name || '', 80);
+              const apiId = cleanText(u.unique_id || u.short_id || '', 40);
+              const apiSec = cleanText(u.sec_uid || u.sec_user_id || '', 120);
+              const validName = apiName && !isLikelyNoise(apiName, dyReject) ? apiName : '';
+              if (validName || apiId || apiSec) {
+                return {
+                  handle: apiId || validName || `dy_${apiSec.slice(0, 12)}`,
+                  displayName: validName || apiId || 'Douyin Creator',
+                  profileUrl: apiSec ? `https://www.douyin.com/user/${apiSec}` : '',
+                  creatorUrl: 'https://creator.douyin.com/creator-micro/content/manage',
+                };
+              }
+            }
+          }
 
           let secUid = '';
           for (const sel of [
@@ -1127,14 +1376,20 @@
             );
           }
 
-          // Check sibling text next to Semi UI avatar in creator header/profile card
+          // Check sibling text next to Semi UI avatar strictly inside header/sidebar/profile card (never notifications/messages)
           if (!name) {
             for (const root of roots) {
               for (const av of root.querySelectorAll('[class*="semi-avatar"]')) {
-                if (isHiddenEl(av)) continue;
+                if (isHiddenEl(av) || isExcludedAccountContainer(av)) continue;
+                if (av.closest?.('table, [role="dialog"], [role="list"], [class*="chat" i], [class*="im-" i], [class*="card-list" i], [class*="content-list" i], [class*="item-list" i]')) {
+                  continue;
+                }
+                if (!av.closest?.('header, nav, aside, [role="banner"], [class*="header" i], [class*="topbar" i], [class*="sidebar" i], [class*="user-info" i], [class*="userInfo"], [class*="profile" i], [class*="account" i]')) {
+                  continue;
+                }
                 const p = av.parentElement;
                 if (!p) continue;
-                if (cleanText(p.textContent, 180).length > 140) continue;
+                if (cleanText(p.textContent, 180).length > 100) continue;
                 const cand = pickFirstLineValidName(p.innerText || p.textContent, dyReject);
                 if (cand) {
                   name = cand;
@@ -1182,7 +1437,22 @@
         }
         case 'bilibili': {
           const biliReject =
-            /^(?:哔哩哔哩|bilibili|b站|b站创作中心|哔哩哔哩创作中心|创作中心|创作服务平台|互动视频|字幕管理|申诉管理|投稿管理|创作激励|花火平台|必剪|工房|小黑屋|创作权益|数据总览|内容分析|粉丝分析|热门活动|创作周报|任务中心|立即投稿|去投稿|上传视频|全部稿件|已发布|进行中|未通过|编辑资料|账号安全|消息中心|主站|番剧|直播|游戏中心|会员购|漫画|赛事|下载客户端|bili|硬核会员|年度大会员|月度大会员|百年大会员)$/i;
+            /^(?:哔哩哔哩|bilibili|b站|b站创作中心|哔哩哔哩创作中心|b站小助手|哔哩哔哩小助手|创作中心|创作服务平台|互动视频|视频管理|视频字幕管理|字幕管理|图文管理|专栏管理|音频管理|贴纸管理|必火推广|申诉管理|投稿管理|创作激励|花火平台|必剪|工房|小黑屋|创作权益|数据总览|内容分析|粉丝分析|热门活动|创作周报|任务中心|立即投稿|去投稿|上传视频|全部稿件|已发布|进行中|未通过|编辑资料|账号安全|消息中心|主站|番剧|直播|游戏中心|会员购|漫画|赛事|下载客户端|bili|硬核会员|年度大会员|月度大会员|百年大会员)$/i;
+
+          // 0. Authoritative read-only Bilibili nav API (zero cookies read)
+          const biliNav = await fetchJsonSafe('https://api.bilibili.com/x/web-interface/nav', {
+            credentials: 'include',
+          });
+          if (biliNav?.code === 0 && biliNav?.data?.isLogin && (biliNav.data.uname || biliNav.data.mid)) {
+            const apiUname = cleanText(biliNav.data.uname || '', 80);
+            const apiMid = String(biliNav.data.mid || '').trim();
+            return {
+              handle: apiUname || `uid_${apiMid}`,
+              displayName: apiUname || `B站 ${apiMid}`,
+              profileUrl: apiMid ? `https://space.bilibili.com/${apiMid}` : '',
+              creatorUrl: 'https://member.bilibili.com/platform/upload-manager/article',
+            };
+          }
 
           let uid = '';
           let name = '';
@@ -5326,7 +5596,7 @@
   } catch {
     window.__POSTROUTER_SYNC_MODE__ = undefined;
   }
-  const account = detectPageAccount(platform);
+  const account = await detectPageAccount(platform);
   if (syncMode === 'account_only') {
     return {
       ok: true,

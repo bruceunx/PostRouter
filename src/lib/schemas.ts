@@ -991,7 +991,7 @@ export const VARIANT_STATUS_TONE: Record<VariantStatus, string> = {
 };
 
 export const PLATFORM_SYNC_URLS: Record<Platform, string> = {
-  x: 'https://x.com/home',
+  x: 'https://x.com/compose/post',
   linkedin: 'https://www.linkedin.com/creator/grow/manage-content/posts/',
   facebook: 'https://www.facebook.com/me',
   instagram: 'https://www.instagram.com/',

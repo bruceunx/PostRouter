@@ -361,12 +361,19 @@ function reconcileDetectedAccounts(
       );
     }
     if (matchIdx < 0 && targetProfileNorm) {
+      const isSyntheticHandle = (h: string) => /^(?:uid_\d+|dy_[a-z0-9_-]+|xhs_[a-z0-9_-]+)$/i.test(h);
       matchIdx = nextAccounts.findIndex((a) => {
         if (a.platform !== item.platform) return false;
         const existingProf = normDistinctProfileUrl(a.profileUrl);
         if (!existingProf || existingProf !== targetProfileNorm) return false;
         const existingNormHandle = normHandle(a.handle);
-        return !existingNormHandle || !targetNormHandle || existingNormHandle === targetNormHandle;
+        return (
+          !existingNormHandle ||
+          !targetNormHandle ||
+          existingNormHandle === targetNormHandle ||
+          isSyntheticHandle(existingNormHandle) ||
+          isSyntheticHandle(targetNormHandle)
+        );
       });
     }
     if (matchIdx < 0 && cleanName) {

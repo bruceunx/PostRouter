@@ -282,35 +282,394 @@
     const origin = window.location.origin || '';
     const isCreatorUrl = (u) => /creator|studio|member\.bilibili|mp\.weixin/i.test(u);
     const currentUrl = window.location.href;
+    const roots = collectSyncRoots(document);
+
+    const GENERIC_NOISE_RE =
+      /^(?:home|profile|account|avatar|logo|menu|more|settings?|login|log\s*in|sign\s*in|sign\s*up|register|logout|log\s*out|help|feedback|notifications?|messages?|search|upload|publish|create|manage|content|posts?|analytics|dashboard|studio|creator|drafts?|comments?|edit|delete|all|view|open|close|cancel|confirm|save|next|back|loading|unknown|undefined|null|none|me|首页|主页|个人主页|个人中心|我的空间|我的|账号|账户|账号信息|账号管理|账号设置|头像|默认头像|用户头像|登录|注册|退出|退出登录|扫码登录|立即登录|未登录|已登录|消息|通知|私信|动态|评论|评论管理|互动管理|数据|数据中心|数据看板|内容|内容管理|作品|作品管理|稿件|稿件管理|图文管理|视频管理|笔记管理|投稿|发布|发布笔记|发布作品|发布视频|发布图文|高清发布|创作|创作中心|创作服务平台|成长中心|活动中心|创作学院|收益管理|变现管理|帮助|帮助中心|设置|搜索|全部|草稿|草稿箱|编辑|删除|更多|展开|收起|加载中|返回|确认|取消|保存|下载|客户端|认证|官方|VIP|大会员|正式会员|UP主|粉丝|关注|获赞|收藏|点赞|转发|分享|播放|阅读)$/i;
+
+    const decodeJsonStr = (raw) => {
+      if (!raw || typeof raw !== 'string') return '';
+      try {
+        return JSON.parse(`"${raw.replace(/[\r\n]/g, '')}"`);
+      } catch {
+        return raw
+          .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/\\\//g, '/')
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\');
+      }
+    };
+
+    const stripAvatarLabel = (raw) =>
+      cleanText(
+        String(raw || '')
+          .replace(/(?:的头像|用户头像|头像|['’]s\s*(?:avatar|profile\s*(?:picture|photo|image)?)|avatar|profile\s*(?:picture|photo|image)?)\s*$/i, '')
+          .replace(/^(?:avatar\s*(?:of|for)\s*)/i, ''),
+        80
+      );
+
+    const isLikelyNoise = (raw, extraRejectRe) => {
+      const s = cleanText(raw, 80);
+      if (!s || s.length < 1 || s.length > 60) return true;
+      if (/^[0-9\s.,+\-%万亿kKmMwW:/：·•|()（）\-_]+$/.test(s)) return true;
+      if (/^LV\s*\d+$/i.test(s)) return true;
+      if (/^(?:抖音号|小红书号|小红书账号|UID|Mid|ID)\s*[：:]/i.test(s)) return true;
+      if (GENERIC_NOISE_RE.test(s)) return true;
+      if (extraRejectRe && extraRejectRe.test(s)) return true;
+      return false;
+    };
+
+    const isHiddenEl = (el) => {
+      if (!el || el.nodeType !== 1) return true;
+      const tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE' || tag === 'META' || tag === 'LINK') {
+        return true;
+      }
+      if (el.hasAttribute?.('hidden')) return true;
+      try {
+        if (typeof window.getComputedStyle === 'function') {
+          const cs = window.getComputedStyle(el);
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return true;
+        }
+      } catch {
+        // ignore style checks on detached/shadow nodes
+      }
+      return false;
+    };
+
+    const pickFirstLineValidName = (raw, extraRejectRe) => {
+      const parts = String(raw || '')
+        .split(/[\r\n]+/)
+        .map((line) => cleanText(line, 80))
+        .filter(Boolean);
+      for (const line of parts) {
+        if (!isLikelyNoise(line, extraRejectRe)) return line;
+        // Handle compact inline strings like "Alice 抖音号：12345"
+        const trimmed = cleanText(
+          line.replace(/\s*(?:抖音号|小红书号|小红书账号|rednote\s*id|xhs\s*id|douyin\s*id|UID|Mid)\s*[：:].*$/i, ''),
+          80
+        );
+        if (trimmed && trimmed !== line && !isLikelyNoise(trimmed, extraRejectRe)) return trimmed;
+      }
+      return '';
+    };
+
+    const pickTextFromSelectors = (selectors, extraRejectRe) => {
+      for (const sel of selectors) {
+        for (const root of roots) {
+          let els = [];
+          try {
+            els = root.querySelectorAll(sel);
+          } catch {
+            continue;
+          }
+          for (const el of els) {
+            if (isHiddenEl(el)) continue;
+            const candidate = pickFirstLineValidName(el.innerText || el.textContent, extraRejectRe);
+            if (candidate) return candidate;
+            const attrCand = stripAvatarLabel(
+              el.getAttribute?.('title') || el.getAttribute?.('aria-label') || ''
+            );
+            if (attrCand && !isLikelyNoise(attrCand, extraRejectRe)) return attrCand;
+          }
+        }
+      }
+      return '';
+    };
+
+    const extractLabeledId = (labelRegex) => {
+      for (const root of roots) {
+        let els = [];
+        try {
+          els = root.querySelectorAll('span, p, div, a, li, small, em, strong');
+        } catch {
+          continue;
+        }
+        for (const el of els) {
+          if (isHiddenEl(el)) continue;
+          const txt = cleanText(el.textContent, 140);
+          if (!txt || txt.length > 120) continue;
+          if ((el.children?.length || 0) > 3) continue;
+          const m = labelRegex.exec(txt);
+          if (!m?.[1]) continue;
+          const hasMatchingChild = Array.from(el.children || []).some((ch) =>
+            labelRegex.test(cleanText(ch.textContent, 140))
+          );
+          if (hasMatchingChild) continue;
+          return { id: m[1].trim(), el };
+        }
+      }
+      return null;
+    };
+
+    const extractNameNearElement = (anchorEl, extraRejectRe, excludeId) => {
+      if (!anchorEl) return '';
+      const normExcl = String(excludeId || '').trim().toLowerCase();
+      let node = anchorEl.parentElement;
+      for (let depth = 0; depth < 3 && node; depth += 1, node = node.parentElement) {
+        const blockTxt = cleanText(node.textContent, 300);
+        if (blockTxt.length > 260) break;
+        const leaves = node.querySelectorAll('h1, h2, h3, h4, strong, b, span, a, p, div');
+        for (const leaf of leaves) {
+          if (leaf === anchorEl || anchorEl.contains(leaf) || isHiddenEl(leaf)) continue;
+          if ((leaf.children?.length || 0) > 1) continue;
+          const cand = pickFirstLineValidName(leaf.innerText || leaf.textContent, extraRejectRe);
+          if (!cand) continue;
+          if (normExcl && cand.toLowerCase() === normExcl) continue;
+          return cand;
+        }
+      }
+      return '';
+    };
+
+    const extractNameFromStatsCard = (extraRejectRe) => {
+      const statsRe = /(?:^|[\s·|])(?:粉丝|关注|获赞|收藏|投稿|播放|获赞与收藏)(?:[\s·|:：]*\d|$)/;
+      const pickCardName = (el) => {
+        const candEls = el.querySelectorAll('h1, h2, h3, h4, strong, b, [class*="name" i], [class*="nick" i], span, a, p, div');
+        for (const c of candEls) {
+          if (isHiddenEl(c) || (c.children?.length || 0) > 1) continue;
+          const raw = cleanText(c.innerText || c.textContent, 80);
+          if (!raw || statsRe.test(raw)) continue;
+          const cand = pickFirstLineValidName(raw, extraRejectRe);
+          if (cand && !statsRe.test(cand)) return cand;
+        }
+        return '';
+      };
+      for (const root of roots) {
+        let els = [];
+        try {
+          els = root.querySelectorAll('section, article, div, aside');
+        } catch {
+          continue;
+        }
+        for (const el of els) {
+          if (isHiddenEl(el)) continue;
+          const txt = cleanText(el.textContent, 320);
+          if (txt.length < 6 || txt.length > 260) continue;
+          if (!/粉丝/.test(txt) || !/(?:关注|获赞|收藏|投稿|播放)/.test(txt)) continue;
+          // Skip outer wrapper only if a smaller child also contains BOTH stats and a candidate name
+          const hasSmallerCard = Array.from(el.children || []).some((ch) => {
+            const ct = cleanText(ch.textContent, 320);
+            return /粉丝/.test(ct) && /(?:关注|获赞|收藏|投稿|播放)/.test(ct) && Boolean(pickCardName(ch));
+          });
+          if (hasSmallerCard) continue;
+          const cand = pickCardName(el);
+          if (cand) return cand;
+        }
+      }
+      return '';
+    };
+
+    const extractNameNearHeaderAvatar = (avatarHintRe, extraRejectRe) => {
+      const containerSel =
+        'header, nav, aside, [role="banner"], [role="navigation"], [class*="header" i], [class*="topbar" i], [class*="top-bar" i], [class*="navbar" i], [class*="nav-bar" i], [class*="sidebar" i], [class*="side-bar" i], [class*="user-info" i], [class*="userInfo"], [class*="account" i], [class*="personal" i]';
+      for (const root of roots) {
+        let containers = [];
+        try {
+          containers = root.querySelectorAll(containerSel);
+        } catch {
+          continue;
+        }
+        for (const box of containers) {
+          if (isHiddenEl(box)) continue;
+          let imgs = [];
+          try {
+            imgs = box.querySelectorAll('img');
+          } catch {
+            continue;
+          }
+          for (const img of imgs) {
+            if (isHiddenEl(img)) continue;
+            const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+            const cls = `${img.className || ''} ${img.parentElement?.className || ''}`;
+            const altRaw = img.getAttribute('alt') || '';
+            const looksAvatar =
+              avatarHintRe.test(src) ||
+              avatarHintRe.test(cls) ||
+              /头像|avatar/i.test(altRaw);
+            if (!looksAvatar) continue;
+            const altCand = stripAvatarLabel(altRaw);
+            if (altCand && !isLikelyNoise(altCand, extraRejectRe)) return altCand;
+            const parentLabel = stripAvatarLabel(
+              img.parentElement?.getAttribute?.('title') ||
+              img.parentElement?.getAttribute?.('aria-label') ||
+              img.closest?.('a, button')?.getAttribute?.('title') ||
+              img.closest?.('a, button')?.getAttribute?.('aria-label') ||
+              ''
+            );
+            if (parentLabel && !isLikelyNoise(parentLabel, extraRejectRe)) return parentLabel;
+            let p = img.parentElement;
+            for (let depth = 0; depth < 2 && p; depth += 1, p = p.parentElement) {
+              if (cleanText(p.textContent, 160).length > 120) break;
+              const cand = pickFirstLineValidName(p.innerText || p.textContent, extraRejectRe);
+              if (cand) return cand;
+            }
+          }
+        }
+      }
+      return '';
+    };
+
+    const getInlineScripts = () => {
+      const chunks = [];
+      let total = 0;
+      for (const root of roots) {
+        let scripts = [];
+        try {
+          scripts = root.querySelectorAll('script:not([src])');
+        } catch {
+          continue;
+        }
+        for (const s of scripts) {
+          const type = (s.getAttribute('type') || '').toLowerCase();
+          if (type && type !== 'text/javascript' && type !== 'application/javascript' && type !== 'application/json') {
+            continue;
+          }
+          const txt = s.textContent || '';
+          if (!txt || txt.length > 600000) continue;
+          chunks.push(txt);
+          total += txt.length;
+          if (total > 1500000) return chunks;
+        }
+      }
+      return chunks;
+    };
+
+    const extractJsonFieldNearAnchor = (scripts, anchorRe, valueRe, windowLen = 700) => {
+      for (const txt of scripts) {
+        anchorRe.lastIndex = 0;
+        let am;
+        while ((am = anchorRe.exec(txt)) !== null) {
+          const slice = txt.slice(am.index, Math.min(txt.length, am.index + windowLen));
+          const vm = valueRe.exec(slice);
+          if (vm?.[1]) {
+            const val = decodeJsonStr(vm[1]).trim();
+            if (val) return val;
+          }
+          if (!anchorRe.global) break;
+        }
+      }
+      return '';
+    };
+
+    const parseJsonScript = (id) => {
+      for (const root of roots) {
+        const el = root.getElementById ? root.getElementById(id) : root.querySelector?.(`#${id}`);
+        if (!el || !el.textContent) continue;
+        try {
+          return JSON.parse(el.textContent);
+        } catch {
+          // ignore malformed script JSON
+        }
+      }
+      return null;
+    };
+
+    const X_RESERVED = /^(home|explore|notifications|messages|bookmarks|settings|compose|search|i|intent|tos|privacy|login|signup|logout|hashtag|lists|communities|jobs|premium)$/i;
+
     try {
       switch (platform) {
         case 'x': {
-          const m = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(path);
-          if (m && !/^(home|explore|notifications|messages|bookmarks|settings|compose|search|i)$/i.test(m[1])) {
-            const nameEl = document.querySelector('[data-testid="UserName"] span');
-            return {
-              handle: `@${m[1]}`,
-              displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}`,
-              profileUrl: `https://x.com/${m[1]}`,
-              creatorUrl: `https://x.com/${m[1]}`,
-            };
+          // Never infer the user's X account from window.location.pathname — always inspect
+          // logged-in navigation, account switcher, or composer UI instead.
+          let slug = '';
+          let displayCandidate = '';
+
+          for (const root of roots) {
+            const profileLinks = root.querySelectorAll(
+              'a[data-testid="AppTabBar_Profile_Link"], a[data-testid="DashButton_ProfileIcon_Link"]'
+            );
+            for (const link of profileLinks) {
+              const href = link.getAttribute('href') || '';
+              const lm = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(href);
+              if (lm?.[1] && !X_RESERVED.test(lm[1])) {
+                slug = lm[1];
+                break;
+              }
+            }
+            if (slug) break;
           }
-          const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
-          const profileHref = profileLink?.getAttribute('href') || '';
-          const hrefMatch = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(profileHref);
-          const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-          const switcherText = cleanText(switcher?.textContent, 160);
-          const atMatch = /@([A-Za-z0-9_]{1,30})/.exec(switcherText);
-          const slug = hrefMatch?.[1] || atMatch?.[1];
+
+          for (const root of roots) {
+            const switcher = root.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+            if (!switcher) continue;
+            const avatarEl = switcher.querySelector('[data-testid^="UserAvatar-Container-"]');
+            const avatarId = avatarEl?.getAttribute('data-testid') || '';
+            const am = /^UserAvatar-Container-([A-Za-z0-9_]{1,30})$/.exec(avatarId);
+            if (!slug && am?.[1] && am[1].toLowerCase() !== 'unknown' && !X_RESERVED.test(am[1])) {
+              slug = am[1];
+            }
+            const rawSwitcher = `${switcher.innerText || switcher.textContent || ''}`;
+            const atMatch = /@([A-Za-z0-9_]{1,30})/.exec(rawSwitcher);
+            if (!slug && atMatch?.[1] && !X_RESERVED.test(atMatch[1])) {
+              slug = atMatch[1];
+            }
+            if (slug) {
+              const nameCandidate = rawSwitcher
+                .split(/[\r\n]+/)
+                .map((s) => cleanText(s, 80))
+                .find((s) => s && !/^@/.test(s) && !new RegExp(`^@${slug}$`, 'i').test(s) && !/^(account\s*menu|more|账号菜单|更多)$/i.test(s));
+              if (nameCandidate) {
+                displayCandidate = cleanText(
+                  nameCandidate.replace(new RegExp(`\\s*@${slug}.*$`, 'i'), ''),
+                  80
+                );
+              }
+              break;
+            }
+          }
+
+          // Create / compose page fallback (works on /compose/post even when the left rail is collapsed)
+          if (!slug) {
+            for (const root of roots) {
+              const composerInputs = root.querySelectorAll(
+                '[data-testid="tweetTextarea_0"], [data-testid="tweetTextarea_0RichTextInputContainer"], [data-testid="tweetButton"]'
+              );
+              for (const inputEl of composerInputs) {
+                if (inputEl.closest?.('article[data-testid="tweet"]')) continue;
+                let container = inputEl.parentElement;
+                for (let depth = 0; depth < 8 && container; depth += 1, container = container.parentElement) {
+                  if (container.querySelector?.('article[data-testid="tweet"]')) break;
+                  const avatarEl = container.querySelector?.('[data-testid^="UserAvatar-Container-"]');
+                  if (avatarEl) {
+                    const tid = avatarEl.getAttribute('data-testid') || '';
+                    const am = /^UserAvatar-Container-([A-Za-z0-9_]{1,30})$/.exec(tid);
+                    if (am?.[1] && am[1].toLowerCase() !== 'unknown' && !X_RESERVED.test(am[1])) {
+                      slug = am[1];
+                      break;
+                    }
+                  }
+                  if (container.getAttribute?.('role') === 'dialog' || container.tagName === 'FORM') break;
+                }
+                if (slug) break;
+              }
+              if (slug) break;
+            }
+          }
+
+          // Mobile drawer/header profile link fallback
+          if (!slug) {
+            for (const root of roots) {
+              const links = root.querySelectorAll('header a[href^="/"], nav a[href^="/"]');
+              for (const a of links) {
+                const label = a.getAttribute('aria-label') || '';
+                if (!/^(?:profile|个人资料|个人主页)$/i.test(label.trim())) continue;
+                const lm = /^\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(a.getAttribute('href') || '');
+                if (lm?.[1] && !X_RESERVED.test(lm[1])) {
+                  slug = lm[1];
+                  break;
+                }
+              }
+              if (slug) break;
+            }
+          }
+
           if (slug) {
-            const displayCandidate = switcherText
-              ? switcherText.replace(new RegExp(`@${slug}.*$`, 'i'), '').trim()
-              : '';
             return {
               handle: `@${slug}`,
               displayName: displayCandidate || `@${slug}`,
               profileUrl: `https://x.com/${slug}`,
-              creatorUrl: `https://x.com/${slug}`,
+              creatorUrl: 'https://x.com/compose/post',
             };
           }
           break;
@@ -400,25 +759,164 @@
           break;
         }
         case 'tiktok': {
+          const ttReject =
+            /^(?:tiktok|tiktok\s*studio|creator\s*(?:center|portal|academy)|back\s*to\s*tiktok|for\s*you|following|explore|live|friends|manage\s*posts?|inspirations?|返回\s*tiktok|tiktok\s*创作者中心|创作者中心)$/i;
           const m = /^\/@([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m) {
-            const nameEl = document.querySelector('[data-e2e="user-subtitle"], h1, h2');
+            const nameCand = pickTextFromSelectors(
+              ['[data-e2e="user-subtitle"]', '[data-e2e="user-title"]', 'h1', 'h2'],
+              ttReject
+            );
             return {
               handle: `@${m[1]}`,
-              displayName: cleanText(nameEl?.textContent, 80) || `@${m[1]}`,
+              displayName: nameCand || `@${m[1]}`,
               profileUrl: `https://www.tiktok.com/@${m[1]}`,
               creatorUrl: isCreatorUrl(currentUrl) ? currentUrl : 'https://www.tiktok.com/tiktokstudio/content',
             };
           }
-          const studioNameEl = document.querySelector(
-            '[data-e2e="profile-icon"], [class*="UserName"], [class*="userName"], [class*="nickname"]'
-          );
-          const studioName = cleanText(studioNameEl?.textContent, 80);
-          if (studioName) {
+
+          let handleSlug = '';
+          let displayName = '';
+
+          // 1. Safe rehydration JSON strictly from logged-in app-context user object
+          const uni = parseJsonScript('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+          const appUser = uni?.__DEFAULT_SCOPE__?.['webapp.app-context']?.user;
+          if (appUser && typeof appUser === 'object') {
+            if (typeof appUser.uniqueId === 'string' && appUser.uniqueId.trim()) {
+              handleSlug = appUser.uniqueId.trim().replace(/^@+/, '');
+            }
+            const nn = appUser.nickName || appUser.nickname;
+            if (typeof nn === 'string' && !isLikelyNoise(nn, ttReject)) {
+              displayName = cleanText(nn, 80);
+            }
+          }
+
+          if (!handleSlug) {
+            const sigi = parseJsonScript('SIGI_STATE');
+            const sigiUser = sigi?.AppContext?.appContext?.user;
+            if (sigiUser && typeof sigiUser === 'object') {
+              if (typeof sigiUser.uniqueId === 'string' && sigiUser.uniqueId.trim()) {
+                handleSlug = sigiUser.uniqueId.trim().replace(/^@+/, '');
+              }
+              const nn = sigiUser.nickName || sigiUser.nickname;
+              if (!displayName && typeof nn === 'string' && !isLikelyNoise(nn, ttReject)) {
+                displayName = cleanText(nn, 80);
+              }
+            }
+          }
+
+          // 2. Nav/header/sidebar profile links & profile-icon attributes (never stop on empty icon text)
+          if (!handleSlug) {
+            const linkSels = [
+              'header a[href*="/@"]',
+              'nav a[href*="/@"]',
+              'aside a[href*="/@"]',
+              '[class*="header" i] a[href*="/@"]',
+              '[class*="sidebar" i] a[href*="/@"]',
+              '[class*="nav" i] a[href*="/@"]',
+              '[data-e2e="nav-profile"]',
+              '[data-e2e="profile-icon"] a[href*="/@"]',
+              'a[href*="/@"]',
+            ];
+            for (const sel of linkSels) {
+              for (const root of roots) {
+                let els = [];
+                try {
+                  els = root.querySelectorAll(sel);
+                } catch {
+                  continue;
+                }
+                for (const el of els) {
+                  const href = el.getAttribute?.('href') || '';
+                  const hm = /\/@([A-Za-z0-9._]{2,40})(?:\/|$|\?)/.exec(href);
+                  if (hm?.[1]) {
+                    handleSlug = hm[1];
+                    const txt = pickFirstLineValidName(el.innerText || el.textContent, ttReject);
+                    if (!displayName && txt) displayName = txt.replace(/^@/, '');
+                    break;
+                  }
+                }
+                if (handleSlug) break;
+              }
+              if (handleSlug) break;
+            }
+          }
+
+          // 3. Check [data-e2e="profile-icon"] attributes / nested img alt / sibling text
+          if (!displayName) {
+            for (const root of roots) {
+              for (const icon of root.querySelectorAll('[data-e2e="profile-icon"], [data-e2e="nav-profile"]')) {
+                const img = icon.querySelector?.('img[alt]');
+                const alt = stripAvatarLabel(
+                  img?.getAttribute('alt') || icon.getAttribute('aria-label') || icon.getAttribute('title') || ''
+                );
+                if (alt && !isLikelyNoise(alt, ttReject)) {
+                  displayName = alt;
+                  break;
+                }
+                const txt = pickFirstLineValidName(icon.innerText || icon.textContent, ttReject);
+                if (txt) {
+                  displayName = txt;
+                  break;
+                }
+              }
+              if (displayName) break;
+            }
+          }
+
+          // 4. Multi-element studio selectors across all roots
+          if (!displayName) {
+            displayName = pickTextFromSelectors(
+              [
+                '[data-e2e="user-subtitle"]',
+                '[class*="HeaderUser" i] [class*="name" i]',
+                '[class*="UserName" i]',
+                '[class*="user-name" i]',
+                '[class*="nickname" i]',
+                '[class*="uniqueId" i]',
+                '[class*="unique-id" i]',
+                '[class*="account-name" i]',
+                '[class*="profile-name" i]',
+              ],
+              ttReject
+            );
+          }
+
+          if (!displayName) {
+            displayName = extractNameNearHeaderAvatar(/tiktokcdn|avatar|profile|header/i, ttReject);
+          }
+
+          // 5. Inline script fallback anchored on app-context / user objects
+          if (!handleSlug || !displayName) {
+            const scripts = getInlineScripts();
+            if (!handleSlug) {
+              handleSlug = extractJsonFieldNearAnchor(
+                scripts,
+                /"(?:app-context|userInfo|currentUser|loggedInUser)"\s*:/g,
+                /"uniqueId"\s*:\s*"([A-Za-z0-9._]{2,40})"/
+              );
+            }
+            if (!displayName) {
+              const jn = extractJsonFieldNearAnchor(
+                scripts,
+                /"(?:app-context|userInfo|currentUser|loggedInUser)"\s*:/g,
+                /"nick[Nn]ame"\s*:\s*"([^"]{1,80})"/
+              );
+              if (jn && !isLikelyNoise(jn, ttReject)) displayName = cleanText(jn, 80);
+            }
+          }
+
+          if (!handleSlug && displayName && /^@[A-Za-z0-9._]{2,40}$/.test(displayName)) {
+            handleSlug = displayName.slice(1);
+          }
+
+          if (handleSlug || displayName) {
+            const cleanHandle = handleSlug ? `@${handleSlug}` : displayName.startsWith('@') ? displayName : `@${displayName}`;
+            const safeProfile = handleSlug ? `https://www.tiktok.com/@${handleSlug}` : '';
             return {
-              handle: studioName.startsWith('@') ? studioName : `@${studioName}`,
-              displayName: studioName.replace(/^@/, ''),
-              profileUrl: '',
+              handle: cleanHandle,
+              displayName: (displayName || handleSlug || cleanHandle).replace(/^@/, ''),
+              profileUrl: safeProfile,
               creatorUrl: 'https://www.tiktok.com/tiktokstudio/content',
             };
           }
@@ -448,58 +946,354 @@
           break;
         }
         case 'xiaohongshu': {
-          const nameEl = document.querySelector(
-            '.user-name, .nick-name, .nickname, .account-name, .name-box, [class*="user-name"], [class*="userName"], [class*="nickname"]'
+          const xhsReject =
+            /^(?:小红书|小红书创作服务平台|小红书创作平台|创作服务平台|rednote|xhs|creator\s*center|note\s*manager|publish\s*note|全部笔记|粉丝数据|灵感中心|创作者学院|活动中心|品牌合作|蒲公英|薯条|直播管理|店铺管理|商品管理|专业号|开通专业号|个人认证|实名认证|千帆|小清单)$/i;
+          const isRednote = /rednote\.com$/i.test(window.location.hostname);
+          const xhsWebOrigin = isRednote ? 'https://www.rednote.com' : 'https://www.xiaohongshu.com';
+          const xhsCreatorOrigin = isRednote ? 'https://creator.rednote.com' : 'https://creator.xiaohongshu.com';
+
+          let userId = '';
+          const pathUid = /^\/user\/profile\/([a-f0-9]{12,32}|[A-Za-z0-9_-]{6,40})(?:\/|$)/i.exec(path);
+          if (pathUid?.[1]) userId = pathUid[1];
+
+          if (!userId) {
+            for (const sel of [
+              'header a[href*="/user/profile/"]',
+              'nav a[href*="/user/profile/"]',
+              'aside a[href*="/user/profile/"]',
+              '[class*="user" i] a[href*="/user/profile/"]',
+              '[class*="account" i] a[href*="/user/profile/"]',
+              'a[href*="/user/profile/"]',
+            ]) {
+              for (const root of roots) {
+                const links = root.querySelectorAll(sel);
+                for (const a of links) {
+                  const lm = /\/user\/profile\/([a-f0-9]{12,32}|[A-Za-z0-9_-]{6,40})/i.exec(a.getAttribute('href') || '');
+                  if (lm?.[1]) {
+                    userId = lm[1];
+                    break;
+                  }
+                }
+                if (userId) break;
+              }
+              if (userId) break;
+            }
+          }
+
+          const labeledRedId = extractLabeledId(
+            /(?:小红书号|小红书账号|rednote\s*id|xhs\s*id)\s*[：:]\s*([A-Za-z0-9._-]{2,40})/i
           );
-          const name = cleanText(nameEl?.textContent, 80);
-          if (name) {
+          let redId = labeledRedId?.id || '';
+          let name = labeledRedId ? extractNameNearElement(labeledRedId.el, xhsReject, redId) : '';
+
+          if (!name) {
+            name = pickTextFromSelectors(
+              [
+                '.user-name',
+                '.user_name',
+                '.nick-name',
+                '.nickname',
+                '.account-name',
+                '.name-box .name',
+                '.name-box',
+                '.info-part .user-name',
+                '.user-info .name',
+                '.base-info .name',
+                '.personal .name',
+                '.account-wrapper .name',
+                '.header-right [class*="name" i]',
+                '[class*="account-name" i]',
+                '[class*="accountName"]',
+                '[class*="user-name" i]',
+                '[class*="userName"]',
+                '[class*="nick-name" i]',
+                '[class*="nickname" i]',
+                '[class*="name-box" i]',
+                '[class*="user-info" i] [class*="name" i]',
+                '[class*="userInfo"] [class*="name" i]',
+                '[class*="account-info" i] [class*="name" i]',
+                '[class*="personal" i] [class*="name" i]',
+                '[class*="header" i] [class*="name" i]',
+              ],
+              xhsReject
+            );
+          }
+
+          if (!name) {
+            name = extractNameNearHeaderAvatar(/xhscdn|d-avatar|avatar|head|personal|user/i, xhsReject);
+          }
+
+          if (!name) {
+            name = extractNameFromStatsCard(xhsReject);
+          }
+
+          if (!name || !redId || !userId) {
+            const scripts = getInlineScripts();
+            const anchorRe = /"(?:userInfo|personalInfo|loginUser|userPageData|basicInfo)"\s*:/g;
+            if (!name) {
+              const jn = extractJsonFieldNearAnchor(scripts, anchorRe, /"(?:nickname|userName)"\s*:\s*"([^"]{1,80})"/);
+              if (jn && !isLikelyNoise(jn, xhsReject)) name = cleanText(jn, 80);
+            }
+            if (!redId) {
+              redId = extractJsonFieldNearAnchor(scripts, anchorRe, /"redId"\s*:\s*"([A-Za-z0-9._-]{2,40})"/);
+            }
+            if (!userId) {
+              userId = extractJsonFieldNearAnchor(scripts, anchorRe, /"userId"\s*:\s*"([a-f0-9]{12,32})"/);
+            }
+          }
+
+          if (name || redId || userId) {
             return {
-              handle: name,
-              displayName: name,
-              profileUrl: origin,
-              creatorUrl: `${origin}/new/note-manager`,
+              handle: redId || name || `xhs_${userId.slice(0, 12)}`,
+              displayName: name || redId || `小红书 ${userId.slice(0, 8)}`,
+              profileUrl: userId ? `${xhsWebOrigin}/user/profile/${userId}` : '',
+              creatorUrl: `${xhsCreatorOrigin}/new/note-manager`,
             };
           }
           break;
         }
         case 'douyin': {
-          const nameEl = document.querySelector(
-            '.user-name, .nick-name, .nickname, .account-name, [class*="header-user"], [class*="user-name"], [class*="nickname"], [class*="avatar-name"]'
+          const dyReject =
+            /^(?:抖音|抖音创作者中心|抖音创作服务平台|创作者中心|创作服务平台|douyin|douyin\s*creator|巨量星图|抖\+|直播伴侣|主播中心|服务市场|功能实验室|粉丝画像|热点宝|随心推|小店|抖音电商|创作灵感|活动广场|任务中心|全部作品|管理作品|查看数据|数据总览|账号诊断)$/i;
+
+          let secUid = '';
+          for (const sel of [
+            'header a[href*="douyin.com/user/"]',
+            'nav a[href*="douyin.com/user/"]',
+            'aside a[href*="douyin.com/user/"]',
+            '[class*="user" i] a[href*="douyin.com/user/"]',
+            'a[href*="douyin.com/user/"]',
+          ]) {
+            for (const root of roots) {
+              for (const a of root.querySelectorAll(sel)) {
+                const lm = /douyin\.com\/user\/([A-Za-z0-9_-]{8,120})/.exec(a.getAttribute('href') || '');
+                if (lm?.[1] && lm[1].toLowerCase() !== 'self') {
+                  secUid = lm[1];
+                  break;
+                }
+              }
+              if (secUid) break;
+            }
+            if (secUid) break;
+          }
+
+          const labeledDyId = extractLabeledId(
+            /(?:抖音号|douyin\s*id)\s*[：:]\s*([A-Za-z0-9._-]{2,40})/i
           );
-          const name = cleanText(nameEl?.textContent, 80);
-          if (name) {
+          let douyinId = labeledDyId?.id || '';
+          let name = labeledDyId ? extractNameNearElement(labeledDyId.el, dyReject, douyinId) : '';
+
+          if (!name) {
+            name = pickTextFromSelectors(
+              [
+                '[data-e2e="header-user"]',
+                '[class*="header-user" i]',
+                '[class*="name-_"]',
+                '[class*="container-name" i]',
+                '.user-name',
+                '.user_name',
+                '.nick-name',
+                '.nickname',
+                '.account-name',
+                '.avatar-name',
+                '[class*="user-name" i]',
+                '[class*="userName"]',
+                '[class*="nick-name" i]',
+                '[class*="nickname" i]',
+                '[class*="account-name" i]',
+                '[class*="accountName"]',
+                '[class*="avatar-name" i]',
+                '[class*="author-name" i]',
+                '[class*="user-info" i] [class*="name" i]',
+                '[class*="userInfo"] [class*="name" i]',
+                '[class*="header" i] [class*="name" i]',
+              ],
+              dyReject
+            );
+          }
+
+          // Check sibling text next to Semi UI avatar in creator header/profile card
+          if (!name) {
+            for (const root of roots) {
+              for (const av of root.querySelectorAll('[class*="semi-avatar"]')) {
+                if (isHiddenEl(av)) continue;
+                const p = av.parentElement;
+                if (!p) continue;
+                if (cleanText(p.textContent, 180).length > 140) continue;
+                const cand = pickFirstLineValidName(p.innerText || p.textContent, dyReject);
+                if (cand) {
+                  name = cand;
+                  break;
+                }
+              }
+              if (name) break;
+            }
+          }
+
+          if (!name) {
+            name = extractNameNearHeaderAvatar(/douyinpic|bytedance|byteimg|semi-avatar|avatar|head|creator|user/i, dyReject);
+          }
+
+          if (!name) {
+            name = extractNameFromStatsCard(dyReject);
+          }
+
+          if (!name || !douyinId || !secUid) {
+            const scripts = getInlineScripts();
+            const anchorRe = /"(?:userInfo|loginUser|user_info|creatorInfo|mediaUser|userData|account)"\s*:/g;
+            if (!name) {
+              const jn = extractJsonFieldNearAnchor(scripts, anchorRe, /"nickname"\s*:\s*"([^"]{1,80})"/);
+              if (jn && !isLikelyNoise(jn, dyReject)) name = cleanText(jn, 80);
+            }
+            if (!douyinId) {
+              douyinId =
+                extractJsonFieldNearAnchor(scripts, anchorRe, /"unique_id"\s*:\s*"([A-Za-z0-9._-]{2,40})"/) ||
+                extractJsonFieldNearAnchor(scripts, anchorRe, /"short_id"\s*:\s*"([A-Za-z0-9._-]{2,40})"/);
+            }
+            if (!secUid) {
+              secUid = extractJsonFieldNearAnchor(scripts, anchorRe, /"sec_uid"\s*:\s*"([A-Za-z0-9_-]{8,120})"/);
+            }
+          }
+
+          if (name || douyinId || secUid) {
             return {
-              handle: name,
-              displayName: name,
-              profileUrl: origin,
+              handle: douyinId || name || `dy_${secUid.slice(0, 12)}`,
+              displayName: name || douyinId || 'Douyin Creator',
+              profileUrl: secUid ? `https://www.douyin.com/user/${secUid}` : '',
               creatorUrl: 'https://creator.douyin.com/creator-micro/content/manage',
             };
           }
           break;
         }
         case 'bilibili': {
-          const nameEl = document.querySelector(
-            '.user-name, .nick-name, .nickname, .header-user-name, .cc-nav-wrp .name, [class*="user-name"], [class*="nickname"]'
-          );
-          const spaceLink = document.querySelector('a[href*="space.bilibili.com/"]');
-          const spaceHref = spaceLink?.getAttribute('href') || '';
-          const uidMatch = /space\.bilibili\.com\/(\d+)/.exec(spaceHref);
-          const name = cleanText(nameEl?.textContent, 80);
-          if (name || uidMatch?.[1]) {
+          const biliReject =
+            /^(?:哔哩哔哩|bilibili|b站|b站创作中心|哔哩哔哩创作中心|创作中心|创作服务平台|互动视频|字幕管理|申诉管理|投稿管理|创作激励|花火平台|必剪|工房|小黑屋|创作权益|数据总览|内容分析|粉丝分析|热门活动|创作周报|任务中心|立即投稿|去投稿|上传视频|全部稿件|已发布|进行中|未通过|编辑资料|账号安全|消息中心|主站|番剧|直播|游戏中心|会员购|漫画|赛事|下载客户端|bili|硬核会员|年度大会员|月度大会员|百年大会员)$/i;
+
+          let uid = '';
+          let name = '';
+          let spaceLinkEl = null;
+
+          // 1. Prefer space.bilibili.com/<uid> links inside header/nav/sidebar/user containers
+          const spaceSelectors = [
+            'header a[href*="space.bilibili.com/"]',
+            'nav a[href*="space.bilibili.com/"]',
+            'aside a[href*="space.bilibili.com/"]',
+            '[class*="header" i] a[href*="space.bilibili.com/"]',
+            '[class*="cc-nav" i] a[href*="space.bilibili.com/"]',
+            '[class*="nav" i] a[href*="space.bilibili.com/"]',
+            '[class*="user" i] a[href*="space.bilibili.com/"]',
+            'a[href*="space.bilibili.com/"]',
+          ];
+          for (const sel of spaceSelectors) {
+            for (const root of roots) {
+              for (const a of root.querySelectorAll(sel)) {
+                const href = a.getAttribute('href') || a.getAttribute('data-href') || '';
+                const lm = /space\.bilibili\.com\/(\d{2,16})/.exec(href);
+                if (!lm?.[1]) continue;
+                uid = lm[1];
+                spaceLinkEl = a;
+                if (!name) {
+                  const linkText = pickFirstLineValidName(a.innerText || a.textContent, biliReject);
+                  const imgAlt = stripAvatarLabel(
+                    a.querySelector?.('img')?.getAttribute('alt') ||
+                    a.getAttribute('title') ||
+                    a.getAttribute('aria-label') ||
+                    ''
+                  );
+                  if (linkText) name = linkText;
+                  else if (imgAlt && !isLikelyNoise(imgAlt, biliReject)) name = imgAlt;
+                }
+                break;
+              }
+              if (uid) break;
+            }
+            if (uid) break;
+          }
+
+          if (!name && spaceLinkEl) {
+            name = extractNameNearElement(spaceLinkEl, biliReject, uid);
+          }
+
+          if (!uid) {
+            const labeledUid = extractLabeledId(/(?:UID|Mid)\s*[：:]\s*(\d{3,16})/i);
+            if (labeledUid?.id) {
+              uid = labeledUid.id;
+              if (!name) name = extractNameNearElement(labeledUid.el, biliReject, uid);
+            }
+          }
+
+          if (!name) {
+            name = pickTextFromSelectors(
+              [
+                '.header-user-name',
+                '.cc-nav-wrp .name',
+                '.bcc-header [class*="name" i]',
+                '.header-entry-mini [class*="name" i]',
+                '.home-head .name',
+                '.creator-info .name',
+                '.user-info .name',
+                '.user-name',
+                '.user_name',
+                '.nick-name',
+                '.nickname',
+                '.uname',
+                '[class*="header-user" i]',
+                '[class*="user-name" i]',
+                '[class*="userName"]',
+                '[class*="nick-name" i]',
+                '[class*="nickname" i]',
+                '[class*="uname" i]',
+                '[class*="home-head" i] [class*="name" i]',
+                '[class*="user-info" i] [class*="name" i]',
+                '[class*="header" i] [class*="name" i]',
+              ],
+              biliReject
+            );
+          }
+
+          if (!name) {
+            name = extractNameNearHeaderAvatar(/hdslb\.com\/bfs\/face|bili-avatar|mini-avatar|header-avatar|avatar|face/i, biliReject);
+          }
+
+          if (!name) {
+            name = extractNameFromStatsCard(biliReject);
+          }
+
+          if (!name || !uid) {
+            const scripts = getInlineScripts();
+            const anchorRe = /"(?:isLogin|userInfo|loginUser|member|account|nav|profile)"\s*:/g;
+            if (!name) {
+              const jn =
+                extractJsonFieldNearAnchor(scripts, anchorRe, /"uname"\s*:\s*"([^"]{1,80})"/) ||
+                extractJsonFieldNearAnchor(scripts, anchorRe, /"nickname"\s*:\s*"([^"]{1,80})"/);
+              if (jn && !isLikelyNoise(jn, biliReject)) name = cleanText(jn, 80);
+            }
+            if (!uid) {
+              uid = extractJsonFieldNearAnchor(scripts, anchorRe, /"mid"\s*:\s*(\d{3,16})/);
+            }
+          }
+
+          if (name || uid) {
             return {
-              handle: name || `uid_${uidMatch[1]}`,
-              displayName: name || `B站 ${uidMatch[1]}`,
-              profileUrl: uidMatch?.[1] ? `https://space.bilibili.com/${uidMatch[1]}` : '',
+              handle: name || `uid_${uid}`,
+              displayName: name || `B站 ${uid}`,
+              profileUrl: uid ? `https://space.bilibili.com/${uid}` : '',
               creatorUrl: 'https://member.bilibili.com/platform/upload-manager/article',
             };
           }
           break;
         }
         case 'wechat_mp': {
-          const nameEl = document.querySelector(
-            '.weui-desktop-account__nickname, .weui-desktop-account__name, .account_info .nickname, [class*="account__nickname"], [class*="nickname"]'
+          const name = pickTextFromSelectors(
+            [
+              '.weui-desktop-account__nickname',
+              '.weui-desktop-account__name',
+              '.account_info .nickname',
+              '[class*="account__nickname"]',
+              '[class*="nickname"]',
+            ],
+            /^(?:微信公众平台|公众号|服务号|订阅号)$/i
           );
-          const name = cleanText(nameEl?.textContent, 80);
           if (name) {
             return {
               handle: name,

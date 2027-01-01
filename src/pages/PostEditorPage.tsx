@@ -236,6 +236,10 @@ export function PostEditorPage({
   const [mediaPickerType, setMediaPickerType] = useState<'all' | 'image' | 'video'>('all');
   const [previewAsset, setPreviewAsset] = useState<ServerMediaAsset | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+  const mediaDragDepthRef = useRef(0);
+  const [isDraggingPickerMedia, setIsDraggingPickerMedia] = useState(false);
+  const pickerDragDepthRef = useRef(0);
   const mediaUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [showHtmlPreview, setShowHtmlPreview] = useState(false);
   const [serverMedia, setServerMedia] = useState<ServerMediaAsset[]>([]);
@@ -975,11 +979,31 @@ export function PostEditorPage({
     (p) => !existingPost.variants.some((v) => v.platform === p)
   );
 
-  const handleUploadAndAttach = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeVariant) return;
+  const isSupportedMediaFile = (file: File) => {
+    const mime = (file.type || '').toLowerCase();
+    if (mime.startsWith('image/') || mime.startsWith('video/')) return true;
+    return /\.(png|jpe?g|webp|gif|avif|bmp|svg|mp4|webm|mov|m4v|avi|mkv)$/i.test(file.name);
+  };
+
+  const handleUploadAndAttach = async (files: FileList | File[] | null) => {
+    if (!files || !activeVariant) return;
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    const accepted = list.filter(isSupportedMediaFile);
+    const rejectedCount = list.length - accepted.length;
+    if (rejectedCount > 0) {
+      notify(
+        lang === 'zh'
+          ? `已忽略 ${rejectedCount} 个不支持的文件（仅支持图片和视频）`
+          : `Skipped ${rejectedCount} unsupported file${rejectedCount === 1 ? '' : 's'} (images and videos only)`,
+        'error'
+      );
+    }
+    if (accepted.length === 0) return;
+
     setUploadingMedia(true);
     const addedIds: string[] = [];
-    for (const file of Array.from(files)) {
+    for (const file of accepted) {
       const res = await uploadMediaFile(file);
       if (res.ok && res.asset) {
         const uploaded = res.asset;
@@ -1003,6 +1027,81 @@ export function PostEditorPage({
         'success'
       );
     }
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types || []).includes('Files');
+
+  const handleMediaDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    mediaDragDepthRef.current += 1;
+    setIsDraggingMedia(true);
+  };
+
+  const handleMediaDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = uploadingMedia ? 'none' : 'copy';
+    if (!isDraggingMedia) setIsDraggingMedia(true);
+  };
+
+  const handleMediaDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    mediaDragDepthRef.current = Math.max(0, mediaDragDepthRef.current - 1);
+    if (mediaDragDepthRef.current === 0) {
+      setIsDraggingMedia(false);
+    }
+  };
+
+  const handleMediaDrop = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    mediaDragDepthRef.current = 0;
+    setIsDraggingMedia(false);
+    if (uploadingMedia) return;
+    void handleUploadAndAttach(e.dataTransfer.files);
+  };
+
+  const handlePickerDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pickerDragDepthRef.current += 1;
+    setIsDraggingPickerMedia(true);
+  };
+
+  const handlePickerDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = uploadingMedia ? 'none' : 'copy';
+    if (!isDraggingPickerMedia) setIsDraggingPickerMedia(true);
+  };
+
+  const handlePickerDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pickerDragDepthRef.current = Math.max(0, pickerDragDepthRef.current - 1);
+    if (pickerDragDepthRef.current === 0) {
+      setIsDraggingPickerMedia(false);
+    }
+  };
+
+  const handlePickerDrop = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pickerDragDepthRef.current = 0;
+    setIsDraggingPickerMedia(false);
+    if (uploadingMedia) return;
+    void handleUploadAndAttach(e.dataTransfer.files);
   };
 
   const dispatchToExtension = (rawToken: string) => {
@@ -2341,25 +2440,94 @@ export function PostEditorPage({
                   />
 
                   {attachedMediaAssets.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#D8D5CF] bg-[#FAFAFA] px-3.5 py-3 text-xs text-[#71717A] dark:border-[#3F3F46] dark:bg-[#121215]/60 dark:text-[#A1A1AA]">
-                      <span>
-                        {lang === 'zh'
-                          ? '当前未关联任何图片或视频素材'
-                          : 'No media attached to this variant yet'}
-                      </span>
+                    <div
+                      role="button"
+                      tabIndex={uploadingMedia ? -1 : 0}
+                      aria-disabled={uploadingMedia}
+                      onClick={() => {
+                        if (!uploadingMedia) mediaUploadInputRef.current?.click();
+                      }}
+                      onKeyDown={(e) => {
+                        if (uploadingMedia) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          mediaUploadInputRef.current?.click();
+                        }
+                      }}
+                      onDragEnter={handleMediaDragEnter}
+                      onDragOver={handleMediaDragOver}
+                      onDragLeave={handleMediaDragLeave}
+                      onDrop={handleMediaDrop}
+                      className={cn(
+                        'group flex flex-col items-center justify-between gap-2.5 rounded-lg border border-dashed px-4 py-4 text-center transition-colors sm:flex-row sm:text-left',
+                        uploadingMedia
+                          ? 'cursor-wait border-[#F6A082] bg-[#FDF1EC]/60 dark:border-[#B03E1E] dark:bg-[#431A0F]/20'
+                          : isDraggingMedia
+                            ? 'cursor-copy border-[#D95833] bg-[#FDF1EC] dark:border-[#F07C56] dark:bg-[#431A0F]/30'
+                            : 'cursor-pointer border-[#D8D5CF] bg-[#FAFAFA] hover:border-[#C94B26] hover:bg-[#FDF1EC]/30 dark:border-[#3F3F46] dark:bg-[#121215]/60 dark:hover:border-[#F07C56] dark:hover:bg-[#27272A]/60'
+                      )}
+                    >
+                      <div className="flex flex-col items-center gap-2.5 sm:flex-row">
+                        <div
+                          className={cn(
+                            'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors',
+                            uploadingMedia || isDraggingMedia
+                              ? 'bg-[#FDF1EC] text-[#C94B26] dark:bg-[#431A0F]/50 dark:text-[#F6A082]'
+                              : 'bg-[#F0EEEA] text-[#52525B] group-hover:bg-[#FDF1EC] group-hover:text-[#B03E1E] dark:bg-[#27272A] dark:text-[#A1A1AA] dark:group-hover:bg-[#431A0F]/40 dark:group-hover:text-[#F6A082]'
+                          )}
+                        >
+                          {uploadingMedia ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Upload className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-xs font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                            {uploadingMedia
+                              ? t.media.dropzoneUploading
+                              : isDraggingMedia
+                                ? t.media.dropzoneActiveTitle
+                                : t.media.dropzoneTitle}
+                          </div>
+                          <div className="mt-0.5 text-[11.5px] text-[#71717A] dark:text-[#A1A1AA]">
+                            {lang === 'zh'
+                              ? '支持拖拽图片或视频直接上传并关联'
+                              : 'Images & videos — drop here to upload and attach'}
+                          </div>
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setMediaPickerType('all');
                           setMediaPickerOpen(true);
                         }}
-                        className="font-medium text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
+                        className="shrink-0 text-xs font-medium text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
                       >
                         {lang === 'zh' ? '从素材库选择' : 'Browse media library'}
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div
+                      onDragEnter={handleMediaDragEnter}
+                      onDragOver={handleMediaDragOver}
+                      onDragLeave={handleMediaDragLeave}
+                      onDrop={handleMediaDrop}
+                      className={cn(
+                        'relative space-y-2.5 rounded-lg transition-all',
+                        isDraggingMedia &&
+                          'ring-2 ring-dashed ring-[#D95833] bg-[#FDF1EC]/50 p-2 dark:ring-[#F07C56] dark:bg-[#431A0F]/20'
+                      )}
+                    >
+                      {isDraggingMedia && (
+                        <div className="pointer-events-none flex items-center justify-center gap-2 rounded-md border border-dashed border-[#D95833] bg-[#FDF1EC]/90 px-3 py-2 text-xs font-medium text-[#B03E1E] dark:border-[#F07C56] dark:bg-[#431A0F]/50 dark:text-[#F6A082]">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{t.media.dropzoneActiveTitle}</span>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       {attachedMediaAssets.map((asset) => {
                         const isExternal = Boolean(asset.externalUrl && asset.externalProvider);
                         const alreadyInBody = Boolean(
@@ -2522,6 +2690,31 @@ export function PostEditorPage({
                           </div>
                         );
                       })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={uploadingMedia}
+                        onClick={() => mediaUploadInputRef.current?.click()}
+                        className={cn(
+                          'flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs transition-colors',
+                          uploadingMedia
+                            ? 'cursor-wait border-[#F6A082] bg-[#FDF1EC]/50 text-[#B03E1E] dark:border-[#B03E1E] dark:bg-[#431A0F]/20 dark:text-[#F6A082]'
+                            : 'cursor-pointer border-[#D8D5CF] bg-[#FAFAFA] text-[#71717A] hover:border-[#C94B26] hover:bg-[#FDF1EC]/30 hover:text-[#18181B] dark:border-[#3F3F46] dark:bg-[#121215]/50 dark:text-[#A1A1AA] dark:hover:border-[#F07C56] dark:hover:text-[#F4F4F5]'
+                        )}
+                      >
+                        {uploadingMedia ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {uploadingMedia
+                            ? t.media.dropzoneUploading
+                            : lang === 'zh'
+                              ? '拖拽更多图片/视频到此处，或点击上传'
+                              : 'Drag & drop more images or videos here, or click to upload'}
+                        </span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -2649,7 +2842,11 @@ export function PostEditorPage({
       {/* Media Library Picker Modal */}
       <Modal
         open={mediaPickerOpen}
-        onClose={() => setMediaPickerOpen(false)}
+        onClose={() => {
+          pickerDragDepthRef.current = 0;
+          setIsDraggingPickerMedia(false);
+          setMediaPickerOpen(false);
+        }}
         title={lang === 'zh' ? '选择关联素材' : 'Choose Media Attachments'}
         description={
           lang === 'zh'
@@ -2659,7 +2856,13 @@ export function PostEditorPage({
         wide
       >
         {activeVariant && (
-          <div className="space-y-4">
+          <div
+            className="space-y-4"
+            onDragEnter={handlePickerDragEnter}
+            onDragOver={handlePickerDragOver}
+            onDragLeave={handlePickerDragLeave}
+            onDrop={handlePickerDrop}
+          >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A] dark:text-[#71717A]" />
@@ -2724,6 +2927,59 @@ export function PostEditorPage({
                   )}
                   {lang === 'zh' ? '上传' : 'Upload'}
                 </Button>
+              </div>
+            </div>
+
+            <div
+              role="button"
+              tabIndex={uploadingMedia ? -1 : 0}
+              aria-disabled={uploadingMedia}
+              onClick={() => {
+                if (!uploadingMedia) mediaUploadInputRef.current?.click();
+              }}
+              onKeyDown={(e) => {
+                if (uploadingMedia) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  mediaUploadInputRef.current?.click();
+                }
+              }}
+              className={cn(
+                'group flex items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-3 text-center transition-colors',
+                uploadingMedia
+                  ? 'cursor-wait border-[#F6A082] bg-[#FDF1EC]/60 dark:border-[#B03E1E] dark:bg-[#431A0F]/20'
+                  : isDraggingPickerMedia
+                    ? 'cursor-copy border-[#D95833] bg-[#FDF1EC] dark:border-[#F07C56] dark:bg-[#431A0F]/30'
+                    : 'cursor-pointer border-[#D8D5CF] bg-[#FAFAFA] hover:border-[#C94B26] hover:bg-[#FDF1EC]/30 dark:border-[#3F3F46] dark:bg-[#121215]/60 dark:hover:border-[#F07C56] dark:hover:bg-[#27272A]/60'
+              )}
+            >
+              <div
+                className={cn(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors',
+                  uploadingMedia || isDraggingPickerMedia
+                    ? 'bg-[#FDF1EC] text-[#C94B26] dark:bg-[#431A0F]/50 dark:text-[#F6A082]'
+                    : 'bg-[#F0EEEA] text-[#52525B] group-hover:bg-[#FDF1EC] group-hover:text-[#B03E1E] dark:bg-[#27272A] dark:text-[#A1A1AA] dark:group-hover:bg-[#431A0F]/40 dark:group-hover:text-[#F6A082]'
+                )}
+              >
+                {uploadingMedia ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+              </div>
+              <div className="text-left">
+                <div className="text-xs font-medium text-[#18181B] dark:text-[#F4F4F5]">
+                  {uploadingMedia
+                    ? t.media.dropzoneUploading
+                    : isDraggingPickerMedia
+                      ? t.media.dropzoneActiveTitle
+                      : t.media.dropzoneTitle}
+                </div>
+                <div className="text-[11.5px] text-[#71717A] dark:text-[#A1A1AA]">
+                  {lang === 'zh'
+                    ? '支持图片和视频文件，松开后自动上传并关联到当前版本'
+                    : 'Images and videos — dropped files upload and attach to this variant'}
+                </div>
               </div>
             </div>
 

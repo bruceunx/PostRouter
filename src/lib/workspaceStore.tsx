@@ -84,15 +84,21 @@ function normalizeWorkspaceState(
     ...post,
     variants: safeArray<PostVariant>(post.variants)
       .filter((v) => typeof v.platform === 'string' && validPlatforms.has(v.platform))
-      .map((v) => ({
-        ...v,
-        mediaAssetIds: Array.isArray(v.mediaAssetIds)
-          ? v.mediaAssetIds.filter((id): id is string => typeof id === 'string')
-          : [],
-        hashtags: Array.isArray(v.hashtags)
-          ? v.hashtags.filter((tag): tag is string => typeof tag === 'string')
-          : [],
-      })),
+      .map((v) => {
+        const cleanPublishedUrl = typeof v.publishedUrl === 'string' && v.publishedUrl.trim() ? v.publishedUrl.trim() : null;
+        return {
+          ...v,
+          publishedUrl: cleanPublishedUrl,
+          status: cleanPublishedUrl && v.status !== 'skipped' ? 'published' : v.status,
+          publishedAt: cleanPublishedUrl ? (v.publishedAt ?? v.updatedAt ?? new Date().toISOString()) : v.publishedAt,
+          mediaAssetIds: Array.isArray(v.mediaAssetIds)
+            ? v.mediaAssetIds.filter((id): id is string => typeof id === 'string')
+            : [],
+          hashtags: Array.isArray(v.hashtags)
+            ? v.hashtags.filter((tag): tag is string => typeof tag === 'string')
+            : [],
+        };
+      }),
   }));
 
   const modeRaw = raw.mode;
@@ -916,9 +922,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               : {
                   ...p,
                   updatedAt: now,
-                  variants: p.variants.map((v) =>
-                    v.id === variantId ? { ...v, ...patch, updatedAt: now } : v
-                  ),
+                  variants: p.variants.map((v) => {
+                    if (v.id !== variantId) return v;
+                    const merged = { ...v, ...patch, updatedAt: now };
+                    const hasPubUrl = typeof merged.publishedUrl === 'string' && merged.publishedUrl.trim().length > 0;
+                    if (hasPubUrl && merged.status !== 'skipped' && patch.publishedUrl !== null) {
+                      return {
+                        ...merged,
+                        publishedUrl: merged.publishedUrl!.trim(),
+                        status: 'published' as const,
+                        publishedAt: merged.publishedAt ?? now,
+                      };
+                    }
+                    return merged;
+                  }),
                 }
           ),
         }));
@@ -986,13 +1003,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               updatedAt: now,
               variants: p.variants.map((v) => {
                 if (v.id !== variantId) return v;
+                const resolvedPubUrl = publishedUrl !== undefined ? publishedUrl : v.publishedUrl;
+                const hasPubUrl = typeof resolvedPubUrl === 'string' && resolvedPubUrl.trim().length > 0;
+                const resolvedStatus =
+                  hasPubUrl && v.status !== 'skipped' && (nextStatus === undefined || nextStatus !== 'draft')
+                    ? 'published'
+                    : (nextStatus ?? (eventType === 'url_captured' ? 'published' : v.status));
                 return {
                   ...v,
-                  status: nextStatus ?? (eventType === 'url_captured' ? 'published' : v.status),
+                  status: resolvedStatus,
                   openedAt: eventType === 'intent_opened' || eventType === 'fill_started' ? now : v.openedAt,
                   filledAt: eventType === 'fill_succeeded' ? now : v.filledAt,
-                  publishedAt: isPublishedEvent ? (v.publishedAt ?? now) : v.publishedAt,
-                  publishedUrl: publishedUrl !== undefined ? publishedUrl : v.publishedUrl,
+                  publishedAt:
+                    isPublishedEvent || (hasPubUrl && resolvedStatus === 'published')
+                      ? (v.publishedAt ?? now)
+                      : v.publishedAt,
+                  publishedUrl: hasPubUrl ? resolvedPubUrl!.trim() : (publishedUrl !== undefined ? publishedUrl : v.publishedUrl),
                   lastError: eventType === 'fill_fallback' ? note : eventType === 'fill_succeeded' || eventType === 'url_captured' ? null : v.lastError,
                   updatedAt: now,
                 };

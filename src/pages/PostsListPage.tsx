@@ -24,9 +24,13 @@ import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const col = createColumnHelper<MasterPost>();
 
+function isVariantLive(v: MasterPost['variants'][number]): boolean {
+  return v.status === 'published' || Boolean(v.publishedUrl?.trim());
+}
+
 function isPostFullyPublished(post: MasterPost): boolean {
   if (post.status === 'archived') return false;
-  return post.variants.length > 0 && post.variants.every((v) => v.status === 'published');
+  return post.variants.length > 0 && post.variants.every(isVariantLive);
 }
 
 function getDerivedPostStatus(
@@ -38,7 +42,7 @@ function getDerivedPostStatus(
     return { label: t.common.archived, className: 'text-[#71717A] dark:text-[#71717A]' };
   }
   const variants = post.variants;
-  const published = variants.filter((v) => v.status === 'published').length;
+  const published = variants.filter(isVariantLive).length;
   if (isPostFullyPublished(post)) {
     return { label: t.variantStatus.published, className: 'text-[#15803D] dark:text-[#4ADE80]' };
   }
@@ -174,7 +178,7 @@ export function PostsListPage() {
         header: t.posts.colProgress,
         cell: (info) => {
           const variants = info.row.original.variants;
-          const published = variants.filter((v) => v.status === 'published').length;
+          const published = variants.filter(isVariantLive).length;
           const pendingAi = variants.filter(
             (v) => v.aiDisclosureRequired && !v.aiDisclosureConfirmed
           ).length;

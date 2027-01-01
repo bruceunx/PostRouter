@@ -215,7 +215,12 @@
 
   function buildFullText(payload) {
     const parts = [];
-    if (payload.platform !== 'x' && payload.title && payload.title.trim()) {
+    if (
+      payload.platform !== 'x' &&
+      payload.platform !== 'wechat_mp' &&
+      payload.title &&
+      payload.title.trim()
+    ) {
       parts.push(payload.title.trim());
     }
     if (payload.body && payload.body.trim()) {
@@ -1174,34 +1179,52 @@
 
   function isWechatNonBodyField(el) {
     if (!el) return true;
-    if (el.id === 'title' || el.id === 'author') return true;
-    if (el.closest('#title, #author, .title_editor, .appmsg_title, .js_title_main, .js_author_main')) {
+    if (el.id === 'title' || el.id === 'author' || el.id === 'js_digest') return true;
+    if (
+      el.closest?.(
+        '#title, #author, #js_digest, #title_wrp, #js_title_place, .title_editor, .title-editor__input, .appmsg_title, .js_title_main, .js_author_main, [class*="title-editor" i], [class*="title_editor" i], [class*="js_title" i], [class*="title_input" i], [class*="author_editor" i], [class*="digest" i]'
+      )
+    ) {
       return true;
     }
-    const placeholder = String(el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '');
-    if (placeholder.includes('标题') || placeholder.includes('作者')) return true;
+    const placeholder = String(
+      el.getAttribute?.('placeholder') ||
+        el.getAttribute?.('data-placeholder') ||
+        el.getAttribute?.('aria-label') ||
+        ''
+    );
+    if (/标题|作者|摘要|title|author|digest/i.test(placeholder)) return true;
+    const parentText = (el.parentElement?.textContent || '').replace(/\s+/g, ' ').trim();
+    if (parentText.length > 0 && parentText.length <= 50 && /请在这里输入标题|请输入标题|请输入作者|选填.*摘要/.test(parentText)) {
+      return true;
+    }
     return false;
   }
 
   function findWechatBodyEditor(selectors) {
     const candidates = [
       ...(Array.isArray(selectors) ? selectors : []),
-      'div.ProseMirror[contenteditable="true"]',
+      '#js_editor_area div.ProseMirror[contenteditable="true"]',
+      '.js_editor_area div.ProseMirror[contenteditable="true"]',
+      '.edui-editor div.ProseMirror[contenteditable="true"]',
       'div.edui-body-container[contenteditable="true"]',
       'div.rich_media_content[contenteditable="true"]',
+      'div.ProseMirror[contenteditable="true"]',
       'div[role="textbox"][contenteditable="true"]',
       'div[contenteditable="true"]',
     ];
     for (const sel of candidates) {
       if (typeof sel !== 'string' || !sel.trim()) continue;
-      try {
-        for (const el of document.querySelectorAll(sel)) {
-          if (!isVisible(el)) continue;
-          if (isWechatNonBodyField(el)) continue;
-          return resolveEditable(el);
+      for (const root of collectDeepRoots(document)) {
+        try {
+          for (const el of root.querySelectorAll(sel)) {
+            if (!isVisible(el)) continue;
+            if (isWechatNonBodyField(el)) continue;
+            return resolveEditable(el);
+          }
+        } catch {
+          // ignore invalid selector
         }
-      } catch {
-        // ignore invalid selector
       }
     }
     return null;
@@ -1419,36 +1442,82 @@
     return fillContentEditable(el, cleanPlain);
   }
 
+  function isWechatExcludedTitleEl(el) {
+    if (!el || el.closest?.('#postrouter-fill-banner')) return true;
+    if (el.id === 'author' || el.id === 'js_digest') return true;
+    if (
+      el.closest?.(
+        '#author, .js_author_main, #js_digest, .edui-body-container, .rich_media_content, [class*="author_editor" i], [class*="digest" i]'
+      )
+    ) {
+      return true;
+    }
+    const ph = String(
+      el.getAttribute?.('placeholder') ||
+        el.getAttribute?.('data-placeholder') ||
+        el.getAttribute?.('aria-label') ||
+        el.getAttribute?.('name') ||
+        ''
+    );
+    if (/作者|摘要|搜索|author|digest|search|subtitle|original/i.test(ph)) return true;
+    return false;
+  }
+
   function findWechatTitleInput(selectors) {
     const candidates = [
       ...(Array.isArray(selectors) ? selectors : []),
+      '.title-editor__input .ProseMirror',
+      '.title-editor__input [contenteditable="true"]',
+      '.title-editor__input textarea',
+      '.title-editor__input input',
+      '[class*="title-editor" i] .ProseMirror',
+      '[class*="title-editor" i] [contenteditable="true"]',
+      '[class*="title-editor" i] textarea',
+      '[class*="title-editor" i] input',
+      '[class*="title_editor" i] .ProseMirror',
+      '[class*="title_editor" i] [contenteditable="true"]',
+      '#js_title_main .ProseMirror',
+      '.js_title_main .ProseMirror',
+      '#js_title_main [contenteditable="true"]',
+      '.js_title_main [contenteditable="true"]',
+      '#js_title_main textarea',
+      '#js_title_main input',
+      '.js_title_main textarea',
+      '.js_title_main input',
       'textarea#title',
       'input#title',
       'div#title[contenteditable="true"]',
-      '#js_title_main [contenteditable="true"]',
-      '.js_title_main [contenteditable="true"]',
-      '.js_title_main textarea',
-      '.js_title_main input',
+      '#title_wrp [contenteditable="true"]',
+      '#title_wrp textarea',
+      '#title_wrp input',
+      '#js_title_place [contenteditable="true"]',
       '.title_editor [contenteditable="true"]',
       '.title_editor textarea',
       '.title_editor input',
       '.appmsg_title [contenteditable="true"]',
       '.appmsg_title textarea',
       '.appmsg_title input',
+      '[class*="js_title" i] [contenteditable="true"]',
+      '[class*="js_title" i] textarea',
+      '[class*="js_title" i] input',
       'textarea[name="title"]',
       'input[name="title"]',
       '#title_input',
       'textarea[placeholder*="请在这里输入标题"]',
       'input[placeholder*="请在这里输入标题"]',
       '[data-placeholder*="请在这里输入标题"][contenteditable="true"]',
+      'textarea[placeholder*="请输入标题"]',
+      'input[placeholder*="请输入标题"]',
+      '[data-placeholder*="请输入标题"][contenteditable="true"]',
       'textarea[placeholder*="标题"]',
       'input[placeholder*="标题"]',
       '[data-placeholder*="标题"][contenteditable="true"]',
       'div[aria-label*="标题"][contenteditable="true"]',
     ];
+    const roots = collectDeepRoots(document);
     for (const sel of candidates) {
       if (typeof sel !== 'string' || !sel.trim()) continue;
-      for (const root of collectDeepRoots(document)) {
+      for (const root of roots) {
         let els = [];
         try {
           els = root.querySelectorAll(sel);
@@ -1456,17 +1525,44 @@
           continue;
         }
         for (const el of els) {
-          if (!el || el.closest?.('#postrouter-fill-banner')) continue;
-          if (el.id === 'author' || el.id === 'js_digest' || el.closest?.('#author, .js_author_main, #js_digest')) {
-            continue;
-          }
-          const ph = String(
-            el.getAttribute?.('placeholder') || el.getAttribute?.('data-placeholder') || el.getAttribute?.('aria-label') || ''
-          );
-          if (/作者|摘要|author|digest/i.test(ph)) continue;
+          if (isWechatExcludedTitleEl(el)) continue;
           if (isVisible(el) || (el.parentElement && isVisible(el.parentElement))) {
             return resolveEditable(el);
           }
+        }
+      }
+    }
+
+    // Heuristic fallback: locate editable whose own attributes OR small sibling placeholder says "请在这里输入标题"
+    for (const root of roots) {
+      let editables = [];
+      try {
+        editables = root.querySelectorAll(
+          'textarea, input[type="text"], input:not([type]), [contenteditable="true"], [contenteditable=""]'
+        );
+      } catch {
+        continue;
+      }
+      for (const el of editables) {
+        if (isWechatExcludedTitleEl(el)) continue;
+        if (!isVisible(el) && !(el.parentElement && isVisible(el.parentElement))) continue;
+        const meta = [
+          el.id,
+          el.getAttribute?.('name'),
+          el.getAttribute?.('placeholder'),
+          el.getAttribute?.('data-placeholder'),
+          el.getAttribute?.('aria-label'),
+          typeof el.className === 'string' ? el.className : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        if (/(?:请在这里输入标题|请输入标题|title[-_]?editor|js_title|\btitle\b)/i.test(meta)) {
+          return resolveEditable(el);
+        }
+        const wrapper = el.parentElement?.parentElement || el.parentElement;
+        const wText = (wrapper?.textContent || '').replace(/\s+/g, ' ').trim();
+        if (wText.length > 0 && wText.length <= 60 && /(?:请在这里输入标题|请输入标题)/.test(wText)) {
+          return resolveEditable(el);
         }
       }
     }
@@ -1483,8 +1579,91 @@
     return null;
   }
 
+  async function fillWechatTitle(el, rawTitle) {
+    const clean = String(rawTitle || '').replace(/[\r\n]+/g, ' ').trim();
+    if (!el || !clean) return false;
+    const minLen = Math.min(2, clean.length);
+    const getVal = () => {
+      const raw =
+        el.tagName === 'TEXTAREA' || el.tagName === 'INPUT'
+          ? el.value || ''
+          : el.innerText || el.textContent || '';
+      const trimmed = String(raw).trim();
+      if (/^(?:请在这里输入标题|请输入标题)$/.test(trimmed)) return '';
+      return trimmed;
+    };
+
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      try {
+        el.focus();
+      } catch {
+        // ignore
+      }
+      fillInputValue(el, clean);
+      for (const evName of ['compositionend', 'keydown', 'keyup', 'change', 'blur']) {
+        try {
+          el.dispatchEvent(new Event(evName, { bubbles: true }));
+        } catch {
+          // ignore
+        }
+      }
+      await sleep(150);
+      return getVal().length >= minLen;
+    }
+
+    // ProseMirror / contenteditable title editor
+    const doc = el.ownerDocument || document;
+    try {
+      placeCaretInEditor(el);
+      await sleep(120);
+      doc.execCommand('selectAll', false);
+      doc.execCommand('delete', false);
+      doc.execCommand('insertText', false, clean);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('keyup', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(200);
+      if (getVal().length >= minLen) {
+        el.dispatchEvent(new Event('blur', { bubbles: true }));
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+
+    try {
+      const filled = await fillContentEditable(el, clean);
+      await sleep(150);
+      if (filled || getVal().length >= minLen) {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('keyup', { bubbles: true }));
+        el.dispatchEvent(new Event('blur', { bubbles: true }));
+        return getVal().length >= minLen || filled;
+      }
+    } catch {
+      // ignore
+    }
+
+    return getVal().length >= minLen;
+  }
+
+  function isWechatBodyFileInput(inp) {
+    if (!inp) return true;
+    return Boolean(
+      inp.closest?.('.edui-body-container, .rich_media_content, .ProseMirror, #edui_fixedlayer, #postrouter-fill-banner')
+    );
+  }
+
   function findWechatCoverFileInput() {
+    // Strictly ordered: in-page image dialog first -> dedicated cover area -> popover menu
     const coverSelectors = [
+      '.js_imagedialog input[type="file"][accept*="image"]',
+      '.js_imagedialog input.webuploader-element-invisible[type="file"]',
+      '.js_imagedialog input[type="file"]',
+      '.weui-desktop-dialog input[type="file"][accept*="image"]',
+      '.weui-desktop-dialog input.webuploader-element-invisible[type="file"]',
+      '.weui-desktop-dialog input[type="file"]',
+      '.js_cover_dialog input[type="file"]',
       '#js_cover_area input[type="file"]',
       '.js_cover_area input[type="file"]',
       '.js_cover_btn_area input[type="file"]',
@@ -1492,18 +1671,18 @@
       '.js_cover_preview_new input[type="file"]',
       '.select-cover__btn input[type="file"]',
       '.cover_upload input[type="file"]',
-      '.weui-desktop-popover input[type="file"][accept*="image"]',
-      '.js_imagedialog input[type="file"]',
-      '.weui-desktop-dialog input[type="file"][accept*="image"]',
-      'input.weui-desktop-upload__input[type="file"]',
+      '[id*="cover" i] input[type="file"][accept*="image"]',
       '[id*="cover" i] input[type="file"]',
       '[class*="cover" i] input[type="file"][accept*="image"]',
       '[class*="cover" i] input[type="file"]',
       '[class*="thumb" i] input[type="file"][accept*="image"]',
       'input[type="file"][name*="cover" i]',
+      '.weui-desktop-popover input[type="file"][accept*="image"]',
+      '.weui-desktop-popover input[type="file"]',
     ];
+    const roots = collectDeepRoots(document);
     for (const sel of coverSelectors) {
-      for (const root of collectDeepRoots(document)) {
+      for (const root of roots) {
         let inputs = [];
         try {
           inputs = root.querySelectorAll(sel);
@@ -1511,26 +1690,40 @@
           continue;
         }
         for (const inp of inputs) {
-          if (inp && inp.type === 'file') return inp;
+          if (inp && inp.type === 'file' && !isWechatBodyFileInput(inp)) return inp;
         }
       }
     }
     return null;
   }
 
+  function hoverElement(el) {
+    for (const type of ['pointerenter', 'mouseenter', 'mouseover']) {
+      try {
+        el.dispatchEvent(new MouseEvent(type, { bubbles: type === 'mouseover', cancelable: true }));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   function triggerWechatCoverPicker() {
     const triggerSelectors = [
+      '#js_cover_area .select-cover__btn',
+      '.js_cover_area .select-cover__btn',
       '.js_cover_btn_area',
       '#js_cover_area .js_cover_btn_area',
-      '#js_cover_area .select-cover__btn',
       '.select-cover__btn',
       '.js_cover_area button',
       '#js_cover_area button',
       '.js_cover_area',
       '#js_cover_area',
+      '.appmsg_thumb_wrp',
+      '.js_cover_preview_new',
     ];
+    const roots = collectDeepRoots(document);
     for (const sel of triggerSelectors) {
-      for (const root of collectDeepRoots(document)) {
+      for (const root of roots) {
         let els = [];
         try {
           els = root.querySelectorAll(sel);
@@ -1540,9 +1733,11 @@
         for (const el of els) {
           if (!isVisible(el) || el.closest?.('#postrouter-fill-banner')) continue;
           try {
-            el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true }));
-            el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true }));
-            singleClick(el);
+            hoverElement(el);
+            // Avoid clicking directly onto a native file input/label that opens the OS dialog
+            if (el.tagName !== 'INPUT' && el.tagName !== 'LABEL') {
+              singleClick(el);
+            }
             return true;
           } catch {
             // continue
@@ -1550,13 +1745,20 @@
         }
       }
     }
-    // Text fallback: click "选择封面" / "拖拽或选择封面"
-    for (const root of collectDeepRoots(document)) {
-      for (const el of root.querySelectorAll('a, button, span, div[role="button"], label')) {
+    // Text fallback: click "选择封面" / "拖拽或选择封面" / "更换封面"
+    for (const root of roots) {
+      let els = [];
+      try {
+        els = root.querySelectorAll('a, button, span, div[role="button"]');
+      } catch {
+        continue;
+      }
+      for (const el of els) {
         if (!isVisible(el) || el.closest?.('#postrouter-fill-banner')) continue;
         const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
         if (!/^(?:选择封面|拖拽或选择封面|上传封面|更换封面)$/.test(txt)) continue;
         try {
+          hoverElement(el);
           singleClick(el);
           return true;
         } catch {
@@ -1565,6 +1767,54 @@
       }
     }
     return false;
+  }
+
+  function clickWechatCoverPopoverLibraryOption() {
+    // Open the in-page HTML image library dialog ("从图片库选择") so <input type="file"> mounts safely
+    // without popping the native OS file chooser.
+    const roots = collectDeepRoots(document);
+    const scopeSelectors = [
+      '.weui-desktop-popover',
+      '.js_cover_select_popover',
+      '.select-cover__menu',
+      '#js_cover_area',
+      '.js_cover_area',
+      'body',
+    ];
+    for (const scopeSel of scopeSelectors) {
+      for (const root of roots) {
+        let scopes = [];
+        try {
+          scopes = scopeSel === 'body' ? [root] : root.querySelectorAll(scopeSel);
+        } catch {
+          continue;
+        }
+        for (const scope of scopes) {
+          if (scopeSel !== 'body' && !isVisible(scope)) continue;
+          let items = [];
+          try {
+            items = scope.querySelectorAll('a, button, li, div[role="menuitem"], div[role="button"], span');
+          } catch {
+            continue;
+          }
+          for (const item of items) {
+            if (!isVisible(item) || item.closest?.('#postrouter-fill-banner')) continue;
+            // If this option already wraps a hidden file input, don't click it (let findWechatCoverFileInput grab it)
+            if (item.querySelector?.('input[type="file"]')) continue;
+            const txt = (item.textContent || '').replace(/\s+/g, ' ').trim();
+            if (/^(?:从图片库选择|图片库|从素材库选择|上传图片)$/.test(txt)) {
+              try {
+                singleClick(item);
+                return txt;
+              } catch {
+                // continue
+              }
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   async function attachCoverImageForWechatMp(editorEl, composerRoot, mediaSelectors, fileObjects) {
@@ -1580,23 +1830,30 @@
     }
 
     const coverFile = imageFiles[0];
-
-    // 1. Prefer WeChat MP's dedicated cover upload input so the first image lands as the cover
     let coverInput = findWechatCoverFileInput();
+    let triggerAttempted = false;
+    let popoverOptionClicked = null;
+
+    // 1. Two-step WeChat MP cover flow:
+    //    (a) Hover/click #js_cover_area / "选择封面"
+    //    (b) If a popover menu opens with "从图片库选择", click it to mount the in-page image dialog's <input type="file">
     if (!coverInput) {
-      // Many WeChat MP editor layouts only mount the cover file input after opening the "选择封面" picker
-      if (triggerWechatCoverPicker()) {
-        const start = Date.now();
-        while (Date.now() - start < 2000 && !coverInput) {
-          await sleep(250);
-          coverInput = findWechatCoverFileInput();
+      triggerAttempted = triggerWechatCoverPicker();
+      const start = Date.now();
+      while (Date.now() - start < 4000 && !coverInput) {
+        await sleep(300);
+        coverInput = findWechatCoverFileInput();
+        if (coverInput) break;
+        if (!popoverOptionClicked) {
+          popoverOptionClicked = clickWechatCoverPopoverLibraryOption();
         }
       }
     }
+
     if (coverInput) {
       try {
         setFileInputFiles(coverInput, [coverFile], ['input', 'change']);
-        await sleep(350);
+        await sleep(400);
         return {
           attached: 1,
           method: 'wechat_cover_input',
@@ -1605,57 +1862,24 @@
           mainFileName: coverFile.name,
         };
       } catch {
-        // fall through
+        // fall through to diagnostic
       }
     }
 
-    // 2. Fallback to any scoped image file input on the editor page
-    const fallbackInput = findScopedMediaInput(editorEl, composerRoot, mediaSelectors);
-    if (fallbackInput) {
+    // Never fall back to the body image uploader on WeChat MP because it injects into the article body
+    // and can wipe formatted text. Surface a clear diagnostic instead.
+    let totalInputs = 0;
+    for (const root of collectDeepRoots(document)) {
       try {
-        setFileInputFiles(fallbackInput, [coverFile], ['input', 'change']);
-        return {
-          attached: 1,
-          method: 'file_input',
-          singleFallback: imageFiles.length > 1,
-          totalRequested: fileObjects.length,
-          mainFileName: coverFile.name,
-          detail: 'uploaded cover image — please confirm it is set in the Cover area',
-        };
+        totalInputs += root.querySelectorAll('input[type="file"]').length;
       } catch {
-        // fall through
+        // ignore
       }
     }
-
-    // 3. Last resort: paste into editor so the image is at least in the draft and user can pick "从正文选择"
-    if (editorEl) {
-      try {
-        const dt = buildDataTransfer([coverFile]);
-        editorEl.focus();
-        editorEl.dispatchEvent(
-          new ClipboardEvent('paste', {
-            clipboardData: dt,
-            bubbles: true,
-            cancelable: true,
-          })
-        );
-        return {
-          attached: 1,
-          method: 'paste_event',
-          singleFallback: imageFiles.length > 1,
-          totalRequested: fileObjects.length,
-          mainFileName: coverFile.name,
-          detail: 'pasted image into body — select it as Cover ("从正文选择") before publishing',
-        };
-      } catch {
-        // fall through
-      }
-    }
-
     return {
       attached: 0,
       method: 'unavailable',
-      detail: 'could not locate WeChat MP cover uploader',
+      detail: `Could not locate WeChat MP cover uploader (trigger=${triggerAttempted ? 'ok' : 'missing'}, menu=${popoverOptionClicked || 'none'}, fileInputs=${totalInputs}). Click "选择封面" and select your image manually.`,
     };
   }
 
@@ -3069,6 +3293,7 @@
 
     // 4. Fill title field if present on this platform (Reddit, Xiaohongshu, Douyin, Bilibili, WeChat)
     let titleFilled = true;
+    let wechatTitleDiag = '';
     const titleSelectors = [
       ...(Array.isArray(selectors?.fields?.title?.selectors) ? selectors.fields.title.selectors : []),
       ...(isXhs
@@ -3142,17 +3367,23 @@
               );
       if (titleEl) {
         const resolvedTitle = resolveEditable(titleEl);
-        if (resolvedTitle.tagName === 'TEXTAREA' || resolvedTitle.tagName === 'INPUT') {
-          fillInputValue(resolvedTitle, payload.title);
-          if (isWechatMp) {
-            resolvedTitle.dispatchEvent(new Event('keyup', { bubbles: true }));
-            resolvedTitle.dispatchEvent(new Event('blur', { bubbles: true }));
+        if (isWechatMp) {
+          titleFilled = await fillWechatTitle(resolvedTitle, payload.title);
+          if (!titleFilled) {
+            wechatTitleDiag = `found title element (${resolvedTitle.tagName}${resolvedTitle.id ? `#${resolvedTitle.id}` : ''}) but text did not stick`;
           }
+        } else if (resolvedTitle.tagName === 'TEXTAREA' || resolvedTitle.tagName === 'INPUT') {
+          fillInputValue(resolvedTitle, payload.title);
         } else {
           titleFilled = await fillContentEditable(resolvedTitle, payload.title);
         }
       } else {
         titleFilled = false;
+        if (isWechatMp) {
+          const taCount = document.querySelectorAll('textarea').length;
+          const ceCount = document.querySelectorAll('[contenteditable="true"]').length;
+          wechatTitleDiag = `WeChat MP title field not found (path=${window.location.pathname}, textareas=${taCount}, contenteditables=${ceCount})`;
+        }
       }
     }
 
@@ -3276,6 +3507,8 @@
       if (!String(payload.title || '').trim()) {
         titleFilled = false;
         reminders.unshift('Required: WeChat MP needs an article title before publishing.');
+      } else if (!titleFilled && wechatTitleDiag) {
+        reminders.unshift(wechatTitleDiag);
       }
       const hasImagePayload =
         Array.isArray(files) &&

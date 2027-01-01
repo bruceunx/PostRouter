@@ -163,7 +163,11 @@ export function OverviewPage() {
 
   const dueQueueAll = useMemo(() => {
     return filteredVariants
-      .filter(({ variant }) => ['ready', 'reminded', 'filled', 'opened'].includes(variant.status))
+      .filter(
+        ({ variant }) =>
+          !variant.publishedUrl?.trim() &&
+          ['ready', 'reminded', 'filled', 'opened'].includes(variant.status)
+      )
       .sort((a, b) => {
         const aIso = getEffectiveVariantSchedule(a.variant, a.post);
         const bIso = getEffectiveVariantSchedule(b.variant, b.post);
@@ -195,7 +199,7 @@ export function OverviewPage() {
 
   const { publishedCount, extraSyncedPosts } = useMemo(() => {
     const publishedVariants = filteredVariants.filter(
-      ({ variant }) => variant.status === 'published'
+      ({ variant }) => variant.status === 'published' || Boolean(variant.publishedUrl?.trim())
     );
     const linkedVariantIds = new Set(publishedVariants.map(({ variant }) => variant.id));
     const publishedUrls = new Set(
@@ -227,11 +231,17 @@ export function OverviewPage() {
           !variant.aiDisclosureConfirmed &&
           !['published', 'skipped'].includes(variant.status)
       ).length;
-      const drafts = variants.filter(({ variant }) => variant.status === 'draft').length;
-      const readyOrFilled = variants.filter(({ variant }) =>
-        ['ready', 'reminded', 'filled', 'opened'].includes(variant.status)
+      const drafts = variants.filter(
+        ({ variant }) => !variant.publishedUrl?.trim() && variant.status === 'draft'
       ).length;
-      const publishedLocal = variants.filter(({ variant }) => variant.status === 'published').length;
+      const readyOrFilled = variants.filter(
+        ({ variant }) =>
+          !variant.publishedUrl?.trim() &&
+          ['ready', 'reminded', 'filled', 'opened'].includes(variant.status)
+      ).length;
+      const publishedLocal = variants.filter(
+        ({ variant }) => variant.status === 'published' || Boolean(variant.publishedUrl?.trim())
+      ).length;
       const publishedExtra = extraSyncedPosts.filter((sp) => sp.platform === platform).length;
       const published = publishedLocal + publishedExtra;
       const hasActivity = Boolean(account) || drafts > 0 || readyOrFilled > 0 || published > 0 || needsAi > 0;

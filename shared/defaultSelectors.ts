@@ -425,6 +425,13 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
     fields: {
       title: {
         selectors: [
+          '.title-editor__input .ProseMirror',
+          '.title-editor__input [contenteditable="true"]',
+          '.title-editor__input textarea',
+          '[class*="title-editor" i] .ProseMirror',
+          '[class*="title-editor" i] [contenteditable="true"]',
+          '#js_title_main .ProseMirror',
+          '.js_title_main .ProseMirror',
           'textarea#title',
           'input#title',
           'div#title[contenteditable="true"]',
@@ -439,6 +446,8 @@ export const DEFAULT_SELECTOR_CONFIGS: Record<SupportedPlatform, DefaultSelector
           'textarea[placeholder*="请在这里输入标题"]',
           'input[placeholder*="请在这里输入标题"]',
           '[data-placeholder*="请在这里输入标题"][contenteditable="true"]',
+          'textarea[placeholder*="请输入标题"]',
+          'input[placeholder*="请输入标题"]',
           'textarea[placeholder*="标题"]',
           'input[placeholder*="标题"]',
           '[data-placeholder*="标题"][contenteditable="true"]',

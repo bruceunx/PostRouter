@@ -1344,6 +1344,16 @@ export function PostEditorPage({
 
   const handleMarkReady = () => {
     if (!activeVariant || !spec) return;
+    if (activeVariant.status === 'published' || activeVariant.publishedUrl?.trim()) {
+      updateVariant(existingPost.id, activeVariant.id, { status: 'published' });
+      notify(
+        lang === 'zh'
+          ? `${spec.nativeName} 已发布，无需重复标记就绪`
+          : `${spec.name} is already published`,
+        'success'
+      );
+      return;
+    }
     if (isWechatMp && wechatTitleMissing) {
       notify(
         lang === 'zh'
@@ -1911,7 +1921,7 @@ export function PostEditorPage({
                       aria-label="AI disclosure required"
                     />
                   )}
-                  {v.status === 'published' && (
+                  {(v.status === 'published' || Boolean(v.publishedUrl?.trim())) && (
                     <Check
                       className={cn('h-3 w-3', isActive ? 'text-emerald-200' : 'text-[#15803D] dark:text-[#4ADE80]')}
                     />
@@ -1963,14 +1973,28 @@ export function PostEditorPage({
                       {t.common[spec.region]}
                     </span>
                     <span className="text-[#D8D5CF] dark:text-[#3F3F46]" aria-hidden="true">·</span>
-                    <span className={cn('text-xs font-medium', VARIANT_STATUS_TONE[activeVariant.status])}>
-                      {t.variantStatus[activeVariant.status]}
+                    <span
+                      className={cn(
+                        'text-xs font-medium',
+                        VARIANT_STATUS_TONE[
+                          activeVariant.publishedUrl?.trim() ? 'published' : activeVariant.status
+                        ]
+                      )}
+                    >
+                      {t.variantStatus[activeVariant.publishedUrl?.trim() ? 'published' : activeVariant.status]}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="secondary" size="sm" onClick={handleMarkReady}>
-                      {t.editor.markReady}
-                    </Button>
+                    {activeVariant.status === 'published' || Boolean(activeVariant.publishedUrl?.trim()) ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-2.5 py-1 text-xs font-medium text-[#15803D] dark:bg-[#14532D]/40 dark:text-[#4ADE80]">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t.variantStatus.published}
+                      </span>
+                    ) : (
+                      <Button variant="secondary" size="sm" onClick={handleMarkReady}>
+                        {t.editor.markReady}
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPendingDeleteVariantId(activeVariant.id)}

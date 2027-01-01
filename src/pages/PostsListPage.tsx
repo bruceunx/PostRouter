@@ -24,6 +24,11 @@ import { Pagination, usePagination } from '@/src/components/Pagination';
 
 const col = createColumnHelper<MasterPost>();
 
+function isPostFullyPublished(post: MasterPost): boolean {
+  if (post.status === 'archived') return false;
+  return post.variants.length > 0 && post.variants.every((v) => v.status === 'published');
+}
+
 function getDerivedPostStatus(
   post: MasterPost,
   t: ReturnType<typeof useI18n>['t'],
@@ -34,7 +39,7 @@ function getDerivedPostStatus(
   }
   const variants = post.variants;
   const published = variants.filter((v) => v.status === 'published').length;
-  if (variants.length > 0 && published === variants.length) {
+  if (isPostFullyPublished(post)) {
     return { label: t.variantStatus.published, className: 'text-[#15803D] dark:text-[#4ADE80]' };
   }
   if (published > 0) {
@@ -60,16 +65,14 @@ export function PostsListPage() {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [archiveView, setArchiveView] = useState<'active' | 'archived'>('active');
+  const [archiveView, setArchiveView] = useState<'active' | 'published' | 'archived'>('active');
   const [regionFilter, setRegionFilter] = useState<'all' | 'global' | 'china'>('all');
   const [aiOnly, setAiOnly] = useState(false);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'updatedAt', desc: true }]);
 
-  const filteredPosts = useMemo(() => {
+  const baseFilteredPosts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.posts.filter((p) => {
-      const isArchived = p.status === 'archived';
-      if (archiveView === 'archived' ? !isArchived : isArchived) return false;
       if (aiOnly && !p.aiGenerated) return false;
       if (regionFilter !== 'all') {
         const hasRegion = p.variants.some((v) => PLATFORM_SPECS[v.platform].region === regionFilter);
@@ -81,7 +84,27 @@ export function PostsListPage() {
       }
       return true;
     });
-  }, [aiOnly, archiveView, data.posts, regionFilter, search]);
+  }, [aiOnly, data.posts, regionFilter, search]);
+
+  const tabCounts = useMemo(() => {
+    let active = 0;
+    let published = 0;
+    let archived = 0;
+    for (const p of baseFilteredPosts) {
+      if (p.status === 'archived') archived += 1;
+      else if (isPostFullyPublished(p)) published += 1;
+      else active += 1;
+    }
+    return { active, published, archived };
+  }, [baseFilteredPosts]);
+
+  const filteredPosts = useMemo(() => {
+    return baseFilteredPosts.filter((p) => {
+      if (archiveView === 'archived') return p.status === 'archived';
+      if (archiveView === 'published') return isPostFullyPublished(p);
+      return p.status !== 'archived' && !isPostFullyPublished(p);
+    });
+  }, [archiveView, baseFilteredPosts]);
 
   const pagination = usePagination(filteredPosts.length, {
     defaultPageSize: 20,
@@ -246,19 +269,24 @@ export function PostsListPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-0.5 rounded-lg bg-[#E6E4E0]/70 p-0.5 dark:bg-[#27272A]">
-            {(['active', 'archived'] as const).map((view) => (
+            {(['active', 'published', 'archived'] as const).map((view) => (
               <button
                 key={view}
                 type="button"
                 onClick={() => setArchiveView(view)}
                 className={cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
                   archiveView === view
                     ? 'bg-white text-[#18181B] shadow-xs dark:bg-[#121215] dark:text-[#FAFAFA]'
                     : 'text-[#52525B] hover:text-[#18181B] dark:text-[#A1A1AA] dark:hover:text-[#F4F4F5]'
                 )}
               >
-                {t.common[view]}
+                <span>
+                  {view === 'published' ? t.variantStatus.published : t.common[view]}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums opacity-60">
+                  {tabCounts[view]}
+                </span>
               </button>
             ))}
           </div>

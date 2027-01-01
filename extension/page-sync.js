@@ -884,7 +884,7 @@
           break;
         }
         case 'instagram': {
-          const igReserved = /^(explore|reels|direct|accounts|p|reel|tv|stories|create|home|notifications|search|settings|about|legal|privacy|terms|developer|developers|directory|lite|api|web|emails|session|challenge|oauth|audio)$/i;
+          const igReserved = /^(explore|reels|direct|accounts|p|reel|tv|stories|create|home|notifications|search|settings|about|legal|privacy|terms|developer|developers|directory|lite|api|web|emails|session|challenge|oauth|audio|your_activity|saved|archive|nametag|download|press|blog|help|jobs|locations|threads)$/i;
           const m = /^\/([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m && !igReserved.test(m[1])) {
             const headerName = pickTextFromSelectors(['header h1', 'header h2', 'header section span'], /^(?:instagram|profile|edit\s*profile|follow|message)$/i);
@@ -896,6 +896,19 @@
             };
           }
 
+          const isValidIgUser = (slug) =>
+            typeof slug === 'string' &&
+            /^[A-Za-z0-9._]{2,40}$/.test(slug) &&
+            !igReserved.test(slug) &&
+            !/^\.+$/.test(slug);
+
+          const makeIgAccount = (slug, display) => ({
+            handle: `@${slug}`,
+            displayName: display && !isLikelyNoise(display) ? cleanText(display, 80) : slug,
+            profileUrl: `https://www.instagram.com/${slug}/`,
+            creatorUrl: `https://www.instagram.com/${slug}/`,
+          });
+
           const parseIgAvatarAlt = (raw) => {
             const alt = cleanText(raw || '', 120);
             if (!alt) return '';
@@ -905,7 +918,7 @@
             ];
             for (const re of patterns) {
               const am = re.exec(alt);
-              if (am?.[1] && !igReserved.test(am[1])) return am[1];
+              if (am?.[1] && isValidIgUser(am[1])) return am[1];
             }
             return '';
           };
@@ -918,7 +931,7 @@
             for (const link of navLinks) {
               const href = link.getAttribute('href') || '';
               const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
-              if (!lm || igReserved.test(lm[1])) continue;
+              if (!lm || !isValidIgUser(lm[1])) continue;
               const img = link.querySelector('img');
               const hasProfileIcon = Boolean(
                 link.querySelector('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"], svg[aria-label*="プロフィール"], svg[aria-label*="프로필"]')
@@ -927,84 +940,148 @@
               if (
                 img ||
                 hasProfileIcon ||
-                /^(profile|个人主页|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl)
+                /^(profile|个人主页|个人资料|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl)
               ) {
-                return {
-                  handle: `@${lm[1]}`,
-                  displayName: lm[1],
-                  profileUrl: `https://www.instagram.com/${lm[1]}/`,
-                  creatorUrl: `https://www.instagram.com/${lm[1]}/`,
-                };
+                return makeIgAccount(lm[1]);
               }
             }
           }
 
-          // 2. Nav/header avatar img alt text (supports EN/ZH/FR/ES/DE/ID/JA/KO)
+          // 2. Left-rail profile link even when Instagram omits <nav> / <aside> / role="navigation"
           for (const root of roots) {
-            for (const img of root.querySelectorAll('nav img[alt], aside img[alt], [role="navigation"] img[alt], header img[alt]')) {
-              const handle = parseIgAvatarAlt(img.getAttribute('alt'));
-              if (handle) {
-                return {
-                  handle: `@${handle}`,
-                  displayName: handle,
-                  profileUrl: `https://www.instagram.com/${handle}/`,
-                  creatorUrl: `https://www.instagram.com/${handle}/`,
-                };
+            for (const link of root.querySelectorAll('a[href^="/"]')) {
+              if (link.closest?.('article, main, [role="dialog"], [role="list"], [role="menu"]')) continue;
+              const href = link.getAttribute('href') || '';
+              const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(href);
+              if (!lm || !isValidIgUser(lm[1])) continue;
+              const img = link.querySelector?.('img');
+              const lbl = cleanText(link.textContent || link.getAttribute('aria-label') || '', 40);
+              const hasProfileLabel = /^(profile|个人主页|个人资料|個人檔案|perfil|profil|プロフィール|프로필)$/i.test(lbl);
+              const hasProfileIcon = Boolean(
+                link.querySelector?.('svg[aria-label*="profile" i], svg[aria-label*="个人"], svg[aria-label*="個人"]')
+              );
+              const altHandle = img ? parseIgAvatarAlt(img.getAttribute?.('alt')) : '';
+              if (hasProfileLabel || hasProfileIcon || (altHandle && altHandle.toLowerCase() === lm[1].toLowerCase())) {
+                return makeIgAccount(lm[1]);
+              }
+              if (img) {
+                const rect = link.getBoundingClientRect ? link.getBoundingClientRect() : null;
+                if (rect && rect.left >= 0 && rect.left < 320 && rect.width > 0 && rect.height > 0) {
+                  return makeIgAccount(lm[1]);
+                }
               }
             }
           }
 
-          // 3. Embedded script JSON viewer object (zero cookie access)
-          const igScripts = getInlineScripts();
-          for (const raw of igScripts) {
-            if (!raw.includes('"viewer"') && !raw.includes('PolarisViewer') && !raw.includes('CurrentUserInitialData')) {
+          // 3. Desktop home right-rail "Switch" account card (strictly the logged-in user)
+          for (const root of roots) {
+            for (const btn of root.querySelectorAll('button, div[role="button"]')) {
+              if (btn.closest?.('article, [role="dialog"], [role="menu"]')) continue;
+              const bt = cleanText(btn.textContent || '', 24);
+              if (!/^(?:switch|切换|切換|cambiar|basculer|wechseln|切替|アカウントを切り替える|전환)$/i.test(bt)) continue;
+              let box = btn.parentElement;
+              for (let depth = 0; depth < 4 && box; depth += 1, box = box.parentElement) {
+                if (box.querySelector?.('article')) break;
+                const links = box.querySelectorAll?.('a[href^="/"]') || [];
+                for (const a of links) {
+                  const lm = /^\/([A-Za-z0-9._]{2,40})\/?$/.exec(a.getAttribute?.('href') || '');
+                  if (!lm || !isValidIgUser(lm[1])) continue;
+                  const altHandle = parseIgAvatarAlt(box.querySelector?.('img[alt]')?.getAttribute?.('alt'));
+                  const dispCand = altHandle || lm[1];
+                  return makeIgAccount(lm[1], dispCand);
+                }
+              }
+            }
+          }
+
+          // 4. Nav/header/outside-main avatar img alt text (excludes home feed/story tray avatars)
+          for (const root of roots) {
+            for (const img of root.querySelectorAll('img[alt]')) {
+              if (img.closest?.('article, main, [role="list"], [role="listbox"], [role="dialog"], [role="menu"]')) continue;
+              const handle = parseIgAvatarAlt(img.getAttribute('alt'));
+              if (handle) return makeIgAccount(handle);
+            }
+          }
+
+          // 5. Embedded JSON scripts — allow large Instagram relay scripts (no 600KB/1.5MB cap)
+          let igAppId = '936619743392459';
+          for (const root of roots) {
+            let scripts = [];
+            try {
+              scripts = root.querySelectorAll('script[type="application/json"], script:not([src])');
+            } catch {
               continue;
             }
-            const vm = /"viewer"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
-            const pm = /"PolarisViewer"[^"]{0,80}"data"\s*:\s*\{[^{}]{0,400}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
-            const slug = vm?.[1] || pm?.[1] || '';
-            if (slug && !igReserved.test(slug)) {
-              return {
-                handle: `@${slug}`,
-                displayName: slug,
-                profileUrl: `https://www.instagram.com/${slug}/`,
-                creatorUrl: `https://www.instagram.com/${slug}/`,
-              };
+            for (const s of scripts) {
+              const raw = s.textContent || '';
+              if (!raw || raw.length > 4000000) continue;
+              if (igAppId === '936619743392459' && raw.includes('appId')) {
+                const am = /"(?:X-IG-App-ID|appId)"\s*:\s*"(\d{10,20})"/.exec(raw);
+                if (am?.[1]) igAppId = am[1];
+              }
+              if (
+                !raw.includes('PolarisViewer') &&
+                !raw.includes('"viewer"') &&
+                !raw.includes('CurrentUserInitialData') &&
+                !raw.includes('USER_ID')
+              ) {
+                continue;
+              }
+              // Match PolarisViewer even with nested objects between keys
+              const pm = /"PolarisViewer"[\s\S]{0,160}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+              if (pm?.[1] && isValidIgUser(pm[1])) {
+                const nm = /"PolarisViewer"[\s\S]{0,360}"full_name"\s*:\s*"([^"]{0,80})"/.exec(raw);
+                return makeIgAccount(pm[1], nm?.[1] ? decodeJsonStr(nm[1]) : pm[1]);
+              }
+              const vm = /"viewer"\s*:\s*\{[\s\S]{0,800}"username"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+              if (vm?.[1] && isValidIgUser(vm[1])) {
+                const nm = /"viewer"\s*:\s*\{[\s\S]{0,800}"full_name"\s*:\s*"([^"]{0,80})"/.exec(raw);
+                return makeIgAccount(vm[1], nm?.[1] ? decodeJsonStr(nm[1]) : vm[1]);
+              }
+              const cu = /"CurrentUserInitialData"[\s\S]{0,400}"(?:USERNAME|SHORT_NAME|NAME)"\s*:\s*"([^"]{1,80})"/.exec(raw);
+              if (cu?.[1]) {
+                const um = /"CurrentUserInitialData"[\s\S]{0,400}"USERNAME"\s*:\s*"([A-Za-z0-9._]{2,40})"/.exec(raw);
+                const slug = um?.[1];
+                if (slug && isValidIgUser(slug)) {
+                  return makeIgAccount(slug, decodeJsonStr(cu[1]));
+                }
+              }
             }
           }
 
-          // 4. Same-origin logged-in web form data API (read-only, zero cookies read)
-          const igAppId = (() => {
-            for (const raw of igScripts) {
-              if (!raw.includes('appId')) continue;
-              const m = /"(?:X-IG-App-ID|appId)"\s*:\s*"(\d{10,20})"/.exec(raw);
-              if (m?.[1]) return m[1];
-            }
-            return '936619743392459';
-          })();
+          // 6. Same-origin logged-in Instagram APIs (read-only, zero cookies read)
+          const igHeaders = {
+            'X-IG-App-ID': igAppId,
+            'X-Requested-With': 'XMLHttpRequest',
+            Accept: 'application/json',
+          };
           const igFormData = await fetchJsonSafe('/api/v1/accounts/edit/web_form_data/', {
             credentials: 'same-origin',
-            headers: {
-              'X-IG-App-ID': igAppId,
-              'X-Requested-With': 'XMLHttpRequest',
-              Accept: 'application/json',
-            },
+            headers: igHeaders,
           });
           const igApiUsername = String(igFormData?.form_data?.username || '').trim();
-          if (igApiUsername && /^[A-Za-z0-9._]{2,40}$/.test(igApiUsername) && !igReserved.test(igApiUsername)) {
-            const igApiName = cleanText(igFormData?.form_data?.first_name || '', 80);
-            return {
-              handle: `@${igApiUsername}`,
-              displayName: igApiName && !isLikelyNoise(igApiName) ? igApiName : igApiUsername,
-              profileUrl: `https://www.instagram.com/${igApiUsername}/`,
-              creatorUrl: `https://www.instagram.com/${igApiUsername}/`,
-            };
+          if (isValidIgUser(igApiUsername)) {
+            return makeIgAccount(igApiUsername, igFormData?.form_data?.first_name || igApiUsername);
+          }
+          const igCurrentUser = await fetchJsonSafe('/api/v1/accounts/current_user/?edit=true', {
+            credentials: 'same-origin',
+            headers: igHeaders,
+          });
+          const igCurrSlug = String(igCurrentUser?.user?.username || '').trim();
+          if (isValidIgUser(igCurrSlug)) {
+            return makeIgAccount(igCurrSlug, igCurrentUser?.user?.full_name || igCurrSlug);
           }
           break;
         }
         case 'tiktok': {
           const ttReject =
-            /^(?:tiktok|tiktok\s*studio|creator\s*(?:center|portal|academy)|back\s*to\s*tiktok|for\s*you|following|explore|live|friends|manage\s*posts?|inspirations?|返回\s*tiktok|tiktok\s*创作者中心|创作者中心)$/i;
+            /^(?:tiktok|tiktok\s*studio|creator\s*(?:center|portal|academy)|back\s*to\s*tiktok|for\s*you|following|explore|live|friends|manage\s*posts?|inspirations?|posts?|content|comments?|analytics|返回\s*tiktok|tiktok\s*创作者中心|创作者中心)$/i;
+          const isInTikTokContentList = (el) =>
+            Boolean(
+              el?.closest?.(
+                'table, tbody, thead, tr, td, [role="table"], [role="row"], [role="grid"], [data-tt*="content" i], [data-tt*="post" i], [class*="post-list" i], [class*="video-list" i], [class*="content-table" i], [class*="content-list" i], [class*="Table" i]'
+              )
+            );
           const m = /^\/@([A-Za-z0-9._]{2,40})(?:\/|$)/.exec(path);
           if (m) {
             const nameCand = pickTextFromSelectors(
@@ -1049,20 +1126,19 @@
             }
           }
 
-          // 2. Nav/header/sidebar profile links & profile-icon attributes (never stop on empty icon text)
+          // 2. Nav/header/sidebar profile links first (NEVER read displayName from /video/ or /photo/ links!)
+          const profileLinkSels = [
+            'header a[href*="/@"]',
+            'nav a[href*="/@"]',
+            'aside a[href*="/@"]',
+            '[class*="header" i] a[href*="/@"]',
+            '[class*="sidebar" i] a[href*="/@"]',
+            '[class*="nav" i] a[href*="/@"]',
+            '[data-e2e="nav-profile"]',
+            '[data-e2e="profile-icon"] a[href*="/@"]',
+          ];
           if (!handleSlug) {
-            const linkSels = [
-              'header a[href*="/@"]',
-              'nav a[href*="/@"]',
-              'aside a[href*="/@"]',
-              '[class*="header" i] a[href*="/@"]',
-              '[class*="sidebar" i] a[href*="/@"]',
-              '[class*="nav" i] a[href*="/@"]',
-              '[data-e2e="nav-profile"]',
-              '[data-e2e="profile-icon"] a[href*="/@"]',
-              'a[href*="/@"]',
-            ];
-            for (const sel of linkSels) {
+            for (const sel of profileLinkSels) {
               for (const root of roots) {
                 let els = [];
                 try {
@@ -1071,16 +1147,39 @@
                   continue;
                 }
                 for (const el of els) {
+                  if (isInTikTokContentList(el)) continue;
                   const href = el.getAttribute?.('href') || '';
+                  const isMediaPostLink = /\/(?:video|photo)\/\d+/i.test(href);
                   const hm = /\/@([A-Za-z0-9._]{2,40})(?:\/|$|\?)/.exec(href);
-                  if (hm?.[1]) {
-                    handleSlug = hm[1];
+                  if (!hm?.[1]) continue;
+                  handleSlug = hm[1];
+                  if (!isMediaPostLink && !displayName) {
                     const txt = pickFirstLineValidName(el.innerText || el.textContent, ttReject);
-                    if (!displayName && txt) displayName = txt.replace(/^@/, '');
-                    break;
+                    if (txt && txt.length <= 40) displayName = txt.replace(/^@/, '');
                   }
+                  break;
                 }
                 if (handleSlug) break;
+              }
+              if (handleSlug) break;
+            }
+          }
+
+          // Extract ONLY handleSlug (never displayName!) from video/photo links in content table
+          if (!handleSlug) {
+            for (const root of roots) {
+              for (const el of root.querySelectorAll('a[href*="/@"]')) {
+                const href = el.getAttribute?.('href') || '';
+                const hm = /\/@([A-Za-z0-9._]{2,40})(?:\/|$|\?)/.exec(href);
+                if (hm?.[1]) {
+                  handleSlug = hm[1];
+                  const isMediaPostLink = /\/(?:video|photo)\/\d+/i.test(href);
+                  if (!isMediaPostLink && !isInTikTokContentList(el) && !displayName) {
+                    const txt = pickFirstLineValidName(el.innerText || el.textContent, ttReject);
+                    if (txt && txt.length <= 40) displayName = txt.replace(/^@/, '');
+                  }
+                  break;
+                }
               }
               if (handleSlug) break;
             }
@@ -1090,6 +1189,7 @@
           if (!displayName) {
             for (const root of roots) {
               for (const icon of root.querySelectorAll('[data-e2e="profile-icon"], [data-e2e="nav-profile"]')) {
+                if (isInTikTokContentList(icon)) continue;
                 const img = icon.querySelector?.('img[alt]');
                 const alt = stripAvatarLabel(
                   img?.getAttribute('alt') || icon.getAttribute('aria-label') || icon.getAttribute('title') || ''
@@ -1099,7 +1199,7 @@
                   break;
                 }
                 const txt = pickFirstLineValidName(icon.innerText || icon.textContent, ttReject);
-                if (txt) {
+                if (txt && txt.length <= 40) {
                   displayName = txt;
                   break;
                 }
@@ -1108,26 +1208,40 @@
             }
           }
 
-          // 4. Multi-element studio selectors across all roots
+          // 4. Studio header selectors — strictly exclude content tables/lists so video titles are never chosen
           if (!displayName) {
-            displayName = pickTextFromSelectors(
-              [
-                '[data-e2e="user-subtitle"]',
-                '[class*="HeaderUser" i] [class*="name" i]',
-                '[class*="UserName" i]',
-                '[class*="user-name" i]',
-                '[class*="nickname" i]',
-                '[class*="uniqueId" i]',
-                '[class*="unique-id" i]',
-                '[class*="account-name" i]',
-                '[class*="profile-name" i]',
-              ],
-              ttReject
-            );
-          }
-
-          if (!displayName) {
-            displayName = extractNameNearHeaderAvatar(/tiktokcdn|avatar|profile|header/i, ttReject);
+            const ttSelectors = [
+              '[data-e2e="user-subtitle"]',
+              '[class*="HeaderUser" i] [class*="name" i]',
+              '[class*="UserName" i]',
+              '[class*="user-name" i]',
+              '[class*="nickname" i]',
+              '[class*="uniqueId" i]',
+              '[class*="unique-id" i]',
+              '[class*="account-name" i]',
+              '[class*="profile-name" i]',
+            ];
+            for (const sel of ttSelectors) {
+              for (const root of roots) {
+                let els = [];
+                try {
+                  els = root.querySelectorAll(sel);
+                } catch {
+                  continue;
+                }
+                for (const el of els) {
+                  if (isHiddenEl(el) || isExcludedAccountContainer(el) || isInTikTokContentList(el)) continue;
+                  if ((el.children?.length || 0) >= 2) continue;
+                  const cand = pickFirstLineValidName(el.innerText || el.textContent, ttReject);
+                  if (cand && cand.length <= 40) {
+                    displayName = cand;
+                    break;
+                  }
+                }
+                if (displayName) break;
+              }
+              if (displayName) break;
+            }
           }
 
           // 5. Inline script fallback anchored on app-context / user objects
@@ -1147,6 +1261,21 @@
                 /"nick[Nn]ame"\s*:\s*"([^"]{1,80})"/
               );
               if (jn && !isLikelyNoise(jn, ttReject)) displayName = cleanText(jn, 80);
+            }
+            // If we have handleSlug, check exact uniqueId->nickname mapping in JSON scripts
+            if (handleSlug && !displayName) {
+              const esc = handleSlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const mapRe = new RegExp(`"uniqueId"\\s*:\\s*"${esc}"[\\s\\S]{0,200}"nick[Nn]ame"\\s*:\\s*"([^"]{1,80})"`);
+              for (const txt of scripts) {
+                const mm = mapRe.exec(txt);
+                if (mm?.[1]) {
+                  const val = decodeJsonStr(mm[1]);
+                  if (val && !isLikelyNoise(val, ttReject)) {
+                    displayName = cleanText(val, 80);
+                    break;
+                  }
+                }
+              }
             }
           }
 
@@ -1590,17 +1719,79 @@
           break;
         }
         case 'facebook': {
-          const h1 = document.querySelector('h1');
-          const name = cleanText(h1?.textContent, 80);
-          if (name && !/^facebook$/i.test(name)) {
+          const fbReject =
+            /^(?:facebook|meta|notifications?|new\s+notifications?|unread\s+notifications?|chats?|messages?|messenger|menu|home|friends|watch|video|videos|marketplace|groups?|gaming|saved|memories|events?|pages?|ads\s*manager|meta\s*business\s*suite|settings|bookmarks?|feeds?|shortcuts?|stories|create(?:\s+post)?|search|reels?|results?|professional\s+dashboard|edit\s+profile|your\s+profile|account|log\s*in|sign\s*in|通知|聊天|消息|菜单|首页|好友|小组|动态|主页|搜索|新建帖子|创建帖子|账号)$/i;
+          const fbReserved = /^(me|home|watch|marketplace|groups|gaming|profile\.php|friends|notifications|messages|bookmarks|memories|saved|events|pages|reels|stories|search|settings|help|ads|business|photo|photos|videos|share|sharer|permalink\.php)$/i;
+
+          let fbName = '';
+          let fbUserId = '';
+
+          // 1. Prefer visible profile name h1 strictly inside [role="main"] (never banner/Notifications popover)
+          for (const root of roots) {
+            const mainH1s = root.querySelectorAll('[role="main"] h1, [data-pagelet^="Profile"] h1');
+            for (const h1 of mainH1s) {
+              if (isHiddenEl(h1) || isExcludedAccountContainer(h1)) continue;
+              if (h1.closest?.('[role="banner"], [role="navigation"], [role="dialog"], [aria-label*="Notification" i], [data-pagelet*="Notification"], [data-pagelet*="Header"]')) {
+                continue;
+              }
+              const cand = pickFirstLineValidName(h1.innerText || h1.textContent, fbReject);
+              if (cand) {
+                fbName = cand;
+                break;
+              }
+            }
+            if (fbName) break;
+          }
+
+          // 2. Authoritative CurrentUserInitialData embedded in Facebook HTML/scripts (zero cookies read)
+          for (const root of roots) {
+            let scripts = [];
+            try {
+              scripts = root.querySelectorAll('script[type="application/json"], script:not([src])');
+            } catch {
+              continue;
+            }
+            for (const s of scripts) {
+              const raw = s.textContent || '';
+              if (!raw || raw.length > 4000000 || !raw.includes('CurrentUserInitialData')) continue;
+              const nm = /"CurrentUserInitialData"[\s\S]{0,400}"NAME"\s*:\s*"([^"]{1,80})"/.exec(raw);
+              const sm = /"CurrentUserInitialData"[\s\S]{0,400}"SHORT_NAME"\s*:\s*"([^"]{1,80})"/.exec(raw);
+              const um = /"CurrentUserInitialData"[\s\S]{0,400}"(?:ACCOUNT_ID|USER_ID)"\s*:\s*"(\d{5,20})"/.exec(raw);
+              if (um?.[1] && !fbUserId) fbUserId = um[1];
+              if (!fbName && (nm?.[1] || sm?.[1])) {
+                const decoded = cleanText(decodeJsonStr(nm?.[1] || sm?.[1] || ''), 80);
+                if (decoded && !isLikelyNoise(decoded, fbReject)) fbName = decoded;
+              }
+              if (fbName && fbUserId) break;
+            }
+            if (fbName && fbUserId) break;
+          }
+
+          // 3. Fallback: profile link in top-level navigation / left rail pointing to own profile
+          if (!fbName) {
+            for (const root of roots) {
+              for (const a of root.querySelectorAll('a[href="/me/"], a[href="https://www.facebook.com/me/"], a[href^="/profile.php?id="]')) {
+                if (isHiddenEl(a) || isExcludedAccountContainer(a)) continue;
+                const cand = pickFirstLineValidName(a.innerText || a.textContent, fbReject);
+                if (cand) {
+                  fbName = cand;
+                  const idm = /[?&]id=(\d{5,20})/.exec(a.getAttribute?.('href') || '');
+                  if (!fbUserId && idm?.[1]) fbUserId = idm[1];
+                  break;
+                }
+              }
+              if (fbName) break;
+            }
+          }
+
+          if (fbName || fbUserId) {
             const pathSlug = /^\/([A-Za-z0-9.]{3,50})(?:\/|$)/.exec(path);
-            const isCleanSlug =
-              pathSlug && !/^(me|home|watch|marketplace|groups|gaming|profile\.php)$/i.test(pathSlug[1]);
-            const idParam = new URLSearchParams(window.location.search).get('id');
-            const handle = isCleanSlug ? `@${pathSlug[1]}` : idParam ? `id:${idParam}` : name;
+            const isCleanSlug = pathSlug && !fbReserved.test(pathSlug[1]);
+            const idParam = new URLSearchParams(window.location.search).get('id') || fbUserId;
+            const handle = isCleanSlug ? `@${pathSlug[1]}` : idParam ? `id:${idParam}` : fbName;
             return {
               handle,
-              displayName: name,
+              displayName: fbName || handle,
               profileUrl: isCleanSlug
                 ? `https://www.facebook.com/${pathSlug[1]}`
                 : idParam

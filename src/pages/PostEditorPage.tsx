@@ -1673,14 +1673,40 @@ export function PostEditorPage({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#52525B] dark:text-[#A1A1AA]">
-                {t.editor.primaryUrl}
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <label className="font-medium text-[#52525B] dark:text-[#A1A1AA]">
+                  {t.editor.primaryUrl}
+                </label>
+                {existingPost.variants.some(
+                  (v) =>
+                    v.status !== 'published' &&
+                    v.targetUrl.trim() !== existingPost.primaryUrl.trim()
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextUrl = existingPost.primaryUrl.trim();
+                      for (const v of existingPost.variants) {
+                        if (v.status !== 'published' && v.targetUrl.trim() !== nextUrl) {
+                          updateVariant(existingPost.id, v.id, { targetUrl: nextUrl });
+                        }
+                      }
+                      notify(t.editor.appliedLinkToChannels, 'success');
+                    }}
+                    className="text-[#C94B26] hover:underline cursor-pointer dark:text-[#F07C56]"
+                  >
+                    {t.editor.applyLinkToChannels}
+                  </button>
+                )}
+              </div>
               <Input
                 value={existingPost.primaryUrl}
                 onChange={(e) => updatePost(existingPost.id, { primaryUrl: e.target.value })}
                 placeholder="https://..."
               />
+              <p className="mt-1 text-[12px] leading-snug text-[#71717A] dark:text-[#A1A1AA]">
+                {t.editor.primaryUrlHint}
+              </p>
             </div>
             <div>
               <div className="mb-1 flex items-center justify-between gap-2 text-xs">

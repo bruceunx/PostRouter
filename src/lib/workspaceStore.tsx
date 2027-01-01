@@ -814,8 +814,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const aiChanged = typeof patch.aiGenerated === 'boolean' && patch.aiGenerated !== post.aiGenerated;
             const scheduleChanged =
               patch.scheduledAt !== undefined && patch.scheduledAt !== post.scheduledAt;
+            const urlChanged =
+              typeof patch.primaryUrl === 'string' && patch.primaryUrl !== post.primaryUrl;
+            const prevPrimaryTrimmed = post.primaryUrl.trim();
             const nextVariants =
-              aiChanged || scheduleChanged
+              aiChanged || scheduleChanged || urlChanged
                 ? post.variants.map((v) => {
                     let nextV = v;
                     let touched = false;
@@ -837,6 +840,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                         scheduledAt: patch.scheduledAt ?? null,
                       };
                       touched = true;
+                    }
+                    if (urlChanged && v.status !== 'published') {
+                      const variantUrlTrimmed = v.targetUrl.trim();
+                      if (variantUrlTrimmed === '' || variantUrlTrimmed === prevPrimaryTrimmed) {
+                        nextV = {
+                          ...nextV,
+                          targetUrl: patch.primaryUrl ?? '',
+                        };
+                        touched = true;
+                      }
                     }
                     return touched ? { ...nextV, updatedAt: now } : nextV;
                   })

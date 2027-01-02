@@ -382,6 +382,7 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
         subreddit TEXT NOT NULL,
         promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
         source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'google', 'manual')),
+        discovery_source TEXT NOT NULL DEFAULT '',
         hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
         target_comment_id TEXT,
         title TEXT NOT NULL,
@@ -463,6 +464,11 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       CREATE INDEX IF NOT EXISTS idx_reddit_drafts_workspace
         ON reddit_reply_drafts(workspace_id, updated_at DESC);
     `);
+    try {
+      sqlite.exec("ALTER TABLE reddit_opportunities ADD COLUMN discovery_source TEXT NOT NULL DEFAULT ''");
+    } catch {
+      // column already exists
+    }
     const aiTableRow = sqlite
       .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
       .get() as { sql?: string | null } | undefined;
@@ -3673,7 +3679,10 @@ async function startServer(): Promise<void> {
       url: String(row.url || ''),
       subreddit: String(row.subreddit || ''),
       promoPolicy: (row.promo_policy as RedditPromoPolicy) || 'unknown',
-      sourceEngine: (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
+      sourceEngine:
+        row.discovery_source === 'google' || row.source_engine === 'google'
+          ? 'google'
+          : (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
       hitType: row.hit_type === 'comment' ? 'comment' : 'thread',
       targetCommentId: row.target_comment_id ? String(row.target_comment_id) : null,
       title: String(row.title || ''),
@@ -4453,9 +4462,18 @@ async function startServer(): Promise<void> {
       }
       keptCount += 1;
       const existing = sqlite
-        .prepare('SELECT id FROM reddit_opportunities WHERE workspace_id = ? AND canonical_post_id = ?')
-        .get(wsId, parsed.canonicalPostId);
+        .prepare(
+          'SELECT id, source_engine, discovery_source FROM reddit_opportunities WHERE workspace_id = ? AND canonical_post_id = ?'
+        )
+        .get(wsId, parsed.canonicalPostId) as
+        | { id: string; source_engine: string; discovery_source?: string | null }
+        | undefined;
       if (existing) {
+        if (existing.source_engine === 'manual' && !existing.discovery_source) {
+          sqlite
+            .prepare("UPDATE reddit_opportunities SET discovery_source = 'google', updated_at = ? WHERE id = ? AND workspace_id = ?")
+            .run(now, existing.id, wsId);
+        }
         duplicateCount += 1;
         continue;
       }
@@ -4470,10 +4488,10 @@ async function startServer(): Promise<void> {
       const insertWithEngine = (engine: 'google' | 'manual') =>
         sqlite
           .prepare(
-            `INSERT OR IGNORE INTO reddit_opportunities
+            `INSERT INTO reddit_opportunities
               (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
-               source_engine, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
+               source_engine, discovery_source, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'google', ?, ?, ?, ?, 'new', ?, ?)`
           )
           .run(
             id,
@@ -4492,16 +4510,32 @@ async function startServer(): Promise<void> {
             now
           );
       try {
-        insertWithEngine('google');
+        const resInsert = insertWithEngine('google');
+        if (Number(resInsert?.changes ?? 0) > 0) {
+          addedCount += 1;
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         if (/CHECK constraint/i.test(msg)) {
-          insertWithEngine('manual');
+          try {
+            const fallbackInsert = insertWithEngine('manual');
+            if (Number(fallbackInsert?.changes ?? 0) > 0) {
+              addedCount += 1;
+            }
+          } catch (fbErr) {
+            const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+            if (/UNIQUE constraint/i.test(fbMsg)) {
+              duplicateCount += 1;
+            } else {
+              throw fbErr;
+            }
+          }
+        } else if (/UNIQUE constraint/i.test(msg)) {
+          duplicateCount += 1;
         } else {
           throw err;
         }
       }
-      addedCount += 1;
     }
 
     const opportunities = (

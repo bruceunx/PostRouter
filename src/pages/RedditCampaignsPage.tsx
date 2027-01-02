@@ -468,6 +468,11 @@ export function RedditCampaignsPage() {
         items: extRes.results,
       });
       setLastDiagnostics(Array.isArray(imported.diagnostics) ? imported.diagnostics : []);
+      if (imported.addedCount > 0) {
+        setEngineFilter((prev) =>
+          prev === 'tavily' || prev === 'exa' || prev === 'manual' ? 'google' : prev
+        );
+      }
       setOverview((prev) =>
         prev ? { ...prev, opportunities: imported.opportunities } : prev
       );

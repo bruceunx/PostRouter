@@ -454,6 +454,7 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         subreddit TEXT NOT NULL,
         promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
         source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'google', 'manual')),
+        discovery_source TEXT NOT NULL DEFAULT '',
         hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
         target_comment_id TEXT,
         title TEXT NOT NULL,
@@ -549,6 +550,13 @@ async function ensureWorkerMediaSchemaAndWorkspace(
       `CREATE INDEX IF NOT EXISTS idx_reddit_drafts_workspace
        ON reddit_reply_drafts(workspace_id, updated_at DESC)`
     ).run();
+    try {
+      await db.prepare(
+        "ALTER TABLE reddit_opportunities ADD COLUMN discovery_source TEXT NOT NULL DEFAULT ''"
+      ).run();
+    } catch {
+      // column already exists
+    }
     mediaSchemaReady = true;
   }
   const wsId = userWorkspaceId(user.id);
@@ -4098,7 +4106,10 @@ export default {
         url: String(row.url || ''),
         subreddit: String(row.subreddit || ''),
         promoPolicy: (row.promo_policy as RedditPromoPolicy) || 'unknown',
-        sourceEngine: (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
+        sourceEngine:
+          row.discovery_source === 'google' || row.source_engine === 'google'
+            ? 'google'
+            : (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
         hitType: row.hit_type === 'comment' ? 'comment' : 'thread',
         targetCommentId: row.target_comment_id ? String(row.target_comment_id) : null,
         title: String(row.title || ''),
@@ -4731,11 +4742,19 @@ export default {
           keptCount += 1;
           const existing = await db
             .prepare(
-              'SELECT id FROM reddit_opportunities WHERE workspace_id = ?1 AND canonical_post_id = ?2'
+              'SELECT id, source_engine, discovery_source FROM reddit_opportunities WHERE workspace_id = ?1 AND canonical_post_id = ?2'
             )
             .bind(wsId, parsed.canonicalPostId)
-            .first<{ id: string }>();
+            .first<{ id: string; source_engine: string; discovery_source?: string | null }>();
           if (existing) {
+            if (existing.source_engine === 'manual' && !existing.discovery_source) {
+              await db
+                .prepare(
+                  "UPDATE reddit_opportunities SET discovery_source = 'google', updated_at = ?1 WHERE id = ?2 AND workspace_id = ?3"
+                )
+                .bind(now, existing.id, wsId)
+                .run();
+            }
             duplicateCount += 1;
             continue;
           }
@@ -4752,10 +4771,10 @@ export default {
           const insertWithEngine = (engine: 'google' | 'manual') =>
             db
               .prepare(
-                `INSERT OR IGNORE INTO reddit_opportunities
+                `INSERT INTO reddit_opportunities
                   (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
-                   source_engine, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'new', ?13, ?14)`
+                   source_engine, discovery_source, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'google', ?9, ?10, ?11, ?12, 'new', ?13, ?14)`
               )
               .bind(
                 id,
@@ -4774,17 +4793,41 @@ export default {
                 now
               )
               .run();
+          const countChanges = (r: { success?: boolean; meta?: { changes?: number } } | undefined) =>
+            typeof r?.meta?.changes === 'number' ? r.meta.changes : r?.success ? 1 : 0;
           try {
-            await insertWithEngine('google');
+            const resInsert = (await insertWithEngine('google')) as {
+              success?: boolean;
+              meta?: { changes?: number };
+            };
+            if (countChanges(resInsert) > 0) {
+              addedCount += 1;
+            }
           } catch (err) {
             const msg = err instanceof Error ? err.message : '';
-            if (/CHECK constraint/i.test(msg)) {
-              await insertWithEngine('manual');
+            if (/CHECK constraint|SQLITE_CONSTRAINT_CHECK/i.test(msg)) {
+              try {
+                const fallbackInsert = (await insertWithEngine('manual')) as {
+                  success?: boolean;
+                  meta?: { changes?: number };
+                };
+                if (countChanges(fallbackInsert) > 0) {
+                  addedCount += 1;
+                }
+              } catch (fbErr) {
+                const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+                if (/UNIQUE constraint/i.test(fbMsg)) {
+                  duplicateCount += 1;
+                } else {
+                  throw fbErr;
+                }
+              }
+            } else if (/UNIQUE constraint/i.test(msg)) {
+              duplicateCount += 1;
             } else {
               throw err;
             }
           }
-          addedCount += 1;
         }
 
         const oppRes = await db

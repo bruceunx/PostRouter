@@ -197,6 +197,7 @@ export interface RawRedditSearchCandidate {
 
 export interface RedditSearchProviderDiagnostic {
   provider: RedditSearchProvider;
+  timeRange?: RedditTimeRange;
   queriesRun: number;
   rawCount: number;
   keptCount: number;
@@ -205,6 +206,7 @@ export interface RedditSearchProviderDiagnostic {
   addedCount: number;
   usedQuery: string;
   sampleDroppedUrls: string[];
+  notes?: string[];
   error: string | null;
 }
 
@@ -393,9 +395,9 @@ function cleanSnippet(raw: unknown, maxLen = 600): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
-function computeStartDateForRange(timeRange: RedditTimeRange): string {
+function computeStartIsoDateForRange(timeRange: RedditTimeRange): string {
   const days = timeRange === 'day' ? 1 : timeRange === 'week' ? 7 : timeRange === 'month' ? 30 : 365;
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
 function formatQueryForProvider(
@@ -417,6 +419,20 @@ function formatQueryForProvider(
   return base;
 }
 
+function summarizeHosts(urls: string[]): string {
+  const hosts: string[] = [];
+  for (const u of urls) {
+    try {
+      const h = new URL(u).hostname.replace(/^www\./i, '');
+      if (h && !hosts.includes(h)) hosts.push(h);
+    } catch {
+      // ignore malformed URL
+    }
+    if (hosts.length >= 3) break;
+  }
+  return hosts.join(', ');
+}
+
 export type RedditSearchRunResult =
   | {
       ok: true;
@@ -425,27 +441,36 @@ export type RedditSearchRunResult =
       droppedCount: number;
       sampleDroppedUrls: string[];
       usedQuery: string;
+      httpStatus: number;
+      responseKeys: string[];
+      callsMade: number;
+      notes: string[];
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; callsMade?: number; notes?: string[] };
 
 async function callTavilyOnce(params: {
   apiKey: string;
   query: string;
   timeRange?: RedditTimeRange;
+  searchDepth?: 'basic' | 'advanced';
+  useIncludeDomains?: boolean;
   maxResults: number;
 }): Promise<RedditSearchRunResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18_000);
   try {
+    const useIncludeDomains = params.useIncludeDomains !== false;
     const payload: Record<string, unknown> = {
       query: params.query,
-      search_depth: 'basic',
+      search_depth: params.searchDepth || 'basic',
       topic: 'general',
-      include_domains: ['reddit.com'],
       max_results: Math.max(1, Math.min(15, params.maxResults)),
       include_answer: false,
       include_raw_content: false,
     };
+    if (useIncludeDomains) {
+      payload.include_domains = ['reddit.com'];
+    }
     if (params.timeRange) {
       payload.time_range = params.timeRange;
     }
@@ -459,27 +484,41 @@ async function callTavilyOnce(params: {
       body: JSON.stringify(payload),
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, error: 'Tavily rejected the API key. Check your key in Campaign Settings.' };
-    }
-    if (res.status === 429) {
-      return { ok: false, error: 'Tavily monthly quota or rate limit reached.' };
-    }
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { detail?: { error?: string }; error?: string };
       return {
         ok: false,
-        error: errBody?.detail?.error || errBody?.error || `Tavily API returned HTTP ${res.status}.`,
+        callsMade: 1,
+        error: `Tavily rejected the API key (HTTP ${res.status}). Check your key in Campaign Settings.`,
       };
     }
-    const json = (await res.json().catch(() => ({}))) as {
-      results?: Array<{
-        title?: string;
-        url?: string;
-        content?: string;
-        published_date?: string;
-      }>;
-    };
-    const rawResults = Array.isArray(json.results) ? json.results : [];
+    if (res.status === 429) {
+      return { ok: false, callsMade: 1, error: 'Tavily monthly quota or rate limit reached (HTTP 429).' };
+    }
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { detail?: { error?: string } | string; error?: string };
+      const detail =
+        typeof errBody?.detail === 'string'
+          ? errBody.detail
+          : errBody?.detail?.error || errBody?.error;
+      return {
+        ok: false,
+        callsMade: 1,
+        error: detail || `Tavily API returned HTTP ${res.status}.`,
+      };
+    }
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const responseKeys = Object.keys(json).slice(0, 8);
+    if (!Array.isArray(json.results) && (typeof json.error === 'string' || json.detail)) {
+      const msg = typeof json.error === 'string' ? json.error : String(json.detail);
+      return { ok: false, callsMade: 1, error: `Tavily HTTP ${res.status}: ${msg}` };
+    }
+    const rawResults = Array.isArray(json.results)
+      ? (json.results as Array<{
+          title?: string;
+          url?: string;
+          content?: string;
+          published_date?: string;
+        }>)
+      : [];
     const candidates: RawRedditSearchCandidate[] = [];
     const sampleDroppedUrls: string[] = [];
     let droppedCount = 0;
@@ -514,10 +553,15 @@ async function callTavilyOnce(params: {
       droppedCount,
       sampleDroppedUrls,
       usedQuery: params.query,
+      httpStatus: res.status,
+      responseKeys,
+      callsMade: 1,
+      notes: [],
     };
   } catch (err) {
     return {
       ok: false,
+      callsMade: 1,
       error: err instanceof Error && err.name === 'AbortError'
         ? 'Tavily search timed out.'
         : 'Unable to reach Tavily API.',
@@ -532,50 +576,126 @@ export async function runTavilyRedditSearch(params: {
   query: string;
   timeRange: RedditTimeRange;
   maxResults?: number;
+  allowFallbackProbes?: boolean;
 }): Promise<RedditSearchRunResult> {
   const apiKey = params.apiKey.trim();
-  if (!apiKey) return { ok: false, error: 'Tavily API key is missing.' };
-  const usedQuery = formatQueryForProvider(params.query, 'tavily');
+  if (!apiKey) return { ok: false, error: 'Tavily API key is missing.', callsMade: 0 };
+  const baseQuery = formatQueryForProvider(params.query, 'tavily');
   const maxResults = params.maxResults ?? 10;
+  const allowProbes = params.allowFallbackProbes !== false;
+  const notes: string[] = [];
+  let callsMade = 0;
+
   const first = await callTavilyOnce({
     apiKey,
-    query: usedQuery,
+    query: baseQuery,
     timeRange: params.timeRange,
+    searchDepth: 'basic',
+    useIncludeDomains: true,
     maxResults,
   });
-  if (!first.ok || first.candidates.length > 0 || params.timeRange !== 'year') {
-    return first;
+  callsMade += first.callsMade ?? 1;
+  if (!first.ok) return { ...first, callsMade, notes };
+  notes.push(`basic+${params.timeRange}: HTTP ${first.httpStatus}, ${first.rawCount} raw, ${first.candidates.length} reddit`);
+  if (first.candidates.length > 0) {
+    return { ...first, callsMade, notes };
   }
-  // Reddit threads often lack reliable indexed dates; retry once without time_range when 'year' yields 0 threads.
-  const fallback = await callTavilyOnce({
+
+  // Retry 1: Drop time_range when rawCount is 0 (Reddit threads frequently lack indexed dates).
+  const noDate = await callTavilyOnce({
     apiKey,
-    query: usedQuery,
+    query: baseQuery,
     timeRange: undefined,
+    searchDepth: 'basic',
+    useIncludeDomains: true,
     maxResults,
   });
-  return fallback.ok && fallback.candidates.length >= first.candidates.length ? fallback : first;
+  callsMade += noDate.callsMade ?? 1;
+  if (!noDate.ok) {
+    notes.push(`basic(no-date) err: ${noDate.error}`);
+    return { ...first, callsMade, notes };
+  }
+  notes.push(`basic(no-date): HTTP ${noDate.httpStatus}, ${noDate.rawCount} raw, ${noDate.candidates.length} reddit`);
+  if (noDate.candidates.length > 0) {
+    return { ...noDate, callsMade, notes };
+  }
+
+  if (!allowProbes) {
+    return { ...noDate, callsMade, notes };
+  }
+
+  // Retry 2 (diagnostic probe on 1st query only): search_depth=advanced with include_domains.
+  const adv = await callTavilyOnce({
+    apiKey,
+    query: baseQuery,
+    timeRange: undefined,
+    searchDepth: 'advanced',
+    useIncludeDomains: true,
+    maxResults,
+  });
+  callsMade += adv.callsMade ?? 1;
+  if (adv.ok) {
+    notes.push(`advanced(no-date): HTTP ${adv.httpStatus}, ${adv.rawCount} raw, ${adv.candidates.length} reddit`);
+    if (adv.candidates.length > 0) {
+      return { ...adv, callsMade, notes };
+    }
+  } else {
+    notes.push(`advanced(no-date) err: ${adv.error}`);
+  }
+
+  // Retry 3 (diagnostic probe on 1st query only): drop include_domains to verify key & index reachability.
+  const webProbe = await callTavilyOnce({
+    apiKey,
+    query: `${baseQuery} reddit`,
+    timeRange: undefined,
+    searchDepth: 'basic',
+    useIncludeDomains: false,
+    maxResults: 5,
+  });
+  callsMade += webProbe.callsMade ?? 1;
+  if (webProbe.ok) {
+    const hosts = summarizeHosts(webProbe.sampleDroppedUrls);
+    notes.push(
+      `web-probe(no-domain): HTTP ${webProbe.httpStatus}, ${webProbe.rawCount} raw, ${webProbe.candidates.length} reddit` +
+        (hosts ? ` [hosts: ${hosts}]` : '')
+    );
+    if (webProbe.candidates.length > 0) {
+      return { ...webProbe, callsMade, notes };
+    }
+    if (webProbe.rawCount === 0 && webProbe.responseKeys.length > 0) {
+      notes.push(`keys: ${webProbe.responseKeys.join(',')}`);
+    }
+  } else {
+    notes.push(`web-probe err: ${webProbe.error}`);
+  }
+
+  return { ...noDate, callsMade, notes };
 }
 
 async function callExaOnce(params: {
   apiKey: string;
   query: string;
   startPublishedDate?: string;
+  useIncludeDomains?: boolean;
+  includeContents?: boolean;
   maxResults: number;
 }): Promise<RedditSearchRunResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18_000);
   try {
+    const useIncludeDomains = params.useIncludeDomains !== false;
+    const includeContents = params.includeContents !== false;
     const payload: Record<string, unknown> = {
       query: params.query,
       type: 'auto',
       numResults: Math.max(1, Math.min(15, params.maxResults)),
-      includeDomains: ['reddit.com'],
-      contents: {
-        highlights: {
-          maxCharacters: 1000,
-        },
-      },
     };
+    if (useIncludeDomains) {
+      payload.includeDomains = ['reddit.com'];
+    }
+    if (includeContents) {
+      payload.contents = { highlights: true };
+    }
     if (params.startPublishedDate) {
       payload.startPublishedDate = params.startPublishedDate;
     }
@@ -589,28 +709,41 @@ async function callExaOnce(params: {
       body: JSON.stringify(payload),
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, error: 'Exa rejected the API key. Check your key in Campaign Settings.' };
+      return {
+        ok: false,
+        callsMade: 1,
+        error: `Exa rejected the API key (HTTP ${res.status}). Check your key in Campaign Settings.`,
+      };
     }
     if (res.status === 429) {
-      return { ok: false, error: 'Exa credit quota or rate limit reached.' };
+      return { ok: false, callsMade: 1, error: 'Exa credit quota or rate limit reached (HTTP 429).' };
     }
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
       return {
         ok: false,
+        callsMade: 1,
         error: errBody?.error || errBody?.message || `Exa API returned HTTP ${res.status}.`,
       };
     }
-    const json = (await res.json().catch(() => ({}))) as {
-      results?: Array<{
-        title?: string;
-        url?: string;
-        publishedDate?: string;
-        text?: string;
-        highlights?: string[];
-      }>;
-    };
-    const rawResults = Array.isArray(json.results) ? json.results : [];
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const responseKeys = Object.keys(json).slice(0, 8);
+    if (!Array.isArray(json.results) && (typeof json.error === 'string' || typeof json.message === 'string')) {
+      return {
+        ok: false,
+        callsMade: 1,
+        error: `Exa HTTP ${res.status}: ${String(json.error || json.message)}`,
+      };
+    }
+    const rawResults = Array.isArray(json.results)
+      ? (json.results as Array<{
+          title?: string;
+          url?: string;
+          publishedDate?: string;
+          text?: string;
+          highlights?: string[];
+        }>)
+      : [];
     const candidates: RawRedditSearchCandidate[] = [];
     const sampleDroppedUrls: string[] = [];
     let droppedCount = 0;
@@ -646,10 +779,15 @@ async function callExaOnce(params: {
       droppedCount,
       sampleDroppedUrls,
       usedQuery: params.query,
+      httpStatus: res.status,
+      responseKeys,
+      callsMade: 1,
+      notes: [],
     };
   } catch (err) {
     return {
       ok: false,
+      callsMade: 1,
       error: err instanceof Error && err.name === 'AbortError'
         ? 'Exa search timed out.'
         : 'Unable to reach Exa API.',
@@ -664,28 +802,82 @@ export async function runExaRedditSearch(params: {
   query: string;
   timeRange: RedditTimeRange;
   maxResults?: number;
+  allowFallbackProbes?: boolean;
 }): Promise<RedditSearchRunResult> {
   const apiKey = params.apiKey.trim();
-  if (!apiKey) return { ok: false, error: 'Exa API key is missing.' };
+  if (!apiKey) return { ok: false, error: 'Exa API key is missing.', callsMade: 0 };
   const usedQuery = formatQueryForProvider(params.query, 'exa');
+  const plainQuery = formatQueryForProvider(params.query, 'tavily');
   const maxResults = params.maxResults ?? 10;
+  const allowProbes = params.allowFallbackProbes !== false;
+  const notes: string[] = [];
+  let callsMade = 0;
+
   const first = await callExaOnce({
     apiKey,
     query: usedQuery,
-    startPublishedDate: computeStartDateForRange(params.timeRange),
+    startPublishedDate: computeStartIsoDateForRange(params.timeRange),
+    useIncludeDomains: true,
+    includeContents: true,
     maxResults,
   });
-  if (!first.ok || first.candidates.length > 0 || params.timeRange !== 'year') {
-    return first;
+  callsMade += first.callsMade ?? 1;
+  if (!first.ok) return { ...first, callsMade, notes };
+  notes.push(`auto+${params.timeRange}: HTTP ${first.httpStatus}, ${first.rawCount} raw, ${first.candidates.length} reddit`);
+  if (first.candidates.length > 0) {
+    return { ...first, callsMade, notes };
   }
-  // Exa often misses Reddit threads when startPublishedDate is set due to unparsed thread dates.
-  const fallback = await callExaOnce({
+
+  // Retry 1: Drop startPublishedDate (Exa often misses Reddit threads with unparsed dates).
+  const noDate = await callExaOnce({
     apiKey,
     query: usedQuery,
     startPublishedDate: undefined,
+    useIncludeDomains: true,
+    includeContents: true,
     maxResults,
   });
-  return fallback.ok && fallback.candidates.length >= first.candidates.length ? fallback : first;
+  callsMade += noDate.callsMade ?? 1;
+  if (!noDate.ok) {
+    notes.push(`auto(no-date) err: ${noDate.error}`);
+    return { ...first, callsMade, notes };
+  }
+  notes.push(`auto(no-date): HTTP ${noDate.httpStatus}, ${noDate.rawCount} raw, ${noDate.candidates.length} reddit`);
+  if (noDate.candidates.length > 0) {
+    return { ...noDate, callsMade, notes };
+  }
+
+  if (!allowProbes) {
+    return { ...noDate, callsMade, notes };
+  }
+
+  // Retry 2 (diagnostic probe on 1st query only): drop includeDomains & contents to check index reachability.
+  const webProbe = await callExaOnce({
+    apiKey,
+    query: `${plainQuery} reddit.com`,
+    startPublishedDate: undefined,
+    useIncludeDomains: false,
+    includeContents: false,
+    maxResults: 8,
+  });
+  callsMade += webProbe.callsMade ?? 1;
+  if (webProbe.ok) {
+    const hosts = summarizeHosts(webProbe.sampleDroppedUrls);
+    notes.push(
+      `web-probe(no-domain): HTTP ${webProbe.httpStatus}, ${webProbe.rawCount} raw, ${webProbe.candidates.length} reddit` +
+        (hosts ? ` [hosts: ${hosts}]` : '')
+    );
+    if (webProbe.candidates.length > 0) {
+      return { ...webProbe, callsMade, notes };
+    }
+    if (webProbe.rawCount === 0 && webProbe.responseKeys.length > 0) {
+      notes.push(`keys: ${webProbe.responseKeys.join(',')}`);
+    }
+  } else {
+    notes.push(`web-probe err: ${webProbe.error}`);
+  }
+
+  return { ...noDate, callsMade, notes };
 }
 
 export async function testRedditSearchApiKey(

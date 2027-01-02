@@ -1011,21 +1011,54 @@ export function RedditCampaignsPage() {
             )}
           </div>
           {lastDiagnostics.map((d) => (
-            <div key={d.provider} className="font-mono leading-relaxed tabular-nums">
-              <strong className="uppercase text-[#18181B] dark:text-[#E4E4E7]">{d.provider}</strong>
-              {d.error ? (
-                <span className="text-[#B91C1C] dark:text-[#F87171]"> · {d.error}</span>
-              ) : (
-                <>
-                  {' '}
-                  · {d.rawCount} raw · {d.keptCount} thread · {d.addedCount} added · {d.duplicateCount} dup
-                  {d.droppedCount > 0 ? ` · ${d.droppedCount} non-thread dropped` : ''}
-                  {d.usedQuery ? ` · "${d.usedQuery}"` : ''}
-                  {d.sampleDroppedUrls.length > 0 ? ` · e.g. ${d.sampleDroppedUrls[0]}` : ''}
-                </>
+            <div key={d.provider} className="space-y-0.5 font-mono leading-relaxed tabular-nums">
+              <div>
+                <strong className="uppercase text-[#18181B] dark:text-[#E4E4E7]">{d.provider}</strong>
+                {d.error ? (
+                  <span className="text-[#B91C1C] dark:text-[#F87171]"> · {d.error}</span>
+                ) : (
+                  <>
+                    {' '}
+                    · {d.queriesRun}q{d.timeRange ? ` (${d.timeRange})` : ''} · {d.rawCount} raw · {d.keptCount} thread · {d.addedCount} added · {d.duplicateCount} dup
+                    {d.droppedCount > 0 ? ` · ${d.droppedCount} non-thread dropped` : ''}
+                    {d.usedQuery ? ` · "${d.usedQuery}"` : ''}
+                    {d.sampleDroppedUrls.length > 0 ? ` · e.g. ${d.sampleDroppedUrls[0]}` : ''}
+                  </>
+                )}
+              </div>
+              {Array.isArray(d.notes) && d.notes.length > 0 && (
+                <div className="pl-2 text-[10px] text-[#71717A] dark:text-[#8E8E98]">
+                  {d.notes.join(' | ')}
+                </div>
               )}
             </div>
           ))}
+          {lastDiagnostics.some((d) => d.keptCount === 0) && activeCampaign && (() => {
+            const kw = activeCampaign.keywords[0] || activeCampaign.competitors[0] || '';
+            const sub = activeCampaign.subreddits[0]?.name || '';
+            const gQuery = [sub ? `site:reddit.com/r/${sub}` : 'site:reddit.com', kw]
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            const gUrl = `https://www.google.com/search?q=${encodeURIComponent(gQuery)}`;
+            return (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#E6E4E0] pt-1.5 text-[11px] text-[#52525B] dark:border-[#27272A] dark:text-[#A1A1AA]">
+                <span>
+                  {lang === 'zh'
+                    ? '若引擎探测显示非 Reddit 网页有结果但 Reddit 为 0，说明 Reddit 屏蔽了该引擎爬虫。可先用 Google 打开搜索并粘贴帖子链接：'
+                    : 'If the web probe finds non-Reddit pages but 0 Reddit threads, Reddit is blocking that crawler. You can open Google search and paste thread URLs:'}
+                </span>
+                <a
+                  href={gUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[#C2410C] hover:underline dark:text-[#FB923C]"
+                >
+                  Google {sub ? `r/${sub}` : 'Reddit'} <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            );
+          })()}
           {lastDiagnostics.length === 0 &&
             searchKeys
               .filter((k) => k.lastError)

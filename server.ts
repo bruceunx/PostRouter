@@ -4274,6 +4274,7 @@ async function startServer(): Promise<void> {
       let providerError: string | null = null;
       const diag: RedditSearchProviderDiagnostic = {
         provider,
+        timeRange: campaign.timeRange,
         queriesRun: 0,
         rawCount: 0,
         keptCount: 0,
@@ -4282,12 +4283,13 @@ async function startServer(): Promise<void> {
         addedCount: 0,
         usedQuery: '',
         sampleDroppedUrls: [],
+        notes: [],
         error: null,
       };
       for (const q of queries) {
-        providerCalls += 1;
         totalQueriesRun += 1;
         diag.queriesRun += 1;
+        const allowFallbackProbes = diag.queriesRun === 1;
         const result =
           provider === 'tavily'
             ? await runTavilyRedditSearch({
@@ -4295,13 +4297,23 @@ async function startServer(): Promise<void> {
                 query: q.query,
                 timeRange: campaign.timeRange,
                 maxResults: 10,
+                allowFallbackProbes,
               })
             : await runExaRedditSearch({
                 apiKey,
                 query: q.query,
                 timeRange: campaign.timeRange,
                 maxResults: 10,
+                allowFallbackProbes,
               });
+        providerCalls += result.callsMade ?? 1;
+        if (result.notes && diag.notes) {
+          for (const n of result.notes) {
+            if (diag.notes.length < 6 && !diag.notes.includes(n)) {
+              diag.notes.push(n);
+            }
+          }
+        }
         if (!result.ok) {
           providerError = result.error;
           diag.error = result.error;

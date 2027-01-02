@@ -18,9 +18,6 @@
   ],
   "host_permissions": [
     "https://postrouter.simplecoder.dev/*",
-    "https://*.run.app/*",
-    "http://localhost:3000/*",
-    "http://127.0.0.1:3000/*",
     "https://www.linkedin.com/*",
     "https://linkedin.com/*",
     "https://x.com/*",
@@ -39,9 +36,6 @@
     "https://member.bilibili.com/*",
     "https://mp.weixin.qq.com/*"
   ],
-  "optional_host_permissions": [
-    "https://*/*"
-  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -59,10 +53,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://postrouter.simplecoder.dev/*",
-        "https://*.run.app/*",
-        "http://localhost:3000/*",
-        "http://127.0.0.1:3000/*"
+        "https://postrouter.simplecoder.dev/*"
       ],
       "js": [
         "postrouter-bridge.js"

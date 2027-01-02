@@ -10,7 +10,6 @@ import {
   ExternalLink,
   GitCommitHorizontal,
   Github,
-  Plus,
   RefreshCw,
   Repeat,
   Settings,
@@ -307,21 +306,6 @@ export function OverviewPage() {
       <PageHeader
         title={modeHeading}
         description={modeDesc}
-        actions={
-          <>
-            <Link to="/tasks">
-              <Button variant="secondary" size="sm">
-                <Plus className="h-3.5 w-3.5" />
-                {t.overview.addTask}
-              </Button>
-            </Link>
-            <Link to="/posts/new">
-              <Button variant="primary" size="sm">
-                {t.overview.composePost}
-              </Button>
-            </Link>
-          </>
-        }
       />
 
       {/* Timeframe Filter Bar */}

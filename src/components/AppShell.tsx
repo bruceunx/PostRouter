@@ -44,17 +44,20 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  // Workspace: overview, projects, tasks & research inputs
   { to: '/dashboard', labelKey: 'overview', icon: LayoutDashboard, group: 'workspace' },
   { to: '/projects', labelKey: 'projects', icon: FolderKanban, group: 'workspace' },
-  { to: '/posts', labelKey: 'posts', icon: FileText, group: 'workspace' },
+  { to: '/tasks', labelKey: 'tasks', icon: CheckSquare, group: 'workspace' },
   { to: '/feeds', labelKey: 'feeds', icon: Newspaper, group: 'workspace' },
   { to: '/materials', labelKey: 'materials', icon: Bookmark, group: 'workspace' },
-  { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'workspace' },
-  { to: '/tasks', labelKey: 'tasks', icon: CheckSquare, group: 'workspace' },
+  // Publishing: end-to-end content workflow (draft -> schedule -> media -> live -> analytics)
+  { to: '/posts', labelKey: 'posts', icon: FileText, group: 'distribution' },
+  { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'distribution' },
+  { to: '/media', labelKey: 'media', icon: FolderOpen, group: 'distribution' },
   { to: '/feed', labelKey: 'feed', icon: Rss, group: 'distribution' },
   { to: '/analytics', labelKey: 'analytics', icon: BarChart3, group: 'distribution' },
-  { to: '/media', labelKey: 'media', icon: FolderOpen, group: 'distribution' },
-  { to: '/platforms', labelKey: 'platforms', icon: Globe2, group: 'distribution' },
+  // System: platform rules, extension & settings
+  { to: '/platforms', labelKey: 'platforms', icon: Globe2, group: 'system' },
   { to: '/extension', labelKey: 'extension', icon: Puzzle, group: 'system', adminOnly: true },
   { to: '/settings', labelKey: 'settings', icon: Settings, group: 'system' },
 ];

@@ -59,7 +59,15 @@ const MONTH_NAMES_EN = [
 
 function getDefaultDueInput(timeZone: string): string {
   const parts = getTzDateTimeParts(new Date(), timeZone);
-  const iso = zonedDateTimeToIso(parts.year, parts.month, parts.day, 9, 0, timeZone);
+  const tomorrow = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
+  const iso = zonedDateTimeToIso(
+    tomorrow.getUTCFullYear(),
+    tomorrow.getUTCMonth() + 1,
+    tomorrow.getUTCDate(),
+    9,
+    0,
+    timeZone
+  );
   return isoToZonedInputValue(iso, timeZone);
 }
 

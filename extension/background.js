@@ -954,6 +954,97 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'POSTROUTER_REDDIT_READ' || message.type === 'POSTROUTER_REDDIT_FILL') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+      return false;
+    }
+    (async () => {
+      const rawUrl = typeof message.url === 'string' ? message.url.trim() : '';
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return { ok: false, error: 'Invalid Reddit URL.' };
+      }
+      if (
+        parsed.protocol !== 'https:' ||
+        (parsed.hostname !== 'www.reddit.com' &&
+          parsed.hostname !== 'old.reddit.com' &&
+          parsed.hostname !== 'reddit.com')
+      ) {
+        return { ok: false, error: 'Only https://www.reddit.com and https://old.reddit.com URLs are allowed.' };
+      }
+      const normalizedUrl =
+        parsed.hostname === 'reddit.com'
+          ? `https://www.reddit.com${parsed.pathname}${parsed.search}`
+          : parsed.toString();
+
+      const waitForTabComplete = (tabId, timeoutMs = 15000) =>
+        new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            clearTimeout(timer);
+            resolve();
+          };
+          const onUpdated = (id, info) => {
+            if (id === tabId && info.status === 'complete') finish();
+          };
+          const timer = setTimeout(finish, timeoutMs);
+          chrome.tabs.onUpdated.addListener(onUpdated);
+          chrome.tabs.get(tabId, (tab) => {
+            if (chrome.runtime.lastError || !tab || tab.status === 'complete') finish();
+          });
+        });
+
+      const isRead = message.type === 'POSTROUTER_REDDIT_READ';
+      const tab = await chrome.tabs.create({ url: normalizedUrl, active: !isRead });
+      if (!tab?.id) {
+        return { ok: false, error: 'Could not open Reddit tab.' };
+      }
+      await waitForTabComplete(tab.id);
+      await new Promise((r) => setTimeout(r, 900));
+
+      const actionSpec = isRead
+        ? { action: 'read' }
+        : {
+            action: message.mode === 'dm' ? 'fill_dm' : 'fill_comment',
+            draft: typeof message.draft === 'string' ? message.draft.slice(0, 8000) : '',
+            targetCommentId:
+              typeof message.targetCommentId === 'string' ? message.targetCommentId.slice(0, 40) : '',
+            promoPolicy:
+              typeof message.promoPolicy === 'string' ? message.promoPolicy.slice(0, 40) : '',
+            pacingNote:
+              typeof message.pacingNote === 'string' ? message.pacingNote.slice(0, 120) : '',
+          };
+
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: (spec) => {
+          window.__postrouterRedditAction = spec;
+        },
+        args: [actionSpec],
+      });
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ['reddit-helper.js'],
+      });
+      if (isRead && message.closeTab !== false) {
+        chrome.tabs.remove(tab.id).catch(() => {});
+      }
+      const out = results?.[0]?.result;
+      return out && typeof out === 'object'
+        ? out
+        : { ok: false, error: 'Reddit helper returned no data.' };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Reddit extension action failed.' }));
+    return true;
+  }
+
   if (message.type === 'POSTROUTER_FILL_RESULT') {
     prunePendingJobs();
     const tabId = sender.tab?.id;

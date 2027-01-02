@@ -71,6 +71,10 @@ const AnalyticsSiteDetailPage = lazyPageComponent(() => import('./pages/Analytic
 const ProjectsPage = lazyPageComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage');
 const ProjectDetailPage = lazyPageComponent(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
 const SettingsPage = lazyPageComponent(() => import('./pages/SettingsPage'), 'SettingsPage');
+const RedditCampaignsPage = lazyPageComponent(
+  () => import('./pages/RedditCampaignsPage'),
+  'RedditCampaignsPage'
+);
 const PrivacyPage = lazyPageComponent(() => import('./pages/PrivacyPage'), 'PrivacyPage');
 
 const rootRoute = createRootRoute({
@@ -262,6 +266,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const redditRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: '/reddit',
+  component: RedditCampaignsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -278,6 +288,7 @@ const routeTree = rootRoute.addChildren([
     calendarRoute,
     tasksRoute,
     feedRoute,
+    redditRoute,
     analyticsRoute,
     analyticsSiteDetailRoute,
     mediaRoute,

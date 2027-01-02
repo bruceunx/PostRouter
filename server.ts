@@ -61,6 +61,42 @@ import {
   type PaymentSettingsPublic,
   type StoredSubscriptionRecord,
 } from './shared/payments';
+import {
+  REDDIT_SEARCH_PROVIDERS,
+  REDDIT_SOFT_DAILY_LIMIT,
+  REDDIT_SOFT_SUBREDDIT_LIMIT,
+  analyzeRedditThreadWithAi,
+  buildCampaignSearchQueries,
+  buildRedditDmUrl,
+  currentUsageMonth,
+  draftRedditReplyWithAi,
+  isRedditSearchProvider,
+  normalizeRedditHandle,
+  normalizeSubredditName,
+  runExaRedditSearch,
+  runTavilyRedditSearch,
+  sanitizeRedditId,
+  sanitizeRedditThreadUrl,
+  sanitizeSafeHttpUrl,
+  scoreRedditMetadataWithAi,
+  testRedditSearchApiKey,
+  validateCampaignInput,
+  validateThreadSnapshotInput,
+  type RedditCampaign,
+  type RedditCommentItem,
+  type RedditLead,
+  type RedditLeadStatus,
+  type RedditOpportunity,
+  type RedditOpportunityStatus,
+  type RedditPacingStats,
+  type RedditPromoPolicy,
+  type RedditReplyDraft,
+  type RedditReplySurface,
+  type RedditReplyTone,
+  type RedditSearchKeyPublic,
+  type RedditSearchProvider,
+  type RedditSubredditConfig,
+} from './shared/redditCampaigns';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
 import { fetchGithubStats } from './shared/githubStats';
 import {
@@ -306,6 +342,125 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
       );
       CREATE INDEX IF NOT EXISTS idx_payment_webhook_subs_conn
         ON payment_webhook_subscriptions(connection_id, status);
+      CREATE TABLE IF NOT EXISTS reddit_search_keys (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('tavily', 'exa')),
+        api_key_encrypted TEXT,
+        api_key_hint TEXT,
+        monthly_searches_used INTEGER NOT NULL DEFAULT 0,
+        usage_month TEXT NOT NULL DEFAULT '',
+        last_tested_at TEXT,
+        last_error TEXT,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (workspace_id, provider)
+      );
+      CREATE TABLE IF NOT EXISTS reddit_campaigns (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        project_id TEXT,
+        name TEXT NOT NULL,
+        product_summary TEXT NOT NULL DEFAULT '',
+        product_url TEXT NOT NULL DEFAULT '',
+        target_audience TEXT NOT NULL DEFAULT '',
+        keywords_json TEXT NOT NULL DEFAULT '[]',
+        competitors_json TEXT NOT NULL DEFAULT '[]',
+        subreddits_json TEXT NOT NULL DEFAULT '[]',
+        time_range TEXT NOT NULL DEFAULT 'month' CHECK (time_range IN ('day', 'week', 'month', 'year')),
+        min_meta_score INTEGER NOT NULL DEFAULT 60 CHECK (min_meta_score >= 0 AND min_meta_score <= 100),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_reddit_campaigns_workspace
+        ON reddit_campaigns(workspace_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS reddit_opportunities (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES reddit_campaigns(id) ON DELETE SET NULL,
+        canonical_post_id TEXT NOT NULL,
+        url TEXT NOT NULL,
+        subreddit TEXT NOT NULL,
+        promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
+        source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'manual')),
+        hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
+        target_comment_id TEXT,
+        title TEXT NOT NULL,
+        snippet TEXT NOT NULL DEFAULT '',
+        author_handle TEXT NOT NULL DEFAULT '',
+        published_at TEXT,
+        meta_score INTEGER,
+        meta_verdict TEXT CHECK (meta_verdict IS NULL OR meta_verdict IN ('keep', 'skip')),
+        meta_reason TEXT NOT NULL DEFAULT '',
+        intent_tags_json TEXT NOT NULL DEFAULT '[]',
+        deep_fetched_at TEXT,
+        deep_body TEXT NOT NULL DEFAULT '',
+        deep_score INTEGER,
+        deep_verdict TEXT CHECK (deep_verdict IS NULL OR deep_verdict IN ('keep', 'skip')),
+        deep_summary TEXT NOT NULL DEFAULT '',
+        promo_warning TEXT NOT NULL DEFAULT '',
+        recommended_angle TEXT NOT NULL DEFAULT '',
+        subreddit_rules TEXT NOT NULL DEFAULT '',
+        upvotes INTEGER,
+        comment_count INTEGER,
+        is_locked INTEGER NOT NULL DEFAULT 0 CHECK (is_locked IN (0, 1)),
+        is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'shortlisted', 'deep_read', 'drafted', 'filled', 'published', 'skipped')),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (workspace_id, canonical_post_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reddit_opps_workspace
+        ON reddit_opportunities(workspace_id, status, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS reddit_comments (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        opportunity_id TEXT NOT NULL REFERENCES reddit_opportunities(id) ON DELETE CASCADE,
+        comment_id TEXT NOT NULL,
+        author_handle TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL,
+        score INTEGER,
+        permalink TEXT NOT NULL DEFAULT '',
+        intent_score INTEGER,
+        intent_reason TEXT NOT NULL DEFAULT '',
+        is_highlighted INTEGER NOT NULL DEFAULT 0 CHECK (is_highlighted IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (opportunity_id, comment_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reddit_comments_opp
+        ON reddit_comments(opportunity_id, is_highlighted DESC);
+      CREATE TABLE IF NOT EXISTS reddit_leads (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        author_handle TEXT NOT NULL,
+        seen_count INTEGER NOT NULL DEFAULT 1,
+        top_intent_score INTEGER,
+        pain_summary TEXT NOT NULL DEFAULT '',
+        last_opportunity_id TEXT REFERENCES reddit_opportunities(id) ON DELETE SET NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'discovered' CHECK (status IN ('discovered', 'queued', 'contacted', 'replied', 'ignored')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (workspace_id, author_handle)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reddit_leads_workspace
+        ON reddit_leads(workspace_id, top_intent_score DESC);
+      CREATE TABLE IF NOT EXISTS reddit_reply_drafts (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        opportunity_id TEXT REFERENCES reddit_opportunities(id) ON DELETE SET NULL,
+        comment_id TEXT,
+        lead_handle TEXT NOT NULL DEFAULT '',
+        surface TEXT NOT NULL DEFAULT 'comment' CHECK (surface IN ('comment', 'dm')),
+        tone TEXT NOT NULL DEFAULT 'helpful_peer' CHECK (tone IN ('helpful_peer', 'transparent_founder', 'technical_answer')),
+        body TEXT NOT NULL,
+        target_url TEXT NOT NULL DEFAULT '',
+        subreddit TEXT NOT NULL DEFAULT '',
+        filled_at TEXT,
+        published_at TEXT,
+        published_url TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_reddit_drafts_workspace
+        ON reddit_reply_drafts(workspace_id, updated_at DESC);
     `);
     const aiTableRow = sqlite
       .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'workspace_ai_settings'")
@@ -3475,6 +3630,1565 @@ async function startServer(): Promise<void> {
       .run(connId, wsId);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
+  });
+
+  // --- Reddit Campaigns (Tavily + Exa free search APIs + BYO AI 2-stage filter + Extension read/fill) ---
+  function safeJsonParseArray<T>(raw: unknown): T[] {
+    if (typeof raw !== 'string' || !raw.trim()) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function mapLocalRedditCampaign(row: Record<string, unknown>): RedditCampaign {
+    return {
+      id: String(row.id),
+      projectId: row.project_id ? String(row.project_id) : null,
+      name: String(row.name || ''),
+      productSummary: String(row.product_summary || ''),
+      productUrl: String(row.product_url || ''),
+      targetAudience: String(row.target_audience || ''),
+      keywords: safeJsonParseArray<string>(row.keywords_json),
+      competitors: safeJsonParseArray<string>(row.competitors_json),
+      subreddits: safeJsonParseArray<RedditSubredditConfig>(row.subreddits_json),
+      timeRange:
+        row.time_range === 'day' || row.time_range === 'week' || row.time_range === 'year'
+          ? row.time_range
+          : 'month',
+      minMetaScore: Number(row.min_meta_score ?? 60),
+      createdAt: String(row.created_at || ''),
+      updatedAt: String(row.updated_at || ''),
+    };
+  }
+
+  function mapLocalRedditOpportunity(row: Record<string, unknown>): RedditOpportunity {
+    return {
+      id: String(row.id),
+      campaignId: row.campaign_id ? String(row.campaign_id) : null,
+      canonicalPostId: String(row.canonical_post_id || ''),
+      url: String(row.url || ''),
+      subreddit: String(row.subreddit || ''),
+      promoPolicy: (row.promo_policy as RedditPromoPolicy) || 'unknown',
+      sourceEngine: (row.source_engine as RedditSearchProvider | 'manual') || 'manual',
+      hitType: row.hit_type === 'comment' ? 'comment' : 'thread',
+      targetCommentId: row.target_comment_id ? String(row.target_comment_id) : null,
+      title: String(row.title || ''),
+      snippet: String(row.snippet || ''),
+      authorHandle: String(row.author_handle || ''),
+      publishedAt: row.published_at ? String(row.published_at) : null,
+      metaScore: row.meta_score === null || row.meta_score === undefined ? null : Number(row.meta_score),
+      metaVerdict: row.meta_verdict === 'keep' || row.meta_verdict === 'skip' ? row.meta_verdict : null,
+      metaReason: String(row.meta_reason || ''),
+      intentTags: safeJsonParseArray<string>(row.intent_tags_json),
+      deepFetchedAt: row.deep_fetched_at ? String(row.deep_fetched_at) : null,
+      deepBody: String(row.deep_body || ''),
+      deepScore: row.deep_score === null || row.deep_score === undefined ? null : Number(row.deep_score),
+      deepVerdict: row.deep_verdict === 'keep' || row.deep_verdict === 'skip' ? row.deep_verdict : null,
+      deepSummary: String(row.deep_summary || ''),
+      promoWarning: String(row.promo_warning || ''),
+      recommendedAngle: String(row.recommended_angle || ''),
+      subredditRules: String(row.subreddit_rules || ''),
+      upvotes: row.upvotes === null || row.upvotes === undefined ? null : Number(row.upvotes),
+      commentCount:
+        row.comment_count === null || row.comment_count === undefined ? null : Number(row.comment_count),
+      isLocked: Number(row.is_locked) === 1,
+      isArchived: Number(row.is_archived) === 1,
+      status: (row.status as RedditOpportunityStatus) || 'new',
+      createdAt: String(row.created_at || ''),
+      updatedAt: String(row.updated_at || ''),
+    };
+  }
+
+  function mapLocalRedditComment(row: Record<string, unknown>): RedditCommentItem {
+    return {
+      id: String(row.id),
+      opportunityId: String(row.opportunity_id || ''),
+      commentId: String(row.comment_id || ''),
+      authorHandle: String(row.author_handle || ''),
+      body: String(row.body || ''),
+      score: row.score === null || row.score === undefined ? null : Number(row.score),
+      permalink: String(row.permalink || ''),
+      intentScore:
+        row.intent_score === null || row.intent_score === undefined ? null : Number(row.intent_score),
+      intentReason: String(row.intent_reason || ''),
+      isHighlighted: Number(row.is_highlighted) === 1,
+      createdAt: String(row.created_at || ''),
+    };
+  }
+
+  function mapLocalRedditLead(row: Record<string, unknown>): RedditLead {
+    return {
+      id: String(row.id),
+      authorHandle: String(row.author_handle || ''),
+      seenCount: Number(row.seen_count ?? 1),
+      topIntentScore:
+        row.top_intent_score === null || row.top_intent_score === undefined
+          ? null
+          : Number(row.top_intent_score),
+      painSummary: String(row.pain_summary || ''),
+      lastOpportunityId: row.last_opportunity_id ? String(row.last_opportunity_id) : null,
+      notes: String(row.notes || ''),
+      status: (row.status as RedditLeadStatus) || 'discovered',
+      updatedAt: String(row.updated_at || ''),
+    };
+  }
+
+  function mapLocalRedditDraft(row: Record<string, unknown>): RedditReplyDraft {
+    return {
+      id: String(row.id),
+      opportunityId: row.opportunity_id ? String(row.opportunity_id) : null,
+      commentId: row.comment_id ? String(row.comment_id) : null,
+      leadHandle: String(row.lead_handle || ''),
+      surface: row.surface === 'dm' ? 'dm' : 'comment',
+      tone:
+        row.tone === 'transparent_founder' || row.tone === 'technical_answer'
+          ? row.tone
+          : 'helpful_peer',
+      body: String(row.body || ''),
+      targetUrl: String(row.target_url || ''),
+      subreddit: String(row.subreddit || ''),
+      filledAt: row.filled_at ? String(row.filled_at) : null,
+      publishedAt: row.published_at ? String(row.published_at) : null,
+      publishedUrl: row.published_url ? String(row.published_url) : null,
+      createdAt: String(row.created_at || ''),
+      updatedAt: String(row.updated_at || ''),
+    };
+  }
+
+  function buildLocalRedditSearchKeysPublic(wsId: string): RedditSearchKeyPublic[] {
+    const month = currentUsageMonth();
+    const rows = sqlite
+      .prepare(
+        `SELECT provider, api_key_encrypted, api_key_hint, monthly_searches_used, usage_month,
+                last_tested_at, last_error, updated_at
+         FROM reddit_search_keys WHERE workspace_id = ?`
+      )
+      .all(wsId) as Array<Record<string, unknown>>;
+    const byProvider = new Map(rows.map((r) => [String(r.provider), r]));
+    return REDDIT_SEARCH_PROVIDERS.map((provider) => {
+      const row = byProvider.get(provider);
+      const rowMonth = row ? String(row.usage_month || '') : month;
+      const used = row && rowMonth === month ? Number(row.monthly_searches_used || 0) : 0;
+      return {
+        provider,
+        hasApiKey: Boolean(row?.api_key_encrypted),
+        apiKeyMasked: row?.api_key_hint ? String(row.api_key_hint) : null,
+        monthlySearchesUsed: used,
+        usageMonth: month,
+        lastTestedAt: row?.last_tested_at ? String(row.last_tested_at) : null,
+        lastError: row?.last_error ? String(row.last_error) : null,
+        updatedAt: row?.updated_at ? String(row.updated_at) : null,
+      };
+    });
+  }
+
+  async function resolveLocalAiConfig(wsId: string): Promise<{
+    apiKey?: string;
+    provider: AiProviderId;
+    baseUrl?: string;
+    model?: string;
+  }> {
+    const settingsRow = sqlite
+      .prepare(
+        'SELECT provider, base_url, model, api_key_encrypted FROM workspace_ai_settings WHERE workspace_id = ?'
+      )
+      .get(wsId) as
+      | {
+          provider: string;
+          base_url: string;
+          model: string;
+          api_key_encrypted: string | null;
+        }
+      | undefined;
+    const provider: AiProviderId =
+      settingsRow && isAiProviderId(settingsRow.provider) ? settingsRow.provider : 'deepseek';
+    const decryptedKey = settingsRow?.api_key_encrypted
+      ? await decryptAiSecret(settingsRow.api_key_encrypted, authSecret)
+      : null;
+    return {
+      apiKey: decryptedKey ?? undefined,
+      provider,
+      baseUrl: settingsRow?.base_url,
+      model: settingsRow?.model,
+    };
+  }
+
+  function computeLocalRedditPacing(drafts: RedditReplyDraft[]): RedditPacingStats {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    let replies24h = 0;
+    let filled24h = 0;
+    const perSubreddit24h: Record<string, number> = {};
+    for (const d of drafts) {
+      const pubTime = d.publishedAt ? Date.parse(d.publishedAt) : Number.NaN;
+      const fillTime = d.filledAt ? Date.parse(d.filledAt) : Number.NaN;
+      if (!Number.isNaN(pubTime) && pubTime >= cutoff) {
+        replies24h += 1;
+        const sub = d.subreddit.toLowerCase();
+        if (sub) perSubreddit24h[sub] = (perSubreddit24h[sub] || 0) + 1;
+      } else if (!Number.isNaN(fillTime) && fillTime >= cutoff) {
+        filled24h += 1;
+      }
+    }
+    return {
+      replies24h,
+      filled24h,
+      perSubreddit24h,
+      dailySoftLimit: REDDIT_SOFT_DAILY_LIMIT,
+      subredditSoftLimit: REDDIT_SOFT_SUBREDDIT_LIMIT,
+    };
+  }
+
+  function upsertLocalRedditLead(
+    wsId: string,
+    rawHandle: string,
+    opportunityId: string,
+    score?: number | null,
+    painSummary?: string
+  ) {
+    const handle = normalizeRedditHandle(rawHandle);
+    if (!handle) return;
+    const now = new Date().toISOString();
+    const existing = sqlite
+      .prepare(
+        'SELECT id, seen_count, top_intent_score, pain_summary FROM reddit_leads WHERE workspace_id = ? AND author_handle = ?'
+      )
+      .get(wsId, handle) as
+      | { id: string; seen_count: number; top_intent_score: number | null; pain_summary: string }
+      | undefined;
+    if (existing) {
+      const nextScore =
+        typeof score === 'number'
+          ? Math.max(existing.top_intent_score ?? 0, score)
+          : existing.top_intent_score;
+      const nextPain = painSummary?.trim() ? painSummary.trim().slice(0, 320) : existing.pain_summary;
+      sqlite
+        .prepare(
+          `UPDATE reddit_leads SET
+            seen_count = seen_count + 1,
+            top_intent_score = ?,
+            pain_summary = ?,
+            last_opportunity_id = ?,
+            updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .run(nextScore, nextPain, opportunityId, now, existing.id, wsId);
+    } else {
+      sqlite
+        .prepare(
+          `INSERT INTO reddit_leads
+            (id, workspace_id, author_handle, seen_count, top_intent_score, pain_summary, last_opportunity_id, status, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?, ?, 'discovered', ?)`
+        )
+        .run(
+          crypto.randomUUID(),
+          wsId,
+          handle,
+          typeof score === 'number' ? score : null,
+          painSummary?.trim().slice(0, 320) || '',
+          opportunityId,
+          now
+        );
+    }
+  }
+
+  app.get('/api/reddit/overview', async (req, res) => {
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const searchKeys = buildLocalRedditSearchKeysPublic(wsId);
+    const campaigns = (
+      sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE workspace_id = ? ORDER BY created_at DESC')
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditCampaign);
+    const opportunities = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 300'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditOpportunity);
+    const comments = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_comments WHERE workspace_id = ? ORDER BY is_highlighted DESC, intent_score DESC, created_at DESC LIMIT 400'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditComment);
+    const leads = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_leads WHERE workspace_id = ? ORDER BY COALESCE(top_intent_score, -1) DESC, updated_at DESC LIMIT 200'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditLead);
+    const drafts = (
+      sqlite
+        .prepare('SELECT * FROM reddit_reply_drafts WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 200')
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditDraft);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      searchKeys,
+      campaigns,
+      opportunities,
+      comments,
+      leads,
+      drafts,
+      pacing: computeLocalRedditPacing(drafts),
+    });
+  });
+
+  app.put('/api/reddit/keys/:provider', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const provider = req.params.provider;
+    if (!isRedditSearchProvider(provider)) {
+      res.status(400).json({ error: 'Invalid search provider. Use tavily or exa.' });
+      return;
+    }
+    const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+    if (!apiKey || apiKey.length < 8 || apiKey.length > 300) {
+      res.status(400).json({ error: 'Please provide a valid API key.' });
+      return;
+    }
+    const shouldTest = Boolean(req.body?.test);
+    let lastTestedAt: string | null = null;
+    let lastError: string | null = null;
+    if (shouldTest) {
+      const check = await testRedditSearchApiKey(provider, apiKey);
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+      lastTestedAt = new Date().toISOString();
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const enc = await encryptAiSecret(apiKey, authSecret);
+    const hint = maskAiApiKey(apiKey);
+    const now = new Date().toISOString();
+    const month = currentUsageMonth();
+    sqlite
+      .prepare(
+        `INSERT INTO reddit_search_keys
+          (workspace_id, provider, api_key_encrypted, api_key_hint, monthly_searches_used, usage_month, last_tested_at, last_error, updated_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id, provider) DO UPDATE SET
+          api_key_encrypted = excluded.api_key_encrypted,
+          api_key_hint = excluded.api_key_hint,
+          last_tested_at = COALESCE(excluded.last_tested_at, reddit_search_keys.last_tested_at),
+          last_error = excluded.last_error,
+          updated_at = excluded.updated_at`
+      )
+      .run(wsId, provider, enc, hint, month, lastTestedAt, lastError, now);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ searchKeys: buildLocalRedditSearchKeysPublic(wsId) });
+  });
+
+  app.post('/api/reddit/keys/:provider/test', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const provider = req.params.provider;
+    if (!isRedditSearchProvider(provider)) {
+      res.status(400).json({ error: 'Invalid search provider.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const row = sqlite
+      .prepare('SELECT api_key_encrypted FROM reddit_search_keys WHERE workspace_id = ? AND provider = ?')
+      .get(wsId, provider) as { api_key_encrypted: string | null } | undefined;
+    if (!row?.api_key_encrypted) {
+      res.status(400).json({ error: `No ${provider} API key saved yet.` });
+      return;
+    }
+    const apiKey = await decryptAiSecret(row.api_key_encrypted, authSecret);
+    if (!apiKey) {
+      res.status(500).json({ error: 'Failed to decrypt saved API key.' });
+      return;
+    }
+    const check = await testRedditSearchApiKey(provider, apiKey);
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        'UPDATE reddit_search_keys SET last_tested_at = ?, last_error = ?, updated_at = ? WHERE workspace_id = ? AND provider = ?'
+      )
+      .run(now, check.ok ? null : check.error, now, wsId, provider);
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (!check.ok) {
+      res.status(400).json({ error: check.error, searchKeys: buildLocalRedditSearchKeysPublic(wsId) });
+      return;
+    }
+    res.json({ ok: true, searchKeys: buildLocalRedditSearchKeysPublic(wsId) });
+  });
+
+  app.delete('/api/reddit/keys/:provider', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const provider = req.params.provider;
+    if (!isRedditSearchProvider(provider)) {
+      res.status(400).json({ error: 'Invalid search provider.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite
+      .prepare('DELETE FROM reddit_search_keys WHERE workspace_id = ? AND provider = ?')
+      .run(wsId, provider);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, searchKeys: buildLocalRedditSearchKeysPublic(wsId) });
+  });
+
+  app.post('/api/reddit/campaigns', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const parsed = validateCampaignInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const d = parsed.data;
+    sqlite
+      .prepare(
+        `INSERT INTO reddit_campaigns
+          (id, workspace_id, project_id, name, product_summary, product_url, target_audience,
+           keywords_json, competitors_json, subreddits_json, time_range, min_meta_score, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        wsId,
+        d.projectId,
+        d.name,
+        d.productSummary,
+        d.productUrl,
+        d.targetAudience,
+        JSON.stringify(d.keywords),
+        JSON.stringify(d.competitors),
+        JSON.stringify(d.subreddits),
+        d.timeRange,
+        d.minMetaScore,
+        now,
+        now
+      );
+    const row = sqlite
+      .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ campaign: mapLocalRedditCampaign(row) });
+  });
+
+  app.put('/api/reddit/campaigns/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const id = sanitizeRedditId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid campaign ID.' });
+      return;
+    }
+    const parsed = validateCampaignInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT id FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId);
+    if (!existing) {
+      res.status(404).json({ error: 'Campaign not found.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const d = parsed.data;
+    sqlite
+      .prepare(
+        `UPDATE reddit_campaigns SET
+          project_id = ?, name = ?, product_summary = ?, product_url = ?, target_audience = ?,
+          keywords_json = ?, competitors_json = ?, subreddits_json = ?, time_range = ?, min_meta_score = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .run(
+        d.projectId,
+        d.name,
+        d.productSummary,
+        d.productUrl,
+        d.targetAudience,
+        JSON.stringify(d.keywords),
+        JSON.stringify(d.competitors),
+        JSON.stringify(d.subreddits),
+        d.timeRange,
+        d.minMetaScore,
+        now,
+        id,
+        wsId
+      );
+    const row = sqlite
+      .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ campaign: mapLocalRedditCampaign(row) });
+  });
+
+  app.delete('/api/reddit/campaigns/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const id = sanitizeRedditId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid campaign ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite.prepare('DELETE FROM reddit_campaigns WHERE id = ? AND workspace_id = ?').run(id, wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/reddit/campaigns/:id/search', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const campaignId = sanitizeRedditId(req.params.id);
+    if (!campaignId) {
+      res.status(400).json({ error: 'Invalid campaign ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const campaignRow = sqlite
+      .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+      .get(campaignId, wsId) as Record<string, unknown> | undefined;
+    if (!campaignRow) {
+      res.status(404).json({ error: 'Campaign not found.' });
+      return;
+    }
+    const campaign = mapLocalRedditCampaign(campaignRow);
+    const queries = buildCampaignSearchQueries(campaign);
+    if (queries.length === 0) {
+      res.status(400).json({ error: 'Add at least one keyword or subreddit to your campaign first.' });
+      return;
+    }
+    const requestedProviders: RedditSearchProvider[] = Array.isArray(req.body?.providers)
+      ? (req.body.providers as unknown[]).filter(isRedditSearchProvider)
+      : [...REDDIT_SEARCH_PROVIDERS];
+    if (requestedProviders.length === 0) {
+      res.status(400).json({ error: 'Select at least one search provider (tavily or exa).' });
+      return;
+    }
+
+    const keyRows = sqlite
+      .prepare(
+        'SELECT provider, api_key_encrypted, monthly_searches_used, usage_month FROM reddit_search_keys WHERE workspace_id = ?'
+      )
+      .all(wsId) as Array<{
+      provider: string;
+      api_key_encrypted: string | null;
+      monthly_searches_used: number;
+      usage_month: string;
+    }>;
+    const activeProviders: Array<{ provider: RedditSearchProvider; apiKey: string }> = [];
+    for (const provider of requestedProviders) {
+      const row = keyRows.find((r) => r.provider === provider);
+      if (!row?.api_key_encrypted) continue;
+      const decrypted = await decryptAiSecret(row.api_key_encrypted, authSecret);
+      if (decrypted) activeProviders.push({ provider, apiKey: decrypted });
+    }
+    if (activeProviders.length === 0) {
+      res.status(400).json({
+        error: 'Configure a Tavily or Exa AI API key in Campaign Settings before running search.',
+      });
+      return;
+    }
+
+    const policyBySub = new Map<string, RedditPromoPolicy>(
+      campaign.subreddits.map((s) => [normalizeSubredditName(s.name).toLowerCase(), s.promoPolicy])
+    );
+    const errors: string[] = [];
+    let addedCount = 0;
+    let duplicateCount = 0;
+    let totalQueriesRun = 0;
+    const month = currentUsageMonth();
+    const now = new Date().toISOString();
+
+    for (const { provider, apiKey } of activeProviders) {
+      let providerCalls = 0;
+      let providerError: string | null = null;
+      for (const q of queries) {
+        providerCalls += 1;
+        totalQueriesRun += 1;
+        const result =
+          provider === 'tavily'
+            ? await runTavilyRedditSearch({
+                apiKey,
+                query: q.query,
+                timeRange: campaign.timeRange,
+                maxResults: 10,
+              })
+            : await runExaRedditSearch({
+                apiKey,
+                query: q.query,
+                timeRange: campaign.timeRange,
+                maxResults: 10,
+              });
+        if (!result.ok) {
+          providerError = result.error;
+          errors.push(`${provider}: ${result.error}`);
+          break;
+        }
+        for (const cand of result.candidates) {
+          const existing = sqlite
+            .prepare('SELECT id FROM reddit_opportunities WHERE workspace_id = ? AND canonical_post_id = ?')
+            .get(wsId, cand.canonicalPostId);
+          if (existing) {
+            duplicateCount += 1;
+            continue;
+          }
+          const promoPolicy = policyBySub.get(cand.subreddit.toLowerCase()) || 'unknown';
+          sqlite
+            .prepare(
+              `INSERT OR IGNORE INTO reddit_opportunities
+                (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
+                 source_engine, hit_type, target_comment_id, title, snippet, published_at, status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
+            )
+            .run(
+              crypto.randomUUID(),
+              wsId,
+              campaignId,
+              cand.canonicalPostId,
+              cand.url,
+              cand.subreddit,
+              promoPolicy,
+              cand.sourceEngine,
+              cand.hitType,
+              cand.targetCommentId,
+              cand.title,
+              cand.snippet,
+              cand.publishedAt,
+              now,
+              now
+            );
+          addedCount += 1;
+        }
+      }
+      sqlite
+        .prepare(
+          `UPDATE reddit_search_keys SET
+            monthly_searches_used = CASE WHEN usage_month = ? THEN monthly_searches_used + ? ELSE ? END,
+            usage_month = ?,
+            last_error = ?,
+            updated_at = ?
+           WHERE workspace_id = ? AND provider = ?`
+        )
+        .run(month, providerCalls, providerCalls, month, providerError, now, wsId, provider);
+    }
+
+    const opportunities = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 300'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditOpportunity);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      addedCount,
+      duplicateCount,
+      queriesRun: totalQueriesRun,
+      errors,
+      searchKeys: buildLocalRedditSearchKeysPublic(wsId),
+      opportunities,
+    });
+  });
+
+  app.post('/api/reddit/opportunities/score-meta', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const campaignId = sanitizeRedditId(req.body?.campaignId);
+    const autoSkip = Boolean(req.body?.autoSkip);
+    const ids = Array.isArray(req.body?.ids)
+      ? (req.body.ids as unknown[]).map(sanitizeRedditId).filter((v): v is string => Boolean(v))
+      : [];
+
+    let campaign: RedditCampaign | null = null;
+    if (campaignId) {
+      const cRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+        .get(campaignId, wsId) as Record<string, unknown> | undefined;
+      if (cRow) campaign = mapLocalRedditCampaign(cRow);
+    }
+    if (!campaign) {
+      const firstRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(wsId) as Record<string, unknown> | undefined;
+      if (firstRow) campaign = mapLocalRedditCampaign(firstRow);
+    }
+    if (!campaign) {
+      res.status(400).json({ error: 'Create a campaign first so AI knows your product context.' });
+      return;
+    }
+
+    let rows: Array<Record<string, unknown>>;
+    if (ids.length > 0) {
+      const placeholders = ids.slice(0, 20).map(() => '?').join(',');
+      rows = sqlite
+        .prepare(
+          `SELECT * FROM reddit_opportunities WHERE workspace_id = ? AND id IN (${placeholders}) LIMIT 20`
+        )
+        .all(wsId, ...ids.slice(0, 20)) as Array<Record<string, unknown>>;
+    } else if (campaignId) {
+      rows = sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? AND campaign_id = ? AND meta_score IS NULL ORDER BY created_at DESC LIMIT 20'
+        )
+        .all(wsId, campaignId) as Array<Record<string, unknown>>;
+    } else {
+      rows = sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? AND meta_score IS NULL ORDER BY created_at DESC LIMIT 20'
+        )
+        .all(wsId) as Array<Record<string, unknown>>;
+    }
+
+    if (rows.length === 0) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, scoredCount: 0, opportunities: [] });
+      return;
+    }
+
+    const aiCfg = await resolveLocalAiConfig(wsId);
+    const result = await scoreRedditMetadataWithAi({
+      ...aiCfg,
+      campaign,
+      items: rows.map((r) => ({
+        id: String(r.id),
+        subreddit: String(r.subreddit || ''),
+        title: String(r.title || ''),
+        snippet: String(r.snippet || ''),
+        url: String(r.url || ''),
+        publishedAt: r.published_at ? String(r.published_at) : null,
+      })),
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const rowById = new Map(rows.map((r) => [String(r.id), r]));
+    for (const s of result.scores) {
+      const orig = rowById.get(s.id);
+      const currentStatus = String(orig?.status || 'new');
+      let nextStatus = currentStatus;
+      if (currentStatus === 'new') {
+        if (s.metaVerdict === 'keep') nextStatus = 'shortlisted';
+        else if (autoSkip && s.metaVerdict === 'skip') nextStatus = 'skipped';
+      }
+      sqlite
+        .prepare(
+          `UPDATE reddit_opportunities SET
+            meta_score = ?, meta_verdict = ?, meta_reason = ?, intent_tags_json = ?, status = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .run(
+          s.metaScore,
+          s.metaVerdict,
+          s.metaReason,
+          JSON.stringify(s.intentTags),
+          nextStatus,
+          now,
+          s.id,
+          wsId
+        );
+    }
+
+    const opportunities = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 300'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditOpportunity);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, scoredCount: result.scores.length, model: result.model, opportunities });
+  });
+
+  app.post('/api/reddit/opportunities/clip', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const parsedUrl = sanitizeRedditThreadUrl(req.body?.url);
+    if (!parsedUrl) {
+      res.status(400).json({ error: 'Please paste a valid reddit.com thread or comment URL.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const campaignId = sanitizeRedditId(req.body?.campaignId);
+    const title =
+      typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim().slice(0, 280)
+        : `r/${parsedUrl.subreddit} thread`;
+    const snippet = typeof req.body?.snippet === 'string' ? req.body.snippet.trim().slice(0, 800) : '';
+    const promoPolicy: RedditPromoPolicy =
+      req.body?.promoPolicy === 'promo_friendly' ||
+      req.body?.promoPolicy === 'moderate' ||
+      req.body?.promoPolicy === 'strict'
+        ? req.body.promoPolicy
+        : 'unknown';
+    const now = new Date().toISOString();
+
+    const existing = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE workspace_id = ? AND canonical_post_id = ?')
+      .get(wsId, parsedUrl.canonicalPostId) as Record<string, unknown> | undefined;
+    if (existing) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ opportunity: mapLocalRedditOpportunity(existing), duplicate: true });
+      return;
+    }
+    const id = crypto.randomUUID();
+    sqlite
+      .prepare(
+        `INSERT INTO reddit_opportunities
+          (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
+           source_engine, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?, 'shortlisted', ?, ?)`
+      )
+      .run(
+        id,
+        wsId,
+        campaignId,
+        parsedUrl.canonicalPostId,
+        parsedUrl.url,
+        parsedUrl.subreddit,
+        promoPolicy,
+        parsedUrl.hitType,
+        parsedUrl.targetCommentId,
+        title,
+        snippet,
+        now,
+        now
+      );
+    const row = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ opportunity: mapLocalRedditOpportunity(row), duplicate: false });
+  });
+
+  app.post('/api/reddit/opportunities/:id/snapshot', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const oppId = sanitizeRedditId(req.params.id);
+    if (!oppId) {
+      res.status(400).json({ error: 'Invalid opportunity ID.' });
+      return;
+    }
+    const parsed = validateThreadSnapshotInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Opportunity not found.' });
+      return;
+    }
+    const d = parsed.data;
+    const now = new Date().toISOString();
+    const curStatus = String(existing.status || 'new');
+    const nextStatus = curStatus === 'new' || curStatus === 'shortlisted' ? 'deep_read' : curStatus;
+    sqlite
+      .prepare(
+        `UPDATE reddit_opportunities SET
+          title = COALESCE(NULLIF(?, ''), title),
+          deep_fetched_at = ?,
+          deep_body = ?,
+          author_handle = COALESCE(NULLIF(?, ''), author_handle),
+          subreddit_rules = ?,
+          upvotes = ?,
+          comment_count = ?,
+          is_locked = ?,
+          is_archived = ?,
+          status = ?,
+          updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .run(
+        d.title || '',
+        now,
+        d.body,
+        d.authorHandle,
+        d.subredditRules,
+        d.upvotes,
+        d.commentCount,
+        d.isLocked ? 1 : 0,
+        d.isArchived ? 1 : 0,
+        nextStatus,
+        now,
+        oppId,
+        wsId
+      );
+
+    for (const c of d.comments) {
+      sqlite
+        .prepare(
+          `INSERT INTO reddit_comments
+            (id, workspace_id, opportunity_id, comment_id, author_handle, body, score, permalink, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(opportunity_id, comment_id) DO UPDATE SET
+            body = excluded.body,
+            score = excluded.score,
+            author_handle = CASE WHEN excluded.author_handle != '' THEN excluded.author_handle ELSE reddit_comments.author_handle END,
+            permalink = CASE WHEN excluded.permalink != '' THEN excluded.permalink ELSE reddit_comments.permalink END`
+        )
+        .run(
+          crypto.randomUUID(),
+          wsId,
+          oppId,
+          c.commentId,
+          c.authorHandle,
+          c.body,
+          c.score,
+          c.permalink,
+          now
+        );
+      if (c.authorHandle) {
+        upsertLocalRedditLead(wsId, c.authorHandle, oppId);
+      }
+    }
+    if (d.authorHandle) {
+      upsertLocalRedditLead(wsId, d.authorHandle, oppId);
+    }
+
+    const oppRow = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown>;
+    const comments = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_comments WHERE workspace_id = ? AND opportunity_id = ? ORDER BY is_highlighted DESC, intent_score DESC, score DESC'
+        )
+        .all(wsId, oppId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditComment);
+    const leads = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_leads WHERE workspace_id = ? ORDER BY COALESCE(top_intent_score, -1) DESC, updated_at DESC LIMIT 200'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditLead);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      opportunity: mapLocalRedditOpportunity(oppRow),
+      comments,
+      leads,
+    });
+  });
+
+  app.post('/api/reddit/opportunities/:id/analyze', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const oppId = sanitizeRedditId(req.params.id);
+    if (!oppId) {
+      res.status(400).json({ error: 'Invalid opportunity ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const oppRow = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown> | undefined;
+    if (!oppRow) {
+      res.status(404).json({ error: 'Opportunity not found.' });
+      return;
+    }
+    const opp = mapLocalRedditOpportunity(oppRow);
+    if (!opp.deepBody && !opp.snippet) {
+      res.status(400).json({ error: 'Read the thread with the extension (or paste text) first.' });
+      return;
+    }
+
+    let campaign: RedditCampaign | null = null;
+    if (opp.campaignId) {
+      const cRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+        .get(opp.campaignId, wsId) as Record<string, unknown> | undefined;
+      if (cRow) campaign = mapLocalRedditCampaign(cRow);
+    }
+    if (!campaign) {
+      const cRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(wsId) as Record<string, unknown> | undefined;
+      if (cRow) campaign = mapLocalRedditCampaign(cRow);
+    }
+    if (!campaign) {
+      res.status(400).json({ error: 'Create a campaign first so AI knows your product context.' });
+      return;
+    }
+
+    const commentRows = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_comments WHERE workspace_id = ? AND opportunity_id = ? ORDER BY score DESC LIMIT 30'
+        )
+        .all(wsId, oppId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditComment);
+
+    const aiCfg = await resolveLocalAiConfig(wsId);
+    const result = await analyzeRedditThreadWithAi({
+      ...aiCfg,
+      campaign,
+      thread: {
+        subreddit: opp.subreddit,
+        promoPolicy: opp.promoPolicy,
+        title: opp.title,
+        body: opp.deepBody || opp.snippet,
+        authorHandle: opp.authorHandle,
+        subredditRules: opp.subredditRules,
+        isLocked: opp.isLocked,
+        isArchived: opp.isArchived,
+      },
+      comments: commentRows.map((c) => ({
+        commentId: c.commentId,
+        authorHandle: c.authorHandle,
+        body: c.body,
+        score: c.score,
+      })),
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    const a = result.analysis;
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `UPDATE reddit_opportunities SET
+          deep_score = ?, deep_verdict = ?, deep_summary = ?, promo_warning = ?, recommended_angle = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .run(
+        a.deepScore,
+        a.deepVerdict,
+        a.deepSummary,
+        a.promoWarning,
+        a.recommendedAngle,
+        now,
+        oppId,
+        wsId
+      );
+
+    for (const h of a.commentHighlights) {
+      sqlite
+        .prepare(
+          `UPDATE reddit_comments SET intent_score = ?, intent_reason = ?, is_highlighted = ?
+           WHERE workspace_id = ? AND opportunity_id = ? AND comment_id = ?`
+        )
+        .run(h.intentScore, h.intentReason, h.isHighlighted ? 1 : 0, wsId, oppId, h.commentId);
+      const comment = commentRows.find((c) => c.commentId === h.commentId);
+      if (comment?.authorHandle && h.intentScore >= 60) {
+        upsertLocalRedditLead(wsId, comment.authorHandle, oppId, h.intentScore, h.intentReason);
+      }
+    }
+    if (opp.authorHandle) {
+      upsertLocalRedditLead(wsId, opp.authorHandle, oppId, a.deepScore, a.painSummaryForAuthor);
+    }
+
+    const updatedOpp = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown>;
+    const updatedComments = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_comments WHERE workspace_id = ? AND opportunity_id = ? ORDER BY is_highlighted DESC, intent_score DESC, score DESC'
+        )
+        .all(wsId, oppId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditComment);
+    const leads = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_leads WHERE workspace_id = ? ORDER BY COALESCE(top_intent_score, -1) DESC, updated_at DESC LIMIT 200'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditLead);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      model: result.model,
+      opportunity: mapLocalRedditOpportunity(updatedOpp),
+      comments: updatedComments,
+      leads,
+    });
+  });
+
+  app.post('/api/reddit/opportunities/:id/draft', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const oppId = sanitizeRedditId(req.params.id);
+    if (!oppId) {
+      res.status(400).json({ error: 'Invalid opportunity ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const oppRow = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown> | undefined;
+    if (!oppRow) {
+      res.status(404).json({ error: 'Opportunity not found.' });
+      return;
+    }
+    const opp = mapLocalRedditOpportunity(oppRow);
+    let campaign: RedditCampaign | null = null;
+    if (opp.campaignId) {
+      const cRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+        .get(opp.campaignId, wsId) as Record<string, unknown> | undefined;
+      if (cRow) campaign = mapLocalRedditCampaign(cRow);
+    }
+    if (!campaign) {
+      const cRow = sqlite
+        .prepare('SELECT * FROM reddit_campaigns WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(wsId) as Record<string, unknown> | undefined;
+      if (cRow) campaign = mapLocalRedditCampaign(cRow);
+    }
+    if (!campaign) {
+      res.status(400).json({ error: 'Create a campaign first.' });
+      return;
+    }
+
+    const surface: RedditReplySurface = req.body?.surface === 'dm' ? 'dm' : 'comment';
+    const tone: RedditReplyTone =
+      req.body?.tone === 'transparent_founder' || req.body?.tone === 'technical_answer'
+        ? req.body.tone
+        : 'helpful_peer';
+    const language: 'en' | 'zh' = req.body?.language === 'zh' ? 'zh' : 'en';
+    const targetCommentId =
+      typeof req.body?.commentId === 'string' && req.body.commentId.trim()
+        ? req.body.commentId.trim()
+        : null;
+
+    let targetComment: RedditCommentItem | null = null;
+    if (targetCommentId) {
+      const cmRow = sqlite
+        .prepare(
+          'SELECT * FROM reddit_comments WHERE workspace_id = ? AND opportunity_id = ? AND (id = ? OR comment_id = ?)'
+        )
+        .get(wsId, oppId, targetCommentId, targetCommentId) as Record<string, unknown> | undefined;
+      if (cmRow) targetComment = mapLocalRedditComment(cmRow);
+    }
+
+    const aiCfg = await resolveLocalAiConfig(wsId);
+    const drafted = await draftRedditReplyWithAi({
+      ...aiCfg,
+      surface,
+      tone,
+      language,
+      campaign,
+      context: {
+        subreddit: opp.subreddit,
+        promoPolicy: opp.promoPolicy,
+        promoWarning: opp.promoWarning,
+        recommendedAngle: opp.recommendedAngle,
+        threadTitle: opp.title,
+        threadBody: opp.deepBody || opp.snippet,
+        targetCommentBody: targetComment?.body,
+        targetAuthor: targetComment?.authorHandle || opp.authorHandle,
+      },
+    });
+    if (!drafted.ok) {
+      res.status(drafted.status).json({ error: drafted.error });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const draftId = crypto.randomUUID();
+    const leadHandle = targetComment?.authorHandle || opp.authorHandle || '';
+    const targetUrl =
+      surface === 'dm'
+        ? buildRedditDmUrl(leadHandle, drafted.draft)
+        : targetComment?.permalink || opp.url;
+    sqlite
+      .prepare(
+        `INSERT INTO reddit_reply_drafts
+          (id, workspace_id, opportunity_id, comment_id, lead_handle, surface, tone, body, target_url, subreddit, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        draftId,
+        wsId,
+        oppId,
+        targetComment?.commentId || null,
+        leadHandle,
+        surface,
+        tone,
+        drafted.draft,
+        targetUrl,
+        opp.subreddit,
+        now,
+        now
+      );
+
+    if (opp.status === 'new' || opp.status === 'shortlisted' || opp.status === 'deep_read') {
+      sqlite
+        .prepare("UPDATE reddit_opportunities SET status = 'drafted', updated_at = ? WHERE id = ? AND workspace_id = ?")
+        .run(now, oppId, wsId);
+    }
+
+    const draftRow = sqlite
+      .prepare('SELECT * FROM reddit_reply_drafts WHERE id = ? AND workspace_id = ?')
+      .get(draftId, wsId) as Record<string, unknown>;
+    const updatedOpp = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      model: drafted.model,
+      draft: mapLocalRedditDraft(draftRow),
+      opportunity: mapLocalRedditOpportunity(updatedOpp),
+    });
+  });
+
+  app.patch('/api/reddit/opportunities/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const oppId = sanitizeRedditId(req.params.id);
+    if (!oppId) {
+      res.status(400).json({ error: 'Invalid opportunity ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Opportunity not found.' });
+      return;
+    }
+    const allowedStatuses = new Set([
+      'new',
+      'shortlisted',
+      'deep_read',
+      'drafted',
+      'filled',
+      'published',
+      'skipped',
+    ]);
+    const allowedPolicies = new Set(['promo_friendly', 'moderate', 'strict', 'unknown']);
+    const nextStatus =
+      typeof req.body?.status === 'string' && allowedStatuses.has(req.body.status)
+        ? req.body.status
+        : String(existing.status);
+    const nextPolicy =
+      typeof req.body?.promoPolicy === 'string' && allowedPolicies.has(req.body.promoPolicy)
+        ? req.body.promoPolicy
+        : String(existing.promo_policy);
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        'UPDATE reddit_opportunities SET status = ?, promo_policy = ?, updated_at = ? WHERE id = ? AND workspace_id = ?'
+      )
+      .run(nextStatus, nextPolicy, now, oppId, wsId);
+    const updated = sqlite
+      .prepare('SELECT * FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .get(oppId, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ opportunity: mapLocalRedditOpportunity(updated) });
+  });
+
+  app.delete('/api/reddit/opportunities/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const oppId = sanitizeRedditId(req.params.id);
+    if (!oppId) {
+      res.status(400).json({ error: 'Invalid opportunity ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    sqlite
+      .prepare('DELETE FROM reddit_opportunities WHERE id = ? AND workspace_id = ?')
+      .run(oppId, wsId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/reddit/drafts', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 8000) : '';
+    if (!body) {
+      res.status(400).json({ error: 'Draft body cannot be empty.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const oppId = sanitizeRedditId(req.body?.opportunityId);
+    const commentId = typeof req.body?.commentId === 'string' ? req.body.commentId.trim().slice(0, 60) : null;
+    const leadHandle = normalizeRedditHandle(req.body?.leadHandle);
+    const surface: RedditReplySurface = req.body?.surface === 'dm' ? 'dm' : 'comment';
+    const tone: RedditReplyTone =
+      req.body?.tone === 'transparent_founder' || req.body?.tone === 'technical_answer'
+        ? req.body.tone
+        : 'helpful_peer';
+    const rawTargetUrl = req.body?.targetUrl;
+    const targetUrl =
+      surface === 'dm'
+        ? buildRedditDmUrl(leadHandle, body)
+        : sanitizeSafeHttpUrl(rawTargetUrl) || '';
+    const subreddit = normalizeSubredditName(req.body?.subreddit);
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    sqlite
+      .prepare(
+        `INSERT INTO reddit_reply_drafts
+          (id, workspace_id, opportunity_id, comment_id, lead_handle, surface, tone, body, target_url, subreddit, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, wsId, oppId, commentId, leadHandle, surface, tone, body, targetUrl, subreddit, now, now);
+    const row = sqlite
+      .prepare('SELECT * FROM reddit_reply_drafts WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ draft: mapLocalRedditDraft(row) });
+  });
+
+  app.patch('/api/reddit/drafts/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const id = sanitizeRedditId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid draft ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT * FROM reddit_reply_drafts WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Draft not found.' });
+      return;
+    }
+    const nextBody =
+      typeof req.body?.body === 'string' && req.body.body.trim()
+        ? req.body.body.trim().slice(0, 8000)
+        : String(existing.body || '');
+    const now = new Date().toISOString();
+    const markFilled = Boolean(req.body?.markFilled);
+    const markPublished = Boolean(req.body?.markPublished);
+    const nextFilledAt = markFilled ? now : existing.filled_at ? String(existing.filled_at) : null;
+    const nextPublishedAt = markPublished
+      ? now
+      : existing.published_at
+        ? String(existing.published_at)
+        : null;
+    let nextPublishedUrl = existing.published_url ? String(existing.published_url) : null;
+    if (typeof req.body?.publishedUrl === 'string' && req.body.publishedUrl.trim()) {
+      const safe = sanitizeSafeHttpUrl(req.body.publishedUrl);
+      if (!safe) {
+        res.status(400).json({ error: 'Published URL must be a valid http/https URL.' });
+        return;
+      }
+      nextPublishedUrl = safe;
+    }
+
+    sqlite
+      .prepare(
+        `UPDATE reddit_reply_drafts SET
+          body = ?, filled_at = ?, published_at = ?, published_url = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .run(nextBody, nextFilledAt, nextPublishedAt, nextPublishedUrl, now, id, wsId);
+
+    const linkedOppId = existing.opportunity_id ? String(existing.opportunity_id) : null;
+    if (linkedOppId && (markPublished || markFilled)) {
+      const oppStatus = markPublished ? 'published' : 'filled';
+      sqlite
+        .prepare('UPDATE reddit_opportunities SET status = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
+        .run(oppStatus, now, linkedOppId, wsId);
+    }
+
+    const updated = sqlite
+      .prepare('SELECT * FROM reddit_reply_drafts WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    const allDrafts = (
+      sqlite
+        .prepare('SELECT * FROM reddit_reply_drafts WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 200')
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditDraft);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ draft: mapLocalRedditDraft(updated), pacing: computeLocalRedditPacing(allDrafts) });
+  });
+
+  app.patch('/api/reddit/leads/:id', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const id = sanitizeRedditId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid lead ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const existing = sqlite
+      .prepare('SELECT * FROM reddit_leads WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Lead not found.' });
+      return;
+    }
+    const allowedStatuses = new Set(['discovered', 'queued', 'contacted', 'replied', 'ignored']);
+    const nextStatus =
+      typeof req.body?.status === 'string' && allowedStatuses.has(req.body.status)
+        ? req.body.status
+        : String(existing.status);
+    const nextNotes =
+      typeof req.body?.notes === 'string'
+        ? req.body.notes.trim().slice(0, 1000)
+        : String(existing.notes || '');
+    const now = new Date().toISOString();
+    sqlite
+      .prepare('UPDATE reddit_leads SET status = ?, notes = ?, updated_at = ? WHERE id = ? AND workspace_id = ?')
+      .run(nextStatus, nextNotes, now, id, wsId);
+    const updated = sqlite
+      .prepare('SELECT * FROM reddit_leads WHERE id = ? AND workspace_id = ?')
+      .get(id, wsId) as Record<string, unknown>;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ lead: mapLocalRedditLead(updated) });
   });
 
   // API 404 fallback

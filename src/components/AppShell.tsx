@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Newspaper,
   Plus,
@@ -37,7 +38,7 @@ import { Button, clearProtectedMediaCache, SafeImage } from './ui';
 
 interface NavItem {
   to: string;
-  labelKey: 'overview' | 'projects' | 'posts' | 'feeds' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'media' | 'analytics' | 'platforms' | 'extension' | 'settings';
+  labelKey: 'overview' | 'projects' | 'posts' | 'feeds' | 'materials' | 'calendar' | 'tasks' | 'feed' | 'reddit' | 'media' | 'analytics' | 'platforms' | 'extension' | 'settings';
   icon: typeof LayoutDashboard;
   group: 'workspace' | 'distribution' | 'system';
   adminOnly?: boolean;
@@ -55,6 +56,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/calendar', labelKey: 'calendar', icon: CalendarDays, group: 'distribution' },
   { to: '/media', labelKey: 'media', icon: FolderOpen, group: 'distribution' },
   { to: '/feed', labelKey: 'feed', icon: Rss, group: 'distribution' },
+  { to: '/reddit', labelKey: 'reddit', icon: MessageSquare, group: 'distribution' },
   { to: '/analytics', labelKey: 'analytics', icon: BarChart3, group: 'distribution' },
   // System: platform rules, extension & settings
   { to: '/platforms', labelKey: 'platforms', icon: Globe2, group: 'system' },
@@ -87,6 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     '/calendar': t.nav.calendar,
     '/tasks': t.nav.tasks,
     '/feed': t.nav.feed,
+    '/reddit': t.nav.reddit,
     '/analytics': t.nav.analytics,
     '/media': t.nav.media,
     '/platforms': t.nav.platforms,

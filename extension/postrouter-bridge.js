@@ -246,6 +246,103 @@
           window.location.origin
         );
       }
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_REDDIT_READ') {
+      const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+      const url = typeof data.url === 'string' ? data.url.trim() : '';
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_REDDIT_READ',
+            url,
+            closeTab: data.closeTab !== false,
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              window.postMessage(
+                {
+                  type: 'POSTROUTER_REDDIT_READ_RESULT',
+                  requestId,
+                  ok: false,
+                  error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                },
+                window.location.origin
+              );
+              return;
+            }
+            window.postMessage(
+              {
+                type: 'POSTROUTER_REDDIT_READ_RESULT',
+                requestId,
+                ...(res && typeof res === 'object' ? res : { ok: false, error: 'No snapshot returned.' }),
+              },
+              window.location.origin
+            );
+          }
+        );
+      } catch {
+        window.postMessage(
+          {
+            type: 'POSTROUTER_REDDIT_READ_RESULT',
+            requestId,
+            ok: false,
+            error: 'Extension was reloaded — refresh this page and try again.',
+          },
+          window.location.origin
+        );
+      }
+      return;
+    }
+
+    if (data.type === 'POSTROUTER_REDDIT_FILL') {
+      const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_REDDIT_FILL',
+            url: typeof data.url === 'string' ? data.url.trim() : '',
+            mode: data.mode === 'dm' ? 'dm' : 'comment',
+            draft: typeof data.draft === 'string' ? data.draft : '',
+            targetCommentId: typeof data.targetCommentId === 'string' ? data.targetCommentId : '',
+            promoPolicy: typeof data.promoPolicy === 'string' ? data.promoPolicy : '',
+            pacingNote: typeof data.pacingNote === 'string' ? data.pacingNote : '',
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              window.postMessage(
+                {
+                  type: 'POSTROUTER_REDDIT_FILL_RESULT',
+                  requestId,
+                  ok: false,
+                  error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                },
+                window.location.origin
+              );
+              return;
+            }
+            window.postMessage(
+              {
+                type: 'POSTROUTER_REDDIT_FILL_RESULT',
+                requestId,
+                ...(res && typeof res === 'object' ? res : { ok: false, error: 'Fill failed.' }),
+              },
+              window.location.origin
+            );
+          }
+        );
+      } catch {
+        window.postMessage(
+          {
+            type: 'POSTROUTER_REDDIT_FILL_RESULT',
+            requestId,
+            ok: false,
+            error: 'Extension was reloaded — refresh this page and try again.',
+          },
+          window.location.origin
+        );
+      }
     }
   });
 })();

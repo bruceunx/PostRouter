@@ -426,3 +426,125 @@ CREATE TABLE IF NOT EXISTS payment_webhook_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_subs_conn ON payment_webhook_subscriptions(connection_id, status);
 
+-- Reddit Campaigns (Zero-Bazzly: Tavily + Exa free search APIs + Extension read/fill)
+CREATE TABLE IF NOT EXISTS reddit_search_keys (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK (provider IN ('tavily', 'exa')),
+  api_key_encrypted TEXT,
+  api_key_hint TEXT,
+  monthly_searches_used INTEGER NOT NULL DEFAULT 0,
+  usage_month TEXT NOT NULL DEFAULT '',
+  last_tested_at TEXT,
+  last_error TEXT,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (workspace_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS reddit_campaigns (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  project_id TEXT,
+  name TEXT NOT NULL,
+  product_summary TEXT NOT NULL DEFAULT '',
+  product_url TEXT NOT NULL DEFAULT '',
+  target_audience TEXT NOT NULL DEFAULT '',
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  competitors_json TEXT NOT NULL DEFAULT '[]',
+  subreddits_json TEXT NOT NULL DEFAULT '[]',
+  time_range TEXT NOT NULL DEFAULT 'month' CHECK (time_range IN ('day', 'week', 'month', 'year')),
+  min_meta_score INTEGER NOT NULL DEFAULT 60 CHECK (min_meta_score >= 0 AND min_meta_score <= 100),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_reddit_campaigns_workspace ON reddit_campaigns(workspace_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS reddit_opportunities (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  campaign_id TEXT REFERENCES reddit_campaigns(id) ON DELETE SET NULL,
+  canonical_post_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  subreddit TEXT NOT NULL,
+  promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
+  source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'manual')),
+  hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
+  target_comment_id TEXT,
+  title TEXT NOT NULL,
+  snippet TEXT NOT NULL DEFAULT '',
+  author_handle TEXT NOT NULL DEFAULT '',
+  published_at TEXT,
+  meta_score INTEGER,
+  meta_verdict TEXT CHECK (meta_verdict IS NULL OR meta_verdict IN ('keep', 'skip')),
+  meta_reason TEXT NOT NULL DEFAULT '',
+  intent_tags_json TEXT NOT NULL DEFAULT '[]',
+  deep_fetched_at TEXT,
+  deep_body TEXT NOT NULL DEFAULT '',
+  deep_score INTEGER,
+  deep_verdict TEXT CHECK (deep_verdict IS NULL OR deep_verdict IN ('keep', 'skip')),
+  deep_summary TEXT NOT NULL DEFAULT '',
+  promo_warning TEXT NOT NULL DEFAULT '',
+  recommended_angle TEXT NOT NULL DEFAULT '',
+  subreddit_rules TEXT NOT NULL DEFAULT '',
+  upvotes INTEGER,
+  comment_count INTEGER,
+  is_locked INTEGER NOT NULL DEFAULT 0 CHECK (is_locked IN (0, 1)),
+  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'shortlisted', 'deep_read', 'drafted', 'filled', 'published', 'skipped')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (workspace_id, canonical_post_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reddit_opps_workspace ON reddit_opportunities(workspace_id, status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS reddit_comments (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  opportunity_id TEXT NOT NULL REFERENCES reddit_opportunities(id) ON DELETE CASCADE,
+  comment_id TEXT NOT NULL,
+  author_handle TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  score INTEGER,
+  permalink TEXT NOT NULL DEFAULT '',
+  intent_score INTEGER,
+  intent_reason TEXT NOT NULL DEFAULT '',
+  is_highlighted INTEGER NOT NULL DEFAULT 0 CHECK (is_highlighted IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (opportunity_id, comment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reddit_comments_opp ON reddit_comments(opportunity_id, is_highlighted DESC);
+
+CREATE TABLE IF NOT EXISTS reddit_leads (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  author_handle TEXT NOT NULL,
+  seen_count INTEGER NOT NULL DEFAULT 1,
+  top_intent_score INTEGER,
+  pain_summary TEXT NOT NULL DEFAULT '',
+  last_opportunity_id TEXT REFERENCES reddit_opportunities(id) ON DELETE SET NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'discovered' CHECK (status IN ('discovered', 'queued', 'contacted', 'replied', 'ignored')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (workspace_id, author_handle)
+);
+CREATE INDEX IF NOT EXISTS idx_reddit_leads_workspace ON reddit_leads(workspace_id, top_intent_score DESC);
+
+CREATE TABLE IF NOT EXISTS reddit_reply_drafts (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  opportunity_id TEXT REFERENCES reddit_opportunities(id) ON DELETE SET NULL,
+  comment_id TEXT,
+  lead_handle TEXT NOT NULL DEFAULT '',
+  surface TEXT NOT NULL DEFAULT 'comment' CHECK (surface IN ('comment', 'dm')),
+  tone TEXT NOT NULL DEFAULT 'helpful_peer' CHECK (tone IN ('helpful_peer', 'transparent_founder', 'technical_answer')),
+  body TEXT NOT NULL,
+  target_url TEXT NOT NULL DEFAULT '',
+  subreddit TEXT NOT NULL DEFAULT '',
+  filled_at TEXT,
+  published_at TEXT,
+  published_url TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_reddit_drafts_workspace ON reddit_reply_drafts(workspace_id, updated_at DESC);
+
+

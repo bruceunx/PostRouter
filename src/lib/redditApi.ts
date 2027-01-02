@@ -22,6 +22,7 @@ import {
   type RedditReplyTone,
   type RedditSearchKeyPublic,
   type RedditSearchProvider,
+  type RedditSearchProviderDiagnostic,
   type RedditSubredditConfig,
   type RedditTimeRange,
 } from '@/shared/redditCampaigns';
@@ -49,6 +50,7 @@ export {
   type RedditReplyTone,
   type RedditSearchKeyPublic,
   type RedditSearchProvider,
+  type RedditSearchProviderDiagnostic,
   type RedditSubredditConfig,
   type RedditTimeRange,
 };
@@ -179,6 +181,7 @@ export async function runRedditCampaignSearch(
   duplicateCount: number;
   queriesRun: number;
   errors: string[];
+  diagnostics?: RedditSearchProviderDiagnostic[];
   searchKeys: RedditSearchKeyPublic[];
   opportunities: RedditOpportunity[];
 }> {

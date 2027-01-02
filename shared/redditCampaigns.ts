@@ -195,6 +195,19 @@ export interface RawRedditSearchCandidate {
   publishedAt: string | null;
 }
 
+export interface RedditSearchProviderDiagnostic {
+  provider: RedditSearchProvider;
+  queriesRun: number;
+  rawCount: number;
+  keptCount: number;
+  droppedCount: number;
+  duplicateCount: number;
+  addedCount: number;
+  usedQuery: string;
+  sampleDroppedUrls: string[];
+  error: string | null;
+}
+
 export function currentUsageMonth(now = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -269,25 +282,41 @@ export function sanitizeRedditThreadUrl(raw: unknown): {
     const m = /^\/r\/([A-Za-z0-9_]+)\/comments\/([A-Za-z0-9]+)(?:\/([^/]*))?(?:\/([A-Za-z0-9]+))?/i.exec(
       parsed.pathname
     );
-    if (!m) return null;
-    const subreddit = m[1];
-    const canonicalPostId = m[2].toLowerCase();
-    const maybeCommentId =
-      m[4] && /^[A-Za-z0-9]{5,12}$/i.test(m[4]) && m[4].toLowerCase() !== 'comment'
-        ? m[4].toLowerCase()
-        : null;
-    const cleanPath = maybeCommentId
-      ? `/r/${subreddit}/comments/${canonicalPostId}/${m[3] || '_'}/${maybeCommentId}/`
-      : m[3]
-        ? `/r/${subreddit}/comments/${canonicalPostId}/${m[3]}/`
-        : `/r/${subreddit}/comments/${canonicalPostId}/`;
-    return {
-      url: `https://www.reddit.com${cleanPath}`,
-      canonicalPostId,
-      subreddit,
-      targetCommentId: maybeCommentId,
-      hitType: maybeCommentId ? 'comment' : 'thread',
-    };
+    if (m) {
+      const subreddit = m[1];
+      const canonicalPostId = m[2].toLowerCase();
+      const maybeCommentId =
+        m[4] && /^[A-Za-z0-9]{5,12}$/i.test(m[4]) && m[4].toLowerCase() !== 'comment'
+          ? m[4].toLowerCase()
+          : null;
+      const cleanPath = maybeCommentId
+        ? `/r/${subreddit}/comments/${canonicalPostId}/${m[3] || '_'}/${maybeCommentId}/`
+        : m[3]
+          ? `/r/${subreddit}/comments/${canonicalPostId}/${m[3]}/`
+          : `/r/${subreddit}/comments/${canonicalPostId}/`;
+      return {
+        url: `https://www.reddit.com${cleanPath}`,
+        canonicalPostId,
+        subreddit,
+        targetCommentId: maybeCommentId,
+        hitType: maybeCommentId ? 'comment' : 'thread',
+      };
+    }
+    const shortMatch = /^\/comments\/([A-Za-z0-9]+)(?:\/([^/]*))?/i.exec(parsed.pathname);
+    if (shortMatch) {
+      const canonicalPostId = shortMatch[1].toLowerCase();
+      const cleanPath = shortMatch[2]
+        ? `/comments/${canonicalPostId}/${shortMatch[2]}/`
+        : `/comments/${canonicalPostId}/`;
+      return {
+        url: `https://www.reddit.com${cleanPath}`,
+        canonicalPostId,
+        subreddit: 'reddit',
+        targetCommentId: null,
+        hitType: 'thread',
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -303,12 +332,19 @@ export function buildRedditDmUrl(handle: string, body = '', subject = ''): strin
   return `https://www.reddit.com/message/compose/?${params.toString()}`;
 }
 
+export interface CampaignSearchQuerySpec {
+  query: string;
+  term: string;
+  intent: 'keyword' | 'competitor' | 'subreddit';
+  subreddit?: string;
+}
+
 export function buildCampaignSearchQueries(campaign: {
   keywords: string[];
   competitors: string[];
   subreddits: RedditSubredditConfig[];
-}): Array<{ query: string; intent: 'keyword' | 'competitor' | 'subreddit' }> {
-  const queries: Array<{ query: string; intent: 'keyword' | 'competitor' | 'subreddit' }> = [];
+}): CampaignSearchQuerySpec[] {
+  const queries: CampaignSearchQuerySpec[] = [];
   const cleanKeywords = campaign.keywords.map((k) => k.trim()).filter(Boolean).slice(0, 6);
   const cleanCompetitors = campaign.competitors.map((c) => c.trim()).filter(Boolean).slice(0, 4);
   const cleanSubs = campaign.subreddits
@@ -318,13 +354,15 @@ export function buildCampaignSearchQueries(campaign: {
 
   for (const kw of cleanKeywords.slice(0, 3)) {
     queries.push({
-      query: `site:reddit.com ("looking for" OR "recommend" OR "best") "${kw}"`,
+      query: `best ${kw} recommend`,
+      term: kw,
       intent: 'keyword',
     });
   }
   for (const comp of cleanCompetitors.slice(0, 2)) {
     queries.push({
-      query: `site:reddit.com ("alternative to" OR "switching from" OR "vs") "${comp}"`,
+      query: `${comp} alternative`,
+      term: comp,
       intent: 'competitor',
     });
   }
@@ -332,15 +370,19 @@ export function buildCampaignSearchQueries(campaign: {
     const primaryKw = cleanKeywords[0];
     for (const sub of cleanSubs.slice(0, 2)) {
       queries.push({
-        query: `site:reddit.com/r/${sub} "${primaryKw}"`,
+        query: `r/${sub} ${primaryKw}`,
+        term: primaryKw,
         intent: 'subreddit',
+        subreddit: sub,
       });
     }
   }
   if (queries.length === 0 && cleanKeywords.length === 0 && cleanSubs.length > 0) {
     queries.push({
-      query: `site:reddit.com/r/${cleanSubs[0]} ("looking for" OR "recommend")`,
+      query: `r/${cleanSubs[0]} recommendation`,
+      term: cleanSubs[0],
       intent: 'subreddit',
+      subreddit: cleanSubs[0],
     });
   }
   return queries.slice(0, 5);
@@ -351,39 +393,70 @@ function cleanSnippet(raw: unknown, maxLen = 600): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
-function computeStartIsoForRange(timeRange: RedditTimeRange): string {
+function computeStartDateForRange(timeRange: RedditTimeRange): string {
   const days = timeRange === 'day' ? 1 : timeRange === 'week' ? 7 : timeRange === 'month' ? 30 : 365;
-  return new Date(Date.now() - days * 86_400_000).toISOString();
+  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
 
-export async function runTavilyRedditSearch(params: {
+function formatQueryForProvider(
+  query: string,
+  provider: RedditSearchProvider
+): string {
+  const stripped = query
+    .replace(/\bsite:reddit\.com\/r\/([A-Za-z0-9_]+)\s*/gi, 'r/$1 ')
+    .replace(/\bsite:reddit\.com\s*/gi, '')
+    .replace(/[()]/g, ' ')
+    .replace(/\bOR\b/g, ' ')
+    .replace(/"/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = stripped || query.trim();
+  if (provider === 'exa') {
+    return /^reddit\b/i.test(base) ? base : `Reddit discussion: ${base}`;
+  }
+  return base;
+}
+
+export type RedditSearchRunResult =
+  | {
+      ok: true;
+      candidates: RawRedditSearchCandidate[];
+      rawCount: number;
+      droppedCount: number;
+      sampleDroppedUrls: string[];
+      usedQuery: string;
+    }
+  | { ok: false; error: string };
+
+async function callTavilyOnce(params: {
   apiKey: string;
   query: string;
-  timeRange: RedditTimeRange;
-  maxResults?: number;
-}): Promise<{ ok: true; candidates: RawRedditSearchCandidate[] } | { ok: false; error: string }> {
-  const apiKey = params.apiKey.trim();
-  if (!apiKey) return { ok: false, error: 'Tavily API key is missing.' };
+  timeRange?: RedditTimeRange;
+  maxResults: number;
+}): Promise<RedditSearchRunResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18_000);
   try {
+    const payload: Record<string, unknown> = {
+      query: params.query,
+      search_depth: 'basic',
+      topic: 'general',
+      include_domains: ['reddit.com'],
+      max_results: Math.max(1, Math.min(15, params.maxResults)),
+      include_answer: false,
+      include_raw_content: false,
+    };
+    if (params.timeRange) {
+      payload.time_range = params.timeRange;
+    }
     const res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${params.apiKey}`,
       },
-      body: JSON.stringify({
-        query: params.query.replace(/\bsite:reddit\.com(?:\/r\/[A-Za-z0-9_]+)?\s*/gi, '').trim() || params.query,
-        search_depth: 'basic',
-        topic: 'general',
-        time_range: params.timeRange,
-        include_domains: ['reddit.com'],
-        max_results: Math.max(1, Math.min(15, params.maxResults ?? 10)),
-        include_answer: false,
-        include_raw_content: false,
-      }),
+      body: JSON.stringify(payload),
     });
     if (res.status === 401 || res.status === 403) {
       return { ok: false, error: 'Tavily rejected the API key. Check your key in Campaign Settings.' };
@@ -406,10 +479,19 @@ export async function runTavilyRedditSearch(params: {
         published_date?: string;
       }>;
     };
+    const rawResults = Array.isArray(json.results) ? json.results : [];
     const candidates: RawRedditSearchCandidate[] = [];
-    for (const r of json.results ?? []) {
+    const sampleDroppedUrls: string[] = [];
+    let droppedCount = 0;
+    for (const r of rawResults) {
       const parsed = sanitizeRedditThreadUrl(r.url);
-      if (!parsed) continue;
+      if (!parsed) {
+        droppedCount += 1;
+        if (typeof r.url === 'string' && sampleDroppedUrls.length < 3) {
+          sampleDroppedUrls.push(r.url.slice(0, 120));
+        }
+        continue;
+      }
       candidates.push({
         canonicalPostId: parsed.canonicalPostId,
         url: parsed.url,
@@ -425,7 +507,14 @@ export async function runTavilyRedditSearch(params: {
             : null,
       });
     }
-    return { ok: true, candidates };
+    return {
+      ok: true,
+      candidates,
+      rawCount: rawResults.length,
+      droppedCount,
+      sampleDroppedUrls,
+      usedQuery: params.query,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -438,38 +527,66 @@ export async function runTavilyRedditSearch(params: {
   }
 }
 
-export async function runExaRedditSearch(params: {
+export async function runTavilyRedditSearch(params: {
   apiKey: string;
   query: string;
   timeRange: RedditTimeRange;
   maxResults?: number;
-}): Promise<{ ok: true; candidates: RawRedditSearchCandidate[] } | { ok: false; error: string }> {
+}): Promise<RedditSearchRunResult> {
   const apiKey = params.apiKey.trim();
-  if (!apiKey) return { ok: false, error: 'Exa API key is missing.' };
+  if (!apiKey) return { ok: false, error: 'Tavily API key is missing.' };
+  const usedQuery = formatQueryForProvider(params.query, 'tavily');
+  const maxResults = params.maxResults ?? 10;
+  const first = await callTavilyOnce({
+    apiKey,
+    query: usedQuery,
+    timeRange: params.timeRange,
+    maxResults,
+  });
+  if (!first.ok || first.candidates.length > 0 || params.timeRange !== 'year') {
+    return first;
+  }
+  // Reddit threads often lack reliable indexed dates; retry once without time_range when 'year' yields 0 threads.
+  const fallback = await callTavilyOnce({
+    apiKey,
+    query: usedQuery,
+    timeRange: undefined,
+    maxResults,
+  });
+  return fallback.ok && fallback.candidates.length >= first.candidates.length ? fallback : first;
+}
+
+async function callExaOnce(params: {
+  apiKey: string;
+  query: string;
+  startPublishedDate?: string;
+  maxResults: number;
+}): Promise<RedditSearchRunResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18_000);
   try {
-    const cleanQuery = params.query.replace(/\bsite:reddit\.com(?:\/r\/[A-Za-z0-9_]+)?\s*/gi, '').trim() || params.query;
+    const payload: Record<string, unknown> = {
+      query: params.query,
+      type: 'auto',
+      numResults: Math.max(1, Math.min(15, params.maxResults)),
+      includeDomains: ['reddit.com'],
+      contents: {
+        highlights: {
+          maxCharacters: 1000,
+        },
+      },
+    };
+    if (params.startPublishedDate) {
+      payload.startPublishedDate = params.startPublishedDate;
+    }
     const res = await fetch('https://api.exa.ai/search', {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': apiKey,
+        'x-api-key': params.apiKey,
       },
-      body: JSON.stringify({
-        query: cleanQuery,
-        type: 'auto',
-        numResults: Math.max(1, Math.min(15, params.maxResults ?? 10)),
-        includeDomains: ['reddit.com'],
-        startPublishedDate: computeStartIsoForRange(params.timeRange),
-        contents: {
-          highlights: {
-            numSentences: 3,
-            highlightsPerUrl: 2,
-          },
-        },
-      }),
+      body: JSON.stringify(payload),
     });
     if (res.status === 401 || res.status === 403) {
       return { ok: false, error: 'Exa rejected the API key. Check your key in Campaign Settings.' };
@@ -493,10 +610,19 @@ export async function runExaRedditSearch(params: {
         highlights?: string[];
       }>;
     };
+    const rawResults = Array.isArray(json.results) ? json.results : [];
     const candidates: RawRedditSearchCandidate[] = [];
-    for (const r of json.results ?? []) {
+    const sampleDroppedUrls: string[] = [];
+    let droppedCount = 0;
+    for (const r of rawResults) {
       const parsed = sanitizeRedditThreadUrl(r.url);
-      if (!parsed) continue;
+      if (!parsed) {
+        droppedCount += 1;
+        if (typeof r.url === 'string' && sampleDroppedUrls.length < 3) {
+          sampleDroppedUrls.push(r.url.slice(0, 120));
+        }
+        continue;
+      }
       const highlightText = Array.isArray(r.highlights) ? r.highlights.join(' ... ') : '';
       candidates.push({
         canonicalPostId: parsed.canonicalPostId,
@@ -513,7 +639,14 @@ export async function runExaRedditSearch(params: {
             : null,
       });
     }
-    return { ok: true, candidates };
+    return {
+      ok: true,
+      candidates,
+      rawCount: rawResults.length,
+      droppedCount,
+      sampleDroppedUrls,
+      usedQuery: params.query,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -524,6 +657,35 @@ export async function runExaRedditSearch(params: {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function runExaRedditSearch(params: {
+  apiKey: string;
+  query: string;
+  timeRange: RedditTimeRange;
+  maxResults?: number;
+}): Promise<RedditSearchRunResult> {
+  const apiKey = params.apiKey.trim();
+  if (!apiKey) return { ok: false, error: 'Exa API key is missing.' };
+  const usedQuery = formatQueryForProvider(params.query, 'exa');
+  const maxResults = params.maxResults ?? 10;
+  const first = await callExaOnce({
+    apiKey,
+    query: usedQuery,
+    startPublishedDate: computeStartDateForRange(params.timeRange),
+    maxResults,
+  });
+  if (!first.ok || first.candidates.length > 0 || params.timeRange !== 'year') {
+    return first;
+  }
+  // Exa often misses Reddit threads when startPublishedDate is set due to unparsed thread dates.
+  const fallback = await callExaOnce({
+    apiKey,
+    query: usedQuery,
+    startPublishedDate: undefined,
+    maxResults,
+  });
+  return fallback.ok && fallback.candidates.length >= first.candidates.length ? fallback : first;
 }
 
 export async function testRedditSearchApiKey(

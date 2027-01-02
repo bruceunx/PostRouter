@@ -95,6 +95,7 @@ import {
   type RedditReplyTone,
   type RedditSearchKeyPublic,
   type RedditSearchProvider,
+  type RedditSearchProviderDiagnostic,
   type RedditSubredditConfig,
 } from './shared/redditCampaigns';
 import { buildZipBuffer, type ZipEntry } from './shared/zip';
@@ -4261,6 +4262,7 @@ async function startServer(): Promise<void> {
       campaign.subreddits.map((s) => [normalizeSubredditName(s.name).toLowerCase(), s.promoPolicy])
     );
     const errors: string[] = [];
+    const diagnostics: RedditSearchProviderDiagnostic[] = [];
     let addedCount = 0;
     let duplicateCount = 0;
     let totalQueriesRun = 0;
@@ -4270,9 +4272,22 @@ async function startServer(): Promise<void> {
     for (const { provider, apiKey } of activeProviders) {
       let providerCalls = 0;
       let providerError: string | null = null;
+      const diag: RedditSearchProviderDiagnostic = {
+        provider,
+        queriesRun: 0,
+        rawCount: 0,
+        keptCount: 0,
+        droppedCount: 0,
+        duplicateCount: 0,
+        addedCount: 0,
+        usedQuery: '',
+        sampleDroppedUrls: [],
+        error: null,
+      };
       for (const q of queries) {
         providerCalls += 1;
         totalQueriesRun += 1;
+        diag.queriesRun += 1;
         const result =
           provider === 'tavily'
             ? await runTavilyRedditSearch({
@@ -4289,8 +4304,18 @@ async function startServer(): Promise<void> {
               });
         if (!result.ok) {
           providerError = result.error;
+          diag.error = result.error;
           errors.push(`${provider}: ${result.error}`);
           break;
+        }
+        diag.rawCount += result.rawCount;
+        diag.keptCount += result.candidates.length;
+        diag.droppedCount += result.droppedCount;
+        if (!diag.usedQuery) diag.usedQuery = result.usedQuery;
+        for (const u of result.sampleDroppedUrls) {
+          if (diag.sampleDroppedUrls.length < 3 && !diag.sampleDroppedUrls.includes(u)) {
+            diag.sampleDroppedUrls.push(u);
+          }
         }
         for (const cand of result.candidates) {
           const existing = sqlite
@@ -4298,6 +4323,7 @@ async function startServer(): Promise<void> {
             .get(wsId, cand.canonicalPostId);
           if (existing) {
             duplicateCount += 1;
+            diag.duplicateCount += 1;
             continue;
           }
           const promoPolicy = policyBySub.get(cand.subreddit.toLowerCase()) || 'unknown';
@@ -4326,8 +4352,10 @@ async function startServer(): Promise<void> {
               now
             );
           addedCount += 1;
+          diag.addedCount += 1;
         }
       }
+      diagnostics.push(diag);
       sqlite
         .prepare(
           `UPDATE reddit_search_keys SET
@@ -4355,6 +4383,7 @@ async function startServer(): Promise<void> {
       duplicateCount,
       queriesRun: totalQueriesRun,
       errors,
+      diagnostics,
       searchKeys: buildLocalRedditSearchKeysPublic(wsId),
       opportunities,
     });

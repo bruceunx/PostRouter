@@ -58,6 +58,7 @@ import {
   type RedditReplyDraft,
   type RedditReplyTone,
   type RedditSearchProvider,
+  type RedditSearchProviderDiagnostic,
   type RedditSubredditConfig,
   type RedditTimeRange,
 } from '@/src/lib/redditApi';
@@ -200,6 +201,7 @@ export function RedditCampaignsPage() {
 
   // Busy flags
   const [searching, setSearching] = useState(false);
+  const [lastDiagnostics, setLastDiagnostics] = useState<RedditSearchProviderDiagnostic[]>([]);
   const [scoringMeta, setScoringMeta] = useState(false);
   const [readingThread, setReadingThread] = useState(false);
   const [analyzingThread, setAnalyzingThread] = useState(false);
@@ -380,6 +382,7 @@ export function RedditCampaignsPage() {
     setSearching(true);
     try {
       const res = await runRedditCampaignSearch(activeCampaign.id);
+      setLastDiagnostics(Array.isArray(res.diagnostics) ? res.diagnostics : []);
       setOverview((prev) =>
         prev
           ? { ...prev, searchKeys: res.searchKeys, opportunities: res.opportunities }
@@ -989,6 +992,50 @@ export function RedditCampaignsPage() {
           {extVersion ? `${r.extConnected} (v${extVersion})` : r.extMissing}
         </div>
       </div>
+
+      {/* Inline Search Diagnostics / Provider Errors */}
+      {(lastDiagnostics.length > 0 || searchKeys.some((k) => k.lastError)) && (
+        <div className="space-y-1.5 rounded-lg border border-[#E6E4E0] bg-white px-3.5 py-2.5 text-[11px] text-[#52525B] dark:border-[#27272A] dark:bg-[#121215] dark:text-[#A1A1AA]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-[#18181B] dark:text-[#E4E4E7]">
+              {lang === 'zh' ? '最近搜索明细' : 'Last search diagnostics'}
+            </span>
+            {lastDiagnostics.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setLastDiagnostics([])}
+                className="text-[#71717A] hover:text-[#18181B] cursor-pointer dark:hover:text-[#F4F4F5]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {lastDiagnostics.map((d) => (
+            <div key={d.provider} className="font-mono leading-relaxed tabular-nums">
+              <strong className="uppercase text-[#18181B] dark:text-[#E4E4E7]">{d.provider}</strong>
+              {d.error ? (
+                <span className="text-[#B91C1C] dark:text-[#F87171]"> · {d.error}</span>
+              ) : (
+                <>
+                  {' '}
+                  · {d.rawCount} raw · {d.keptCount} thread · {d.addedCount} added · {d.duplicateCount} dup
+                  {d.droppedCount > 0 ? ` · ${d.droppedCount} non-thread dropped` : ''}
+                  {d.usedQuery ? ` · "${d.usedQuery}"` : ''}
+                  {d.sampleDroppedUrls.length > 0 ? ` · e.g. ${d.sampleDroppedUrls[0]}` : ''}
+                </>
+              )}
+            </div>
+          ))}
+          {lastDiagnostics.length === 0 &&
+            searchKeys
+              .filter((k) => k.lastError)
+              .map((k) => (
+                <div key={k.provider} className="font-mono text-[#B91C1C] dark:text-[#F87171]">
+                  {k.provider.toUpperCase()}: {k.lastError}
+                </div>
+              ))}
+        </div>
+      )}
 
       {/* Tabs + Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E4E0] pb-3 dark:border-[#27272A]">

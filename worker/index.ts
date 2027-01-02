@@ -90,6 +90,7 @@ import {
   type RedditReplyTone,
   type RedditSearchKeyPublic,
   type RedditSearchProvider,
+  type RedditSearchProviderDiagnostic,
   type RedditSubredditConfig,
 } from '../shared/redditCampaigns';
 import { fetchGithubStats } from '../shared/githubStats';
@@ -4547,6 +4548,7 @@ export default {
           campaign.subreddits.map((s) => [normalizeSubredditName(s.name).toLowerCase(), s.promoPolicy])
         );
         const errors: string[] = [];
+        const diagnostics: RedditSearchProviderDiagnostic[] = [];
         let addedCount = 0;
         let duplicateCount = 0;
         let queriesRun = 0;
@@ -4556,9 +4558,22 @@ export default {
         for (const { provider, apiKey } of activeProviders) {
           let providerCalls = 0;
           let providerError: string | null = null;
+          const diag: RedditSearchProviderDiagnostic = {
+            provider,
+            queriesRun: 0,
+            rawCount: 0,
+            keptCount: 0,
+            droppedCount: 0,
+            duplicateCount: 0,
+            addedCount: 0,
+            usedQuery: '',
+            sampleDroppedUrls: [],
+            error: null,
+          };
           for (const q of queries) {
             providerCalls += 1;
             queriesRun += 1;
+            diag.queriesRun += 1;
             const result =
               provider === 'tavily'
                 ? await runTavilyRedditSearch({
@@ -4575,8 +4590,18 @@ export default {
                   });
             if (!result.ok) {
               providerError = result.error;
+              diag.error = result.error;
               errors.push(`${provider}: ${result.error}`);
               break;
+            }
+            diag.rawCount += result.rawCount;
+            diag.keptCount += result.candidates.length;
+            diag.droppedCount += result.droppedCount;
+            if (!diag.usedQuery) diag.usedQuery = result.usedQuery;
+            for (const u of result.sampleDroppedUrls) {
+              if (diag.sampleDroppedUrls.length < 3 && !diag.sampleDroppedUrls.includes(u)) {
+                diag.sampleDroppedUrls.push(u);
+              }
             }
             for (const cand of result.candidates) {
               const existing = await db
@@ -4587,6 +4612,7 @@ export default {
                 .first<{ id: string }>();
               if (existing) {
                 duplicateCount += 1;
+                diag.duplicateCount += 1;
                 continue;
               }
               const promoPolicy = policyBySub.get(cand.subreddit.toLowerCase()) || 'unknown';
@@ -4616,8 +4642,10 @@ export default {
                 )
                 .run();
               addedCount += 1;
+              diag.addedCount += 1;
             }
           }
+          diagnostics.push(diag);
           await db
             .prepare(
               `UPDATE reddit_search_keys SET
@@ -4641,6 +4669,7 @@ export default {
             duplicateCount,
             queriesRun,
             errors,
+            diagnostics,
             searchKeys: await loadSearchKeys(),
             opportunities: (oppRes.results || []).map(mapOpp),
           },

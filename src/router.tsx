@@ -71,6 +71,7 @@ const AnalyticsSiteDetailPage = lazyPageComponent(() => import('./pages/Analytic
 const ProjectsPage = lazyPageComponent(() => import('./pages/ProjectsPage'), 'ProjectsPage');
 const ProjectDetailPage = lazyPageComponent(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
 const SettingsPage = lazyPageComponent(() => import('./pages/SettingsPage'), 'SettingsPage');
+const PrivacyPage = lazyPageComponent(() => import('./pages/PrivacyPage'), 'PrivacyPage');
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
@@ -101,6 +102,12 @@ const loginRoute = createRoute({
     }
   },
   component: LoginPage,
+});
+
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: PrivacyPage,
 });
 
 // Pathless layout route protecting all workspace pages with one auth guard
@@ -258,6 +265,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  privacyRoute,
   appLayoutRoute.addChildren([
     dashboardRoute,
     projectsRoute,

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy Policy — PostRouter Open &amp; Fill</title>
+    <meta
+      name="description"
+      content="Privacy Policy for the PostRouter Open & Fill Chrome extension and PostRouter web app."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f4f3f1;
+        --card: #ffffff;
+        --border: #e6e4e0;
+        --ink: #18181b;
+        --muted: #52525b;
+        --subtle: #71717a;
+        --accent: #c94b26;
+        --accent-bg: #fdf2ee;
+        --accent-bd: #f1c7b9;
+        --green: #166534;
+        --green-bg: #f0fdf4;
+        --green-bd: #bbf7d0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 32px 16px 64px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        line-height: 1.65;
+        font-size: 15px;
+      }
+      .container {
+        max-width: 780px;
+        margin: 0 auto;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 24px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: var(--ink);
+        font-weight: 700;
+        font-size: 17px;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+      .back-link {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        text-decoration: none;
+        border: 1px solid var(--border);
+        background: var(--card);
+        padding: 6px 12px;
+        border-radius: 8px;
+      }
+      .back-link:hover {
+        color: var(--ink);
+        border-color: #d8d5cf;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 32px;
+      }
+      @media (max-width: 600px) {
+        .card {
+          padding: 20px;
+        }
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
+      }
+      .meta {
+        margin: 0 0 22px;
+        font-size: 13px;
+        color: var(--subtle);
+      }
+      .highlight {
+        background: var(--green-bg);
+        border: 1px solid var(--green-bd);
+        color: var(--green);
+        border-radius: 10px;
+        padding: 14px 16px;
+        font-size: 14px;
+        margin: 0 0 26px;
+      }
+      h2 {
+        margin: 28px 0 10px;
+        font-size: 17px;
+        line-height: 1.35;
+        border-top: 1px solid var(--border);
+        padding-top: 22px;
+      }
+      h2:first-of-type {
+        margin-top: 0;
+        border-top: none;
+        padding-top: 0;
+      }
+      p {
+        margin: 0 0 12px;
+        color: var(--muted);
+      }
+      ul {
+        margin: 0 0 14px;
+        padding-left: 20px;
+        color: var(--muted);
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      strong {
+        color: var(--ink);
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12.5px;
+        background: #f4f3f1;
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: var(--ink);
+      }
+      a {
+        color: var(--accent);
+      }
+      .footer {
+        margin-top: 20px;
+        font-size: 12.5px;
+        color: var(--subtle);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="topbar">
+        <a class="brand" href="/">
+          <img src="/favicon.svg" alt="PostRouter" />
+          <span>PostRouter</span>
+        </a>
+        <a class="back-link" href="/login">Sign in to PostRouter</a>
+      </div>
+
+      <article class="card">
+        <h1>Privacy Policy — PostRouter Open &amp; Fill</h1>
+        <p class="meta">Effective date: January 1, 2027 · Applies to the PostRouter Open &amp; Fill Chrome extension (Manifest V3)</p>
+
+        <div class="highlight">
+          <strong>Summary:</strong> PostRouter Open &amp; Fill is a draft-only browser companion. It stores zero cookies or passwords, never auto-publishes, runs zero remote executable code, and only accesses page content when you explicitly trigger a handoff, clip, or sync action.
+        </div>
+
+        <h2>1. Information the Extension Processes</h2>
+        <p>Depending on the features you choose to use, PostRouter Open &amp; Fill processes only the minimum data needed for its single purpose:</p>
+        <ul>
+          <li><strong>Draft handoff data:</strong> When you initiate <em>Open &amp; Fill</em> from PostRouter, the extension exchanges a single-use, 5-minute handoff token (<code>pr_ho_...</code>) for your draft text, hashtags, and a 2-minute scoped media download token (<code>pr_mt_...</code>) to attach your real image/video files inside the target composer tab. It always stops before clicking Publish.</li>
+          <li><strong>Website content (user-triggered):</strong> When you click <em>Save Page as Material</em>, use the <em>Save to PostRouter Materials</em> right-click menu, or trigger read-only <em>Sync Current Page</em>, the extension reads the active page's visible title, text, excerpt, metadata, or visible published post details.</li>
+          <li><strong>Scoped URLs:</strong> The extension reads the URL of pages you explicitly clip or sync, and—only after you manually click Publish on a tab opened via <em>Open &amp; Fill</em>—captures the resulting published post permalink so it can be logged in your PostRouter workspace. It does <strong>not</strong> track or collect general browsing history.</li>
+          <li><strong>Public account identifiers:</strong> During read-only account sync, open-tab account scanning, or post-publish attribution on supported platforms, the extension reads the public handle, display name, and profile URL of your own logged-in creator profile.</li>
+          <li><strong>Local extension storage:</strong> The extension saves your configured PostRouter server URL (<code>postrouterOrigin</code>), temporary queues of clipped materials (up to 14 days) and sync batches (up to 7 days), and short-lived session state (<code>lastHandoff</code> and publish-capture session tracking up to 30 minutes) inside Chrome's <code>storage.local</code> and <code>storage.session</code>.</li>
+        </ul>
+
+        <h2>2. Information We Do Not Collect</h2>
+        <ul>
+          <li>We do <strong>not</strong> read, store, or transmit browser cookies, passwords, or persistent social platform login sessions.</li>
+          <li>We do <strong>not</strong> collect keystrokes, mouse movements, scroll behavior, or background browsing activity.</li>
+          <li>We do <strong>not</strong> collect health information, financial or payment details, personal communications, or physical location.</li>
+          <li>We do <strong>not</strong> run background scraping or execute remote JavaScript. All extension scripts are bundled locally.</li>
+        </ul>
+
+        <h2>3. How Data Is Used &amp; Where It Is Sent</h2>
+        <p>Data processed by the extension is sent <strong>only</strong> to the PostRouter server URL you configure (<code>https://postrouter.simplecoder.dev</code> by default) over HTTPS (or localhost during local development) so that you can manage drafts, materials, accounts, and published post history in your own workspace.</p>
+        <p>Supported social platforms covered by the extension: X (Twitter), LinkedIn, Facebook, Instagram, TikTok, Reddit, Xiaohongshu, Douyin, Bilibili, and WeChat MP.</p>
+
+        <h2>4. Chrome Web Store Limited Use &amp; Data Sharing</h2>
+        <p>The use of information received from Google APIs and browser permissions will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements:</p>
+        <ul>
+          <li>We do <strong>not</strong> sell, rent, or transfer user data to third parties, advertisers, or data brokers.</li>
+          <li>We do <strong>not</strong> use or transfer user data for purposes unrelated to PostRouter Open &amp; Fill's single purpose.</li>
+          <li>We do <strong>not</strong> use or transfer user data to determine creditworthiness or for lending purposes.</li>
+        </ul>
+
+        <h2>5. Data Retention &amp; Deletion</h2>
+        <ul>
+          <li><strong>Local extension data:</strong> Queued materials expire automatically after 14 days (or immediately once imported), sync batches expire after 7 days (or once imported), and session handoff/capture records clear after 30 minutes or browser restart. Uninstalling the extension deletes all local extension storage immediately.</li>
+          <li><strong>PostRouter workspace data:</strong> You can edit or delete clipped materials, synced accounts, and logged posts at any time inside your PostRouter workspace.</li>
+        </ul>
+
+        <h2>6. Changes to This Policy</h2>
+        <p>If we materially change how PostRouter Open &amp; Fill handles data, we will update this page and revise the effective date above.</p>
+
+        <h2>7. Contact</h2>
+        <p>If you have questions about this privacy policy or want to request deletion of your data, contact <a href="mailto:bruceunx@gmail.com">bruceunx@gmail.com</a>.</p>
+      </article>
+
+      <p class="footer">PostRouter Open &amp; Fill · Draft-only social composer helper · Never auto-publishes</p>
+    </div>
+  </body>
+</html>

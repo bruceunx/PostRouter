@@ -910,7 +910,7 @@ export function OverviewPage() {
                   <div className="p-4 sm:p-5">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       <GitCommitHorizontal className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                      {githubStats.commitsSource === 'github_web'
+                      {githubStats.commitsSource === 'graphql' || githubStats.commitsSource === 'github_web'
                         ? lang === 'zh'
                           ? '贡献 (30 天)'
                           : 'Contributions (30d)'
@@ -956,7 +956,7 @@ export function OverviewPage() {
                   <div className="p-4 sm:p-5">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
                       <Star className="h-3.5 w-3.5 text-[#C94B26] dark:text-[#F07C56]" />
-                      {githubStats.commitsSource === 'github_web'
+                      {(githubStats.starsSource ?? (githubStats.commitsSource === 'github_web' ? 'pinned_repos' : 'all_repos')) === 'pinned_repos'
                         ? lang === 'zh'
                           ? '精选 Stars'
                           : 'Pinned Stars'
@@ -968,7 +968,7 @@ export function OverviewPage() {
                       {formatNumber(githubStats.totalStars)}
                     </div>
                     <div className="mt-1 text-xs text-[#71717A] dark:text-[#71717A]">
-                      {githubStats.commitsSource === 'github_web'
+                      {(githubStats.starsSource ?? (githubStats.commitsSource === 'github_web' ? 'pinned_repos' : 'all_repos')) === 'pinned_repos'
                         ? lang === 'zh'
                           ? '主页精选/热门仓库合计'
                           : 'Across featured profile repos'
@@ -998,7 +998,13 @@ export function OverviewPage() {
                   <div className="p-5 lg:col-span-7">
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[#52525B] dark:text-[#D4D4D8]">
-                        {lang === 'zh' ? '近 14 天提交分布 (UTC)' : 'Daily commits (last 14 days, UTC)'}
+                        {githubStats.commitsSource === 'graphql' || githubStats.commitsSource === 'github_web'
+                          ? lang === 'zh'
+                            ? '近 14 天贡献分布'
+                            : 'Daily contributions (last 14 days)'
+                          : lang === 'zh'
+                            ? '近 14 天提交分布 (UTC)'
+                            : 'Daily commits (last 14 days, UTC)'}
                       </span>
                       <span className="font-mono text-xs text-[#71717A] tabular-nums dark:text-[#A1A1AA]">
                         {lang === 'zh'
@@ -1009,10 +1015,18 @@ export function OverviewPage() {
                     <div className="flex h-20 items-end gap-1.5">
                       {githubStats.dailyCommits.map((day) => {
                         const pct = day.count > 0 ? Math.max(12, Math.round((day.count / maxDailyCommits) * 100)) : 4;
+                        const isContrib = githubStats.commitsSource === 'graphql' || githubStats.commitsSource === 'github_web';
+                        const unit = isContrib
+                          ? day.count === 1
+                            ? 'contribution'
+                            : 'contributions'
+                          : day.count === 1
+                            ? 'commit'
+                            : 'commits';
                         return (
                           <div
                             key={day.date}
-                            title={`${day.date}: ${day.count} ${day.count === 1 ? 'commit' : 'commits'}`}
+                            title={`${day.date}: ${day.count} ${unit}`}
                             className="group flex h-full flex-1 flex-col items-center justify-end"
                           >
                             <div

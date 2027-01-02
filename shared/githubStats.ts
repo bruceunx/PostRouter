@@ -30,6 +30,7 @@ export interface GithubStatsPayload {
   dailyCommits: GithubDailyCommit[];
   topRepos: GithubTopRepo[];
   commitsSource: 'graphql' | 'public_events' | 'github_web';
+  starsSource?: 'all_repos' | 'pinned_repos';
   totalCommitsYear?: number;
   fetchedAt: string;
 }
@@ -227,11 +228,13 @@ function parseContributionsHtml(html: string, nowMs: number): ParsedContribution
     /<td[^>]*data-date="(\d{4}-\d{2}-\d{2})"[^>]*id="(contribution-day-component-[^"]+)"[^>]*>/gi;
   let tdMatch: RegExpExecArray | null;
   let lastActiveDate: string | null = null;
+  let maxCalendarDate: string | null = null;
   while ((tdMatch = tdRe.exec(html)) !== null) {
     const date = tdMatch[1];
     const id = tdMatch[2];
     const count = tipCountByDayId.get(id) ?? 0;
     dayMap.set(date, count);
+    if (!maxCalendarDate || date > maxCalendarDate) maxCalendarDate = date;
     if (count > 0 && (!lastActiveDate || date > lastActiveDate)) {
       lastActiveDate = date;
     }
@@ -246,6 +249,7 @@ function parseContributionsHtml(html: string, nowMs: number): ParsedContribution
       const date = tdMatch[2];
       const count = tipCountByDayId.get(id) ?? 0;
       dayMap.set(date, count);
+      if (!maxCalendarDate || date > maxCalendarDate) maxCalendarDate = date;
       if (count > 0 && (!lastActiveDate || date > lastActiveDate)) {
         lastActiveDate = date;
       }
@@ -254,7 +258,16 @@ function parseContributionsHtml(html: string, nowMs: number): ParsedContribution
 
   if (dayMap.size === 0 && !headingMatch) return null;
 
-  const last30Keys = buildLastNDaysKeys(30, nowMs);
+  // Anchor window to GitHub's latest rendered calendar date if it's within 2 days of server UTC clock
+  // so timezone differences never drop today's bar to a false 0.
+  let anchorMs = nowMs;
+  if (maxCalendarDate) {
+    const parsedMax = Date.parse(`${maxCalendarDate}T00:00:00Z`);
+    if (Number.isFinite(parsedMax) && Math.abs(nowMs - parsedMax) <= 2 * 86_400_000) {
+      anchorMs = parsedMax;
+    }
+  }
+  const last30Keys = buildLastNDaysKeys(30, anchorMs);
   const last14Keys = last30Keys.slice(-14);
   const last7Keys = last30Keys.slice(-7);
 
@@ -407,6 +420,7 @@ async function fetchGithubWebFallback(
     dailyCommits: contrib?.dailyCommits ?? dayKeys.map((date) => ({ date, count: 0 })),
     topRepos: parsedRepos.slice(0, 3),
     commitsSource: 'github_web',
+    starsSource: 'pinned_repos',
     ...(contrib ? { totalCommitsYear: contrib.totalCommitsYear } : {}),
     fetchedAt: new Date(nowMs).toISOString(),
   };
@@ -435,6 +449,7 @@ async function fetchGraphqlContributions(
       year: contributionsCollection {
         totalCommitContributions
         contributionCalendar {
+          totalContributions
           weeks {
             contributionDays {
               date
@@ -470,6 +485,7 @@ async function fetchGraphqlContributions(
           year?: {
             totalCommitContributions?: number;
             contributionCalendar?: {
+              totalContributions?: number;
               weeks?: Array<{
                 contributionDays?: Array<{ date: string; contributionCount: number }>;
               }>;
@@ -486,27 +502,47 @@ async function fetchGraphqlContributions(
     const userNode = root.data?.user;
     if (!userNode?.year || !userNode?.month) return null;
 
+    // Derive ALL contribution counts (7d, 30d, 14d bars, year) from the single contributionCalendar
+    // source of truth so 7d <= 30d <= year is always mathematically consistent.
     const dayMap = new Map<string, number>();
+    let calendarSum = 0;
+    let maxCalendarDate: string | null = null;
     for (const week of userNode.year.contributionCalendar?.weeks ?? []) {
       for (const day of week.contributionDays ?? []) {
         if (day?.date) {
-          dayMap.set(day.date, Math.max(0, Number(day.contributionCount) || 0));
+          const count = Math.max(0, Number(day.contributionCount) || 0);
+          dayMap.set(day.date, count);
+          calendarSum += count;
+          if (!maxCalendarDate || day.date > maxCalendarDate) maxCalendarDate = day.date;
         }
       }
     }
 
-    const last14Keys = buildLastNDaysKeys(14, nowMs);
-    const last7Keys = last14Keys.slice(-7);
+    let anchorMs = nowMs;
+    if (maxCalendarDate) {
+      const parsedMax = Date.parse(`${maxCalendarDate}T00:00:00Z`);
+      if (Number.isFinite(parsedMax) && Math.abs(nowMs - parsedMax) <= 2 * 86_400_000) {
+        anchorMs = parsedMax;
+      }
+    }
+    const last30Keys = buildLastNDaysKeys(30, anchorMs);
+    const last14Keys = last30Keys.slice(-14);
+    const last7Keys = last30Keys.slice(-7);
     const dailyCommits = last14Keys.map((date) => ({
       date,
       count: dayMap.get(date) ?? 0,
     }));
     const recentCommits7d = last7Keys.reduce((sum, date) => sum + (dayMap.get(date) ?? 0), 0);
+    const recentCommits30d = last30Keys.reduce((sum, date) => sum + (dayMap.get(date) ?? 0), 0);
+    const totalFromCalendar = Number(userNode.year.contributionCalendar?.totalContributions);
+    const totalCommitsYear = Number.isFinite(totalFromCalendar) && totalFromCalendar >= 0
+      ? totalFromCalendar
+      : calendarSum;
 
     return {
-      totalCommitsYear: Math.max(0, Number(userNode.year.totalCommitContributions) || 0),
+      totalCommitsYear,
       recentCommits7d,
-      recentCommits30d: Math.max(0, Number(userNode.month.totalCommitContributions) || 0),
+      recentCommits30d,
       recentPrs30d: Math.max(0, Number(userNode.month.totalPullRequestContributions) || 0),
       recentIssues30d: Math.max(0, Number(userNode.month.totalIssueContributions) || 0),
       dailyCommits,
@@ -576,7 +612,7 @@ async function loadGithubStatsFresh(
       return tryWebFallback();
     }
 
-    const [reposRes, eventsRes, graphqlRes] = await Promise.all([
+    const [reposRes, eventsRes, graphqlRes, webContribInitial] = await Promise.all([
       fetchJsonWithTimeout(
         `https://api.github.com/users/${encodedUser}/repos?per_page=100&sort=updated`,
         { headers }
@@ -586,6 +622,9 @@ async function loadGithubStatsFresh(
         { headers }
       ),
       token ? fetchGraphqlContributions(username, token, nowMs) : Promise.resolve(null),
+      // Always fetch the public contributions calendar when no GraphQL token is configured so counts
+      // never flip-flop between incomplete public PushEvents and the full contribution calendar.
+      token ? Promise.resolve(null) : fetchGithubContributionsFallback(username, nowMs),
     ]);
 
     if (reposRes.status === 403 || reposRes.status === 429) {
@@ -660,13 +699,15 @@ async function loadGithubStatsFresh(
             ? payload.size
             : Array.isArray(payload.commits)
               ? payload.commits.length
-              : 1;
-        const commitCount = Math.max(1, Math.round(rawCount));
-        if (evMs >= cutoff30d) commits30d += commitCount;
-        if (evMs >= cutoff7d) commits7d += commitCount;
-        const dateKey = new Date(evMs).toISOString().slice(0, 10);
-        if (dayCounts.has(dateKey)) {
-          dayCounts.set(dateKey, (dayCounts.get(dateKey) ?? 0) + commitCount);
+              : 0;
+        const commitCount = Math.max(0, Math.round(rawCount));
+        if (commitCount > 0) {
+          if (evMs >= cutoff30d) commits30d += commitCount;
+          if (evMs >= cutoff7d) commits7d += commitCount;
+          const dateKey = new Date(evMs).toISOString().slice(0, 10);
+          if (dayCounts.has(dateKey)) {
+            dayCounts.set(dateKey, (dayCounts.get(dateKey) ?? 0) + commitCount);
+          }
         }
       } else if (type === 'PullRequestEvent' && evMs >= cutoff30d) {
         const payload = (ev.payload && typeof ev.payload === 'object'
@@ -689,11 +730,41 @@ async function loadGithubStatsFresh(
       lastPushAt = newest?.pushedAt ?? null;
     }
 
-    // If no GraphQL token and events endpoint failed/rate-limited, enrich commits via public contributions HTML
+    // Use the public contributions calendar whenever GraphQL isn't available (falling back to public PushEvents only if HTML parse fails).
     const webContrib =
-      !graphqlRes && !eventsRes.ok
-        ? await fetchGithubContributionsFallback(username, nowMs)
-        : null;
+      webContribInitial ??
+      (token && !graphqlRes ? await fetchGithubContributionsFallback(username, nowMs) : null);
+
+    // Keep whichever last-activity timestamp is newest (never show an older push date when calendar is fresher).
+    const resolvedLastPushAt = (() => {
+      const candidates = [lastPushAt, webContrib?.lastActiveDate ?? null].filter(
+        (v): v is string => Boolean(v)
+      );
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => {
+        const ta = Date.parse(a.length === 10 ? `${a}T00:00:00Z` : a) || 0;
+        const tb = Date.parse(b.length === 10 ? `${b}T00:00:00Z` : b) || 0;
+        return tb - ta;
+      });
+      return candidates[0];
+    })();
+
+    const useStaleRepos = !reposRes.ok && hasValidStale && Boolean(stale);
+    const resolvedTotalStars = reposRes.ok
+      ? totalStars
+      : useStaleRepos && stale
+        ? stale.data.totalStars
+        : totalStars;
+    const resolvedTopRepos = reposRes.ok
+      ? topRepos
+      : useStaleRepos && stale
+        ? stale.data.topRepos
+        : topRepos;
+    const resolvedStarsSource: 'all_repos' | 'pinned_repos' = reposRes.ok
+      ? 'all_repos'
+      : useStaleRepos && stale?.data.starsSource
+        ? stale.data.starsSource
+        : 'pinned_repos';
 
     const login = typeof userObj.login === 'string' ? userObj.login : username;
     const stats: GithubStatsPayload = {
@@ -710,7 +781,7 @@ async function loadGithubStatsFresh(
       publicRepos: Math.max(0, Number(userObj.public_repos) || 0),
       followers: Math.max(0, Number(userObj.followers) || 0),
       following: Math.max(0, Number(userObj.following) || 0),
-      totalStars,
+      totalStars: resolvedTotalStars,
       recentCommits7d: graphqlRes
         ? graphqlRes.recentCommits7d
         : webContrib
@@ -723,14 +794,15 @@ async function loadGithubStatsFresh(
           : commits30d,
       recentPrs30d: graphqlRes ? graphqlRes.recentPrs30d : prs30d,
       recentIssues30d: graphqlRes ? graphqlRes.recentIssues30d : issues30d,
-      lastPushAt: lastPushAt ?? webContrib?.lastActiveDate ?? null,
+      lastPushAt: resolvedLastPushAt,
       dailyCommits: graphqlRes
         ? graphqlRes.dailyCommits
         : webContrib
           ? webContrib.dailyCommits
           : dayKeys.map((date) => ({ date, count: dayCounts.get(date) ?? 0 })),
-      topRepos,
+      topRepos: resolvedTopRepos,
       commitsSource: graphqlRes ? 'graphql' : webContrib ? 'github_web' : 'public_events',
+      starsSource: resolvedStarsSource,
       ...(graphqlRes
         ? { totalCommitsYear: graphqlRes.totalCommitsYear }
         : webContrib

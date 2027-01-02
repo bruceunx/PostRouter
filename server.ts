@@ -381,7 +381,7 @@ function ensureLocalMediaSchemaAndWorkspace(user: { id: string; name: string; ro
         url TEXT NOT NULL,
         subreddit TEXT NOT NULL,
         promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
-        source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'manual')),
+        source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'google', 'manual')),
         hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
         target_comment_id TEXT,
         title TEXT NOT NULL,
@@ -3673,7 +3673,7 @@ async function startServer(): Promise<void> {
       url: String(row.url || ''),
       subreddit: String(row.subreddit || ''),
       promoPolicy: (row.promo_policy as RedditPromoPolicy) || 'unknown',
-      sourceEngine: (row.source_engine as RedditSearchProvider | 'manual') || 'manual',
+      sourceEngine: (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
       hitType: row.hit_type === 'comment' ? 'comment' : 'thread',
       targetCommentId: row.target_comment_id ? String(row.target_comment_id) : null,
       title: String(row.title || ''),
@@ -4397,6 +4397,143 @@ async function startServer(): Promise<void> {
       errors,
       diagnostics,
       searchKeys: buildLocalRedditSearchKeysPublic(wsId),
+      opportunities,
+    });
+  });
+
+  app.post('/api/reddit/campaigns/:id/import-search-results', async (req, res) => {
+    if (!verifyMutationOrigin(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+    const ctx = await getAuthedContext(req);
+    if (!ctx) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const campaignId = sanitizeRedditId(req.params.id);
+    if (!campaignId) {
+      res.status(400).json({ error: 'Invalid campaign ID.' });
+      return;
+    }
+    const wsId = ensureLocalMediaSchemaAndWorkspace(ctx.user);
+    const campaignRow = sqlite
+      .prepare('SELECT * FROM reddit_campaigns WHERE id = ? AND workspace_id = ?')
+      .get(campaignId, wsId) as Record<string, unknown> | undefined;
+    if (!campaignRow) {
+      res.status(404).json({ error: 'Campaign not found.' });
+      return;
+    }
+    const campaign = mapLocalRedditCampaign(campaignRow);
+    const rawItems = Array.isArray(req.body?.items) ? (req.body.items as unknown[]).slice(0, 40) : [];
+    const policyBySub = new Map<string, RedditPromoPolicy>(
+      campaign.subreddits.map((s) => [normalizeSubredditName(s.name).toLowerCase(), s.promoPolicy])
+    );
+
+    let addedCount = 0;
+    let duplicateCount = 0;
+    let droppedCount = 0;
+    let keptCount = 0;
+    const sampleDroppedUrls: string[] = [];
+    const now = new Date().toISOString();
+
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object') {
+        droppedCount += 1;
+        continue;
+      }
+      const item = raw as Record<string, unknown>;
+      const parsed = sanitizeRedditThreadUrl(item.url);
+      if (!parsed) {
+        droppedCount += 1;
+        if (typeof item.url === 'string' && sampleDroppedUrls.length < 3) {
+          sampleDroppedUrls.push(item.url.slice(0, 120));
+        }
+        continue;
+      }
+      keptCount += 1;
+      const existing = sqlite
+        .prepare('SELECT id FROM reddit_opportunities WHERE workspace_id = ? AND canonical_post_id = ?')
+        .get(wsId, parsed.canonicalPostId);
+      if (existing) {
+        duplicateCount += 1;
+        continue;
+      }
+      const promoPolicy = policyBySub.get(parsed.subreddit.toLowerCase()) || 'unknown';
+      const title =
+        typeof item.title === 'string' && item.title.trim()
+          ? item.title.replace(/\s+/g, ' ').trim().slice(0, 280)
+          : `r/${parsed.subreddit} thread`;
+      const snippet =
+        typeof item.snippet === 'string' ? item.snippet.replace(/\s+/g, ' ').trim().slice(0, 650) : '';
+      const id = crypto.randomUUID();
+      const insertWithEngine = (engine: 'google' | 'manual') =>
+        sqlite
+          .prepare(
+            `INSERT OR IGNORE INTO reddit_opportunities
+              (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
+               source_engine, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`
+          )
+          .run(
+            id,
+            wsId,
+            campaignId,
+            parsed.canonicalPostId,
+            parsed.url,
+            parsed.subreddit,
+            promoPolicy,
+            engine,
+            parsed.hitType,
+            parsed.targetCommentId,
+            title,
+            snippet,
+            now,
+            now
+          );
+      try {
+        insertWithEngine('google');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/CHECK constraint/i.test(msg)) {
+          insertWithEngine('manual');
+        } else {
+          throw err;
+        }
+      }
+      addedCount += 1;
+    }
+
+    const opportunities = (
+      sqlite
+        .prepare(
+          'SELECT * FROM reddit_opportunities WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 300'
+        )
+        .all(wsId) as Array<Record<string, unknown>>
+    ).map(mapLocalRedditOpportunity);
+
+    const diag: RedditSearchProviderDiagnostic = {
+      provider: 'google',
+      timeRange: campaign.timeRange,
+      queriesRun: Math.max(1, Math.min(3, Number(req.body?.queriesRun || 1) || 1)),
+      rawCount: Math.max(rawItems.length, Number(req.body?.rawCount || 0) || 0),
+      keptCount,
+      droppedCount,
+      duplicateCount,
+      addedCount,
+      usedQuery: typeof req.body?.query === 'string' ? req.body.query.slice(0, 180) : '',
+      sampleDroppedUrls,
+      notes: ['via Chrome extension (Google site:reddit.com)'],
+      error: null,
+    };
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      addedCount,
+      duplicateCount,
+      droppedCount,
+      diagnostics: [diag],
       opportunities,
     });
   });

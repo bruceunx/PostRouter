@@ -344,5 +344,53 @@
         );
       }
     }
+
+    if (data.type === 'POSTROUTER_REDDIT_GOOGLE_SEARCH') {
+      const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+      const urls = Array.isArray(data.urls)
+        ? data.urls.filter((u) => typeof u === 'string').slice(0, 3)
+        : [];
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'POSTROUTER_REDDIT_GOOGLE_SEARCH',
+            urls,
+            closeTab: data.closeTab !== false,
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              window.postMessage(
+                {
+                  type: 'POSTROUTER_REDDIT_GOOGLE_SEARCH_RESULT',
+                  requestId,
+                  ok: false,
+                  error: chrome.runtime.lastError.message || 'Extension communication failed.',
+                },
+                window.location.origin
+              );
+              return;
+            }
+            window.postMessage(
+              {
+                type: 'POSTROUTER_REDDIT_GOOGLE_SEARCH_RESULT',
+                requestId,
+                ...(res && typeof res === 'object' ? res : { ok: false, error: 'Google search returned no data.' }),
+              },
+              window.location.origin
+            );
+          }
+        );
+      } catch {
+        window.postMessage(
+          {
+            type: 'POSTROUTER_REDDIT_GOOGLE_SEARCH_RESULT',
+            requestId,
+            ok: false,
+            error: 'Extension was reloaded — refresh this page and try again.',
+          },
+          window.location.origin
+        );
+      }
+    }
   });
 })();

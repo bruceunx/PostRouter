@@ -94,7 +94,7 @@ export interface RedditOpportunity {
   url: string;
   subreddit: string;
   promoPolicy: RedditPromoPolicy;
-  sourceEngine: RedditSearchProvider | 'manual';
+  sourceEngine: RedditSearchProvider | 'google' | 'manual';
   hitType: 'thread' | 'comment';
   targetCommentId: string | null;
   title: string;
@@ -196,7 +196,7 @@ export interface RawRedditSearchCandidate {
 }
 
 export interface RedditSearchProviderDiagnostic {
-  provider: RedditSearchProvider;
+  provider: RedditSearchProvider | 'google';
   timeRange?: RedditTimeRange;
   queriesRun: number;
   rawCount: number;
@@ -388,6 +388,48 @@ export function buildCampaignSearchQueries(campaign: {
     });
   }
   return queries.slice(0, 5);
+}
+
+export function buildGoogleRedditSearchUrls(campaign: {
+  keywords: string[];
+  competitors: string[];
+  subreddits: RedditSubredditConfig[];
+  timeRange: RedditTimeRange;
+}): Array<{ query: string; url: string }> {
+  const cleanKeywords = campaign.keywords.map((k) => k.trim()).filter(Boolean).slice(0, 4);
+  const cleanCompetitors = campaign.competitors.map((c) => c.trim()).filter(Boolean).slice(0, 2);
+  const cleanSubs = campaign.subreddits
+    .map((s) => normalizeSubredditName(s.name))
+    .filter(Boolean)
+    .slice(0, 2);
+  const tbs =
+    campaign.timeRange === 'day'
+      ? 'qdr:d'
+      : campaign.timeRange === 'week'
+        ? 'qdr:w'
+        : campaign.timeRange === 'month'
+          ? 'qdr:m'
+          : 'qdr:y';
+
+  const specs: string[] = [];
+  if (cleanSubs.length > 0 && cleanKeywords.length > 0) {
+    specs.push(`site:reddit.com/r/${cleanSubs[0]} ${cleanKeywords[0]}`);
+  }
+  for (const kw of cleanKeywords.slice(0, 2)) {
+    const q = `site:reddit.com ${kw}`;
+    if (!specs.includes(q)) specs.push(q);
+  }
+  if (cleanCompetitors.length > 0) {
+    specs.push(`site:reddit.com ${cleanCompetitors[0]} alternative`);
+  }
+  if (specs.length === 0 && cleanSubs.length > 0) {
+    specs.push(`site:reddit.com/r/${cleanSubs[0]} recommend`);
+  }
+
+  return specs.slice(0, 3).map((query) => {
+    const params = new URLSearchParams({ q: query, tbs, num: '20' });
+    return { query, url: `https://www.google.com/search?${params.toString()}` };
+  });
 }
 
 function cleanSnippet(raw: unknown, maxLen = 600): string {

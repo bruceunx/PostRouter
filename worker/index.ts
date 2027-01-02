@@ -453,7 +453,7 @@ async function ensureWorkerMediaSchemaAndWorkspace(
         url TEXT NOT NULL,
         subreddit TEXT NOT NULL,
         promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
-        source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'manual')),
+        source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'google', 'manual')),
         hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
         target_comment_id TEXT,
         title TEXT NOT NULL,
@@ -4098,7 +4098,7 @@ export default {
         url: String(row.url || ''),
         subreddit: String(row.subreddit || ''),
         promoPolicy: (row.promo_policy as RedditPromoPolicy) || 'unknown',
-        sourceEngine: (row.source_engine as RedditSearchProvider | 'manual') || 'manual',
+        sourceEngine: (row.source_engine as RedditSearchProvider | 'google' | 'manual') || 'manual',
         hitType: row.hit_type === 'comment' ? 'comment' : 'thread',
         targetCommentId: row.target_comment_id ? String(row.target_comment_id) : null,
         title: String(row.title || ''),
@@ -4683,6 +4683,139 @@ export default {
             errors,
             diagnostics,
             searchKeys: await loadSearchKeys(),
+            opportunities: (oppRes.results || []).map(mapOpp),
+          },
+          200,
+          noStore
+        );
+      }
+
+      const campImportMatch = /^\/api\/reddit\/campaigns\/([A-Za-z0-9_-]{1,80})\/import-search-results$/.exec(
+        url.pathname
+      );
+      if (campImportMatch && request.method === 'POST') {
+        const campaignId = campImportMatch[1];
+        const body = (await readJson()) || {};
+        const campaignRow = await db
+          .prepare('SELECT * FROM reddit_campaigns WHERE id = ?1 AND workspace_id = ?2')
+          .bind(campaignId, wsId)
+          .first<Record<string, unknown>>();
+        if (!campaignRow) return jsonResponse({ error: 'Campaign not found.' }, 404, noStore);
+        const campaign = mapCampaign(campaignRow);
+        const rawItems = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
+        const policyBySub = new Map<string, RedditPromoPolicy>(
+          campaign.subreddits.map((s) => [normalizeSubredditName(s.name).toLowerCase(), s.promoPolicy])
+        );
+
+        let addedCount = 0;
+        let duplicateCount = 0;
+        let droppedCount = 0;
+        let keptCount = 0;
+        const sampleDroppedUrls: string[] = [];
+        const now = new Date().toISOString();
+
+        for (const raw of rawItems) {
+          if (!raw || typeof raw !== 'object') {
+            droppedCount += 1;
+            continue;
+          }
+          const item = raw as Record<string, unknown>;
+          const parsed = sanitizeRedditThreadUrl(item.url);
+          if (!parsed) {
+            droppedCount += 1;
+            if (typeof item.url === 'string' && sampleDroppedUrls.length < 3) {
+              sampleDroppedUrls.push(item.url.slice(0, 120));
+            }
+            continue;
+          }
+          keptCount += 1;
+          const existing = await db
+            .prepare(
+              'SELECT id FROM reddit_opportunities WHERE workspace_id = ?1 AND canonical_post_id = ?2'
+            )
+            .bind(wsId, parsed.canonicalPostId)
+            .first<{ id: string }>();
+          if (existing) {
+            duplicateCount += 1;
+            continue;
+          }
+          const promoPolicy = policyBySub.get(parsed.subreddit.toLowerCase()) || 'unknown';
+          const title =
+            typeof item.title === 'string' && item.title.trim()
+              ? item.title.replace(/\s+/g, ' ').trim().slice(0, 280)
+              : `r/${parsed.subreddit} thread`;
+          const snippet =
+            typeof item.snippet === 'string'
+              ? item.snippet.replace(/\s+/g, ' ').trim().slice(0, 650)
+              : '';
+          const id = crypto.randomUUID();
+          const insertWithEngine = (engine: 'google' | 'manual') =>
+            db
+              .prepare(
+                `INSERT OR IGNORE INTO reddit_opportunities
+                  (id, workspace_id, campaign_id, canonical_post_id, url, subreddit, promo_policy,
+                   source_engine, hit_type, target_comment_id, title, snippet, status, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'new', ?13, ?14)`
+              )
+              .bind(
+                id,
+                wsId,
+                campaignId,
+                parsed.canonicalPostId,
+                parsed.url,
+                parsed.subreddit,
+                promoPolicy,
+                engine,
+                parsed.hitType,
+                parsed.targetCommentId,
+                title,
+                snippet,
+                now,
+                now
+              )
+              .run();
+          try {
+            await insertWithEngine('google');
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (/CHECK constraint/i.test(msg)) {
+              await insertWithEngine('manual');
+            } else {
+              throw err;
+            }
+          }
+          addedCount += 1;
+        }
+
+        const oppRes = await db
+          .prepare(
+            'SELECT * FROM reddit_opportunities WHERE workspace_id = ?1 ORDER BY updated_at DESC LIMIT 300'
+          )
+          .bind(wsId)
+          .all<Record<string, unknown>>();
+
+        const diag: RedditSearchProviderDiagnostic = {
+          provider: 'google',
+          timeRange: campaign.timeRange,
+          queriesRun: Math.max(1, Math.min(3, Number(body.queriesRun || 1) || 1)),
+          rawCount: Math.max(rawItems.length, Number(body.rawCount || 0) || 0),
+          keptCount,
+          droppedCount,
+          duplicateCount,
+          addedCount,
+          usedQuery: typeof body.query === 'string' ? body.query.slice(0, 180) : '',
+          sampleDroppedUrls,
+          notes: ['via Chrome extension (Google site:reddit.com)'],
+          error: null,
+        };
+
+        return jsonResponse(
+          {
+            ok: true,
+            addedCount,
+            duplicateCount,
+            droppedCount,
+            diagnostics: [diag],
             opportunities: (oppRes.results || []).map(mapOpp),
           },
           200,

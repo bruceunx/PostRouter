@@ -466,7 +466,7 @@ CREATE TABLE IF NOT EXISTS reddit_opportunities (
   url TEXT NOT NULL,
   subreddit TEXT NOT NULL,
   promo_policy TEXT NOT NULL DEFAULT 'unknown' CHECK (promo_policy IN ('promo_friendly', 'moderate', 'strict', 'unknown')),
-  source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'manual')),
+  source_engine TEXT NOT NULL CHECK (source_engine IN ('tavily', 'exa', 'google', 'manual')),
   hit_type TEXT NOT NULL DEFAULT 'thread' CHECK (hit_type IN ('thread', 'comment')),
   target_comment_id TEXT,
   title TEXT NOT NULL,

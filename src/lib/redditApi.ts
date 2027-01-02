@@ -7,6 +7,7 @@ import {
   REDDIT_SOFT_SUBREDDIT_LIMIT,
   REDDIT_TIME_RANGES,
   buildCampaignSearchQueries,
+  buildGoogleRedditSearchUrls,
   buildRedditDmUrl,
   type RedditCampaign,
   type RedditCommentItem,
@@ -35,6 +36,7 @@ export {
   REDDIT_SOFT_SUBREDDIT_LIMIT,
   REDDIT_TIME_RANGES,
   buildCampaignSearchQueries,
+  buildGoogleRedditSearchUrls,
   buildRedditDmUrl,
   type RedditCampaign,
   type RedditCommentItem,
@@ -192,6 +194,101 @@ export async function runRedditCampaignSearch(
     body: JSON.stringify(providers ? { providers } : {}),
   });
   return parseJson(res);
+}
+
+export interface GoogleExtensionSearchItem {
+  url: string;
+  subreddit?: string;
+  title?: string;
+  snippet?: string;
+}
+
+export async function importRedditSearchResults(
+  campaignId: string,
+  payload: {
+    sourceEngine?: 'google';
+    query?: string;
+    queriesRun?: number;
+    rawCount?: number;
+    items: GoogleExtensionSearchItem[];
+  }
+): Promise<{
+  ok: boolean;
+  addedCount: number;
+  duplicateCount: number;
+  droppedCount: number;
+  diagnostics: RedditSearchProviderDiagnostic[];
+  opportunities: RedditOpportunity[];
+}> {
+  const res = await fetch(
+    `/api/reddit/campaigns/${encodeURIComponent(campaignId)}/import-search-results`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildHeaders(true),
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJson(res);
+}
+
+export function searchRedditViaGoogleExtension(
+  urls: string[],
+  timeoutMs = 45_000
+): Promise<
+  | { ok: true; queriesRun: number; rawCount: number; results: GoogleExtensionSearchItem[] }
+  | { ok: false; captcha?: boolean; error: string }
+> {
+  return new Promise((resolve) => {
+    const requestId = `rg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+    const finish = (
+      res:
+        | { ok: true; queriesRun: number; rawCount: number; results: GoogleExtensionSearchItem[] }
+        | { ok: false; captcha?: boolean; error: string }
+    ) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMsg);
+      window.clearTimeout(timer);
+      resolve(res);
+    };
+    const onMsg = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const d = event.data as Record<string, unknown> | null;
+      if (!d || d.type !== 'POSTROUTER_REDDIT_GOOGLE_SEARCH_RESULT' || d.requestId !== requestId) {
+        return;
+      }
+      if (!d.ok) {
+        finish({
+          ok: false,
+          captcha: Boolean(d.captcha),
+          error: typeof d.error === 'string' ? d.error : 'Google search discovery failed.',
+        });
+        return;
+      }
+      finish({
+        ok: true,
+        queriesRun: typeof d.queriesRun === 'number' ? d.queriesRun : urls.length,
+        rawCount: typeof d.rawCount === 'number' ? d.rawCount : 0,
+        results: Array.isArray(d.results) ? (d.results as GoogleExtensionSearchItem[]) : [],
+      });
+    };
+    const timer = window.setTimeout(
+      () =>
+        finish({
+          ok: false,
+          error:
+            'Extension did not respond. Reload PostRouter Open & Fill to v1.0.69+ and refresh this tab.',
+        }),
+      timeoutMs
+    );
+    window.addEventListener('message', onMsg);
+    window.postMessage(
+      { type: 'POSTROUTER_REDDIT_GOOGLE_SEARCH', requestId, urls, closeTab: true },
+      window.location.origin
+    );
+  });
 }
 
 export async function scoreRedditMetadata(params: {

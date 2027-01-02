@@ -27,6 +27,7 @@ import {
   REDDIT_TIME_RANGES,
   analyzeRedditOpportunity,
   buildCampaignSearchQueries,
+  buildGoogleRedditSearchUrls,
   buildRedditDmUrl,
   clipRedditOpportunity,
   createRedditCampaign,
@@ -37,6 +38,7 @@ import {
   draftRedditReply,
   fetchRedditOverview,
   fillRedditDraftViaExtension,
+  importRedditSearchResults,
   patchRedditDraft,
   patchRedditLead,
   patchRedditOpportunity,
@@ -45,6 +47,7 @@ import {
   saveRedditOpportunitySnapshot,
   saveRedditSearchKey,
   scoreRedditMetadata,
+  searchRedditViaGoogleExtension,
   testRedditSearchKey,
   updateRedditCampaign,
   type RedditCampaign,
@@ -191,7 +194,7 @@ export function RedditCampaignsPage() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('threads');
   const [searchQuery, setSearchQuery] = useState('');
   const [campaignFilter, setCampaignFilter] = useState<string>('all');
-  const [engineFilter, setEngineFilter] = useState<'all' | RedditSearchProvider | 'manual'>('all');
+  const [engineFilter, setEngineFilter] = useState<'all' | RedditSearchProvider | 'google' | 'manual'>('all');
   const [policyFilter, setPolicyFilter] = useState<'all' | RedditPromoPolicy>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | RedditOpportunityStatus>('all');
   const [minScoreFilter, setMinScoreFilter] = useState<number>(0);
@@ -201,6 +204,7 @@ export function RedditCampaignsPage() {
 
   // Busy flags
   const [searching, setSearching] = useState(false);
+  const [searchingGoogle, setSearchingGoogle] = useState(false);
   const [lastDiagnostics, setLastDiagnostics] = useState<RedditSearchProviderDiagnostic[]>([]);
   const [scoringMeta, setScoringMeta] = useState(false);
   const [readingThread, setReadingThread] = useState(false);
@@ -402,6 +406,81 @@ export function RedditCampaignsPage() {
       notify(err instanceof Error ? err.message : 'Search failed.', 'error');
     } finally {
       setSearching(false);
+    }
+  };
+
+  const isExtVersionAtLeast = (ver: string, minParts: [number, number, number]) => {
+    const parts = ver.split('.').map((p) => Number.parseInt(p, 10) || 0);
+    for (let i = 0; i < 3; i += 1) {
+      if ((parts[i] || 0) > minParts[i]) return true;
+      if ((parts[i] || 0) < minParts[i]) return false;
+    }
+    return true;
+  };
+
+  const handleRunGoogleSearch = async () => {
+    if (!activeCampaign) {
+      openSettingsForCampaign(null);
+      return;
+    }
+    const specs = buildGoogleRedditSearchUrls(activeCampaign);
+    if (specs.length === 0) {
+      openSettingsForCampaign(activeCampaign);
+      return;
+    }
+    if (!extVersion || !isExtVersionAtLeast(extVersion, [1, 0, 69])) {
+      notify(
+        lang === 'zh'
+          ? '请先将浏览器扩展更新/重新加载至 v1.0.69+，即可直接通过扩展抓取 Google site:reddit.com 帖子。'
+          : 'Reload the PostRouter Open & Fill extension to v1.0.69+ to collect Google site:reddit.com results automatically.',
+        'warning'
+      );
+      return;
+    }
+    setSearchingGoogle(true);
+    try {
+      const extRes = await searchRedditViaGoogleExtension(specs.map((s) => s.url));
+      if (!extRes.ok) {
+        setLastDiagnostics([
+          {
+            provider: 'google',
+            timeRange: activeCampaign.timeRange,
+            queriesRun: 1,
+            rawCount: 0,
+            keptCount: 0,
+            droppedCount: 0,
+            duplicateCount: 0,
+            addedCount: 0,
+            usedQuery: specs[0].query,
+            sampleDroppedUrls: [],
+            notes: [extRes.captcha ? 'Google verification/consent required in opened tab' : 'extension error'],
+            error: extRes.error,
+          },
+        ]);
+        notify(extRes.error, extRes.captcha ? 'warning' : 'error');
+        return;
+      }
+      const imported = await importRedditSearchResults(activeCampaign.id, {
+        sourceEngine: 'google',
+        query: specs.map((s) => s.query).join(' | '),
+        queriesRun: extRes.queriesRun,
+        rawCount: extRes.rawCount,
+        items: extRes.results,
+      });
+      setLastDiagnostics(Array.isArray(imported.diagnostics) ? imported.diagnostics : []);
+      setOverview((prev) =>
+        prev ? { ...prev, opportunities: imported.opportunities } : prev
+      );
+      notify(
+        lang === 'zh'
+          ? `Google 抓取完成：新增 ${imported.addedCount} 条，去重 ${imported.duplicateCount} 条`
+          : `Google discovery complete: ${imported.addedCount} new threads (${imported.duplicateCount} duplicates skipped)`,
+        imported.addedCount > 0 ? 'success' : 'neutral'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Google discovery failed.', 'error');
+    } finally {
+      setSearchingGoogle(false);
     }
   };
 
@@ -914,12 +993,31 @@ export function RedditCampaignsPage() {
           </button>
           <button
             type="button"
-            disabled={searching}
+            disabled={searching || searchingGoogle}
             onClick={handleRunSearch}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#C94B26] px-4 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] disabled:opacity-60 cursor-pointer dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D8D5CF] bg-white px-3 text-xs font-medium text-[#27272A] transition-colors hover:bg-[#FAF9F7] disabled:opacity-60 cursor-pointer dark:border-[#3F3F46] dark:bg-[#121215] dark:text-[#E4E4E7] dark:hover:bg-[#1F1F23]"
           >
             {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-            {searching ? r.searching : r.runSearch}
+            {searching ? r.searching : lang === 'zh' ? 'API 搜索' : 'API Search'}
+          </button>
+          <button
+            type="button"
+            disabled={searchingGoogle || searching}
+            onClick={handleRunGoogleSearch}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#C94B26] px-4 text-xs font-medium text-white transition-colors hover:bg-[#B03E1E] disabled:opacity-60 cursor-pointer dark:bg-[#D95833] dark:hover:bg-[#C94B26]"
+          >
+            {searchingGoogle ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Search className="h-3.5 w-3.5" />
+            )}
+            {searchingGoogle
+              ? lang === 'zh'
+                ? 'Google 抓取中...'
+                : 'Searching Google...'
+              : lang === 'zh'
+                ? 'Google 搜帖 (扩展)'
+                : 'Search Google (Ext)'}
           </button>
         </div>
       </div>
@@ -1130,6 +1228,7 @@ export function RedditCampaignsPage() {
                 className="h-8 rounded-lg border border-[#E6E4E0] bg-white px-2 text-xs text-[#27272A] focus:border-[#C94B26] focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#E4E4E7]"
               >
                 <option value="all">{r.allEngines}</option>
+                <option value="google">Google (Ext)</option>
                 <option value="tavily">Tavily</option>
                 <option value="exa">Exa AI</option>
                 <option value="manual">Manual</option>

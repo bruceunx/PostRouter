@@ -1045,6 +1045,126 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'POSTROUTER_REDDIT_GOOGLE_SEARCH') {
+    if (!isTrustedControlSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized sender.' });
+      return false;
+    }
+    (async () => {
+      const rawUrls = Array.isArray(message.urls) ? message.urls : [];
+      const safeUrls = [];
+      for (const candidate of rawUrls) {
+        if (typeof candidate !== 'string') continue;
+        try {
+          const parsed = new URL(candidate.trim());
+          const q = parsed.searchParams.get('q') || '';
+          if (
+            parsed.protocol === 'https:' &&
+            (parsed.hostname === 'www.google.com' || parsed.hostname === 'google.com') &&
+            parsed.pathname === '/search' &&
+            /site:reddit\.com/i.test(q)
+          ) {
+            safeUrls.push(`https://www.google.com/search?${parsed.searchParams.toString()}`);
+          }
+        } catch {
+          // skip invalid URL
+        }
+        if (safeUrls.length >= 3) break;
+      }
+      if (safeUrls.length === 0) {
+        return { ok: false, error: 'No valid Google site:reddit.com search URL provided.' };
+      }
+
+      const waitForTab = (tabId, timeoutMs = 15000) =>
+        new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            clearTimeout(timer);
+            resolve();
+          };
+          const onUpdated = (id, info) => {
+            if (id === tabId && info.status === 'complete') finish();
+          };
+          const timer = setTimeout(finish, timeoutMs);
+          chrome.tabs.onUpdated.addListener(onUpdated);
+          chrome.tabs.get(tabId, (tab) => {
+            if (chrome.runtime.lastError || !tab || tab.status === 'complete') finish();
+          });
+        });
+
+      const aggregated = [];
+      const seenUrls = new Set();
+      let rawCount = 0;
+      let queriesRun = 0;
+
+      for (let i = 0; i < safeUrls.length; i += 1) {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, 900));
+        }
+        const searchUrl = safeUrls[i];
+        const tab = await chrome.tabs.create({ url: searchUrl, active: false });
+        if (!tab?.id) {
+          return { ok: false, error: 'Could not open Google search tab.' };
+        }
+        queriesRun += 1;
+        await waitForTab(tab.id);
+        await new Promise((r) => setTimeout(r, 800));
+
+        let out = null;
+        try {
+          const results = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['google-reddit-search.js'],
+          });
+          out = results?.[0]?.result || null;
+        } catch (err) {
+          chrome.tabs.remove(tab.id).catch(() => {});
+          return {
+            ok: false,
+            error: err?.message || 'Could not read Google search results. Reload extension v1.0.69+.',
+          };
+        }
+
+        if (!out || !out.ok) {
+          if (out?.captcha) {
+            chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+          } else {
+            chrome.tabs.remove(tab.id).catch(() => {});
+          }
+          return {
+            ok: false,
+            captcha: Boolean(out?.captcha),
+            queriesRun,
+            error: out?.error || 'Google search returned no readable results.',
+          };
+        }
+
+        if (message.closeTab !== false) {
+          chrome.tabs.remove(tab.id).catch(() => {});
+        }
+        rawCount += Number(out.rawCount || 0);
+        for (const item of Array.isArray(out.results) ? out.results : []) {
+          if (!item || typeof item.url !== 'string' || seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          aggregated.push(item);
+        }
+      }
+
+      return {
+        ok: true,
+        queriesRun,
+        rawCount,
+        results: aggregated.slice(0, 40),
+      };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Google discovery failed.' }));
+    return true;
+  }
+
   if (message.type === 'POSTROUTER_FILL_RESULT') {
     prunePendingJobs();
     const tabId = sender.tab?.id;
